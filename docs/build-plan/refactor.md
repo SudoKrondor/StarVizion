@@ -294,6 +294,9 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/model/src/engram.rs`, `sound_file.rs`, `database/upgrades/0034__audio.sql` | `Shape::Audio`, `Engram::is_drawn`, `sound_file`; `SoundFile`: a name in the `sounds` folder, never a path | 44a |
 | `crates/starvizion/src/sounds.rs`, `folders.rs` | `Sounds`: chooses, copies and checks the files, Listen, and the Problems about them; `Folders::sounds` | 44a |
 | `crates/starvizion/src/engram_rows.rs`, `vizlet_picture.rs`, `app.rs` | `sound_rows`; `sound_sign`: the loudspeaker; `keep_sounds`: which files are read, and when again | 44a |
+| `crates/starvizion/src/runtime.rs`, `plugins.rs`, `synapse_step.rs` | `Runtime::sounds_due`, `Cue`: which Audios an event plays now; `Plugins::event`, `EventNow`: whether it is a new one; `Step::sounds` | 44b |
+| `crates/starvizion/src/sounds.rs`, `settings_dialog.rs`, `app.rs` | `Sounds::play`, `play_only_in`, `set_volume`; `AppSettings::volume`, `is_muted`; the mute button of `top_bar` | 44b |
+| `crates/starvizion/src/when_pressed.rs`, `many_buttons.rs` | `silent_sounds`: the Audios nothing plays; `copy_for_buttons`: copies for buttons that came while there was only a sound; `top_drawn` | 44b |
 
 ## Open questions
 
@@ -301,7 +304,7 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 
 **On copying a node to another Vizlet (slice 42b):** one question for Alan, in [Questions-for-Alan-42.md](../decisions/Questions-for-Alan-42.md): what comes along that was not selected.
 
-None on triggers (slices 43a and 43b, both built) any more: Krondor answered them on 2026-12-29 ([D104](../DECISIONS.md#d104-triggers-sound-and-a-plugin-that-reacts-to-an-event), [D94](../DECISIONS.md#d94-super-chats-and-memberships-take-turns-and-super-chats-are-in-the-chat-history)). None on sound (44a, built, and 44b) either ([D105](../DECISIONS.md#d105-a-sound-is-an-engram-and-its-file-is-starvizions-own-copy)).
+None on triggers (slices 43a and 43b, both built) any more: Krondor answered them on 2026-12-29 ([D104](../DECISIONS.md#d104-triggers-sound-and-a-plugin-that-reacts-to-an-event), [D94](../DECISIONS.md#d94-super-chats-and-memberships-take-turns-and-super-chats-are-in-the-chat-history)). None on sound (44a and 44b, both built) either ([D105](../DECISIONS.md#d105-a-sound-is-an-engram-and-its-file-is-starvizions-own-copy)).
 
 None on `spin()` (slice 22c) any more: it is built. Alan answered the three on 2026-12-29, and Krondor what `deadzone()` gives at full stick ([D93](../DECISIONS.md#d93-spin-adds-up-over-time)).
 
@@ -353,6 +356,22 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-29, slice 44b built. Krondor approved the sources and six picks. fmt, clippy and all tests pass, but for those that need a graphics card or measure, which were not run: nothing they draw was changed.
+  **Nobody has heard or used it in the app yet, on Linux or Windows.**
+  - Decided: "How an event plays it" under [D105](../DECISIONS.md#d105-a-sound-is-an-engram-and-its-file-is-starvizions-own-copy), with a note under D100. `ui-layout.md`, `vizlet-and-node-system.md`, `signals-and-synapses.md` and the plan's 1.2 and 1.2a follow. No new dependency;
+    the database, StarCalc, `crates/sound`, `crates/youtube` and `starvizion-provider-api` are not changed.
+  - "Done when", by tests, but not by ear: Try Super Chat plays the Audio in the running app, mute and switching the Vizlet off stop it, and mute is there after a restart (`app.rs`); each Super Chat in the queue plays it as its turn
+    begins (`runtime.rs`). **OBS is not checked.**
+  - "Must keep working": the tests on triggers, tiers, many buttons and an idle stream pass as they were. New: with an Audio an idle stream still runs nothing (`runtime.rs`). Previews and Try it have no test of their own: they
+    never ask for `sounds_due`. How smoothly the windows run while a sound plays was not measured.
+  - Also by tests: the Volume a formula gives, copies, hidden NeuroNodes, a chain, an event already on, more seconds set, a tier switched on (`runtime.rs`); an Audio on top of many buttons, and alone (`when_pressed.rs`);
+    an Audio is no Engram to pick for a button (`buttons_tab.rs`).
+  - Tests changed: the settings test (`settings_dialog.rs`) has the two new settings, and `listen` in `sounds.rs` takes no volume any more. No test was removed.
+  - **For later slices:** a template (29) can have an alert with a sound. Twitch's events (32) play sounds by being a Showing, with a Count in the same group so that two in a row are told apart.
+  - **Next is 34,** Cortexes in the graph, the first of round 14. 42b still waits for Alan's answer.
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan), neither done yet: Try Super Chat twice in a row with the Vizlet on, with a drawing and with an Audio alone; the Vizlet switched off, and mute, while a long sound
+    plays; the volume in Settings; how 🔊 and 🔇 look, light and dark; the line "stays silent" with a stick's button; a chat line as the trigger in a fast chat; and a recording or a stream made with OBS.
 
 - 2026-12-29, slice 44 split into 44a and 44b (Krondor), and 44a built. Krondor chose the design, an Engram and not a node, and approved the sources with the two new dependencies, `rodio` and `rfd`. fmt, clippy and all tests pass, but for
   those that need a graphics card or measure, which were not run. A test sound was played through the real output on Linux. **Nobody has used it in the app yet, and nothing was tried on Windows.**
@@ -3131,15 +3150,15 @@ How it works is under "How a trigger is built" in [D104](../DECISIONS.md#d104-tr
 **Done when:** a file chosen plays with Listen, also after a restart; one that is no sound is refused with the reason; and a file taken out of the folder is a Problem and not a crash, until it is put back and the Vizlet is switched on again.
 **Depends on:** 4, 23a.
 
-#### 44b. An event plays it: **next**
+#### 44b. An event plays it: **built** 2026-12-29, to be checked by hand
 
-**Today:** only Listen plays an Audio. On a Synapse it does nothing.
+**Before:** only Listen played an Audio. On a Synapse it did nothing.
 **Produces:** a trigger on WHEN PRESSED plays the Audios on that Synapse once, together with the drawing it starts. Mute in the top bar, and an overall volume in Settings.
-**Removes or replaces:** "sound" under "Out of scope".
+**Removes or replaces:** Nothing. 44a had already taken "sound" out of "Out of scope".
 **Must keep working:** 43a and 43b. The Vizlet windows run as smoothly while a sound plays. An idle StarVizion costs nothing. Previews and Try it stay silent. `starvizion-provider-api` and StarCalc do not change.
 **Done when:** "Try Super Chat" plays a sound together with the drawing it starts; the next one in the queue plays it again; a Vizlet that is switched off stops its sound; mute silences all of it; and it can be heard in a stream made with OBS on both systems.
-**Approved by Krondor with the plan:** only the events of a plugin play it, and with a controller's button there the node says that it stays silent. A sound that is still playing starts again from its beginning, and different ones play at once. It plays to its end. The Volume is the one its Synapse gives it at that moment.
-**Found for its plan:** Showing has no gap between two turns (D94), so the event's count has to be watched too, or the second Super Chat is silent. A Synapse draws a copy of its top Engram for each trigger (D100), and an Audio has to be left out of that. `Runtime::update` runs twice in a frame. An event that was already on when the Vizlet is switched on plays nothing. `Speaker::play` and `Playback` in `crates/sound` are ready for it, and `Sounds` in `crates/starvizion/src/sounds.rs` has the checked file. Appear needs Visible, which an Audio does not have.
+
+How it works is under "How an event plays it" in [D105](../DECISIONS.md#d105-a-sound-is-an-engram-and-its-file-is-starvizions-own-copy).
 **Depends on:** 43a, 44a.
 
 ### Stage D. Library and start screen
@@ -3234,7 +3253,7 @@ and its names in formulas start with `Twitch`. *Krondor, 2026-12-26 (D84):* it i
 
 ### Stage E. Cortexes
 
-#### 34. Cortexes in the graph: todo
+#### 34. Cortexes in the graph: **next**
 
 **Today:** a graph can store groups, but the editor cannot make them.
 **Produces:** the rename from group to Cortex in the program; selecting nodes and making a named Cortex; opening and closing it; the closed box with its name, preview and sign of its parts; resizing the closed box like every node (D82); a piece for every wire that crosses its edge, in on the left and out on the right, as in 1.4; the wires inside it shown while it is open; copying it within a Vizlet and to another. Trying to include a NeuroNode or the Vizlet node is refused with a clear message.

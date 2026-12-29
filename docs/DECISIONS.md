@@ -3295,7 +3295,8 @@ Capsule * 24
 - **`Pressed` is the button of the copy being drawn.** The effects read it as they read the button's name while there is one: `OuterGlow = Pressed ? 1 : glia.OuterGlow`. It is the only
   line of the box that a property row can read. It is a reserved word, so a Signal of that name becomes `Pressed_2`. An Engram that is not copied has no `Pressed`, and keeps its
   own values on those rows.
-- **Only the top Engram plugged straight in is copied** (*Krondor*). Others are drawn once.
+- **Only the top Engram plugged straight in is copied** (*Krondor*). Others are drawn once. *Since slice 44b* it is the top one that is drawn: an Audio is
+  never copied for a button ([D105](#d105-a-sound-is-an-engram-and-its-file-is-starvizions-own-copy)).
 - **A second button dropped on the Synapse makes a second copy** (*Krondor*), one by one or a group at a time; one that is on it already is left out. × on a button takes its
   copy along. × on the last one takes the effects and all that StarVizion wrote in the box.
 - **The first ring just fits the window.** The first copy is at the top, and the others follow clockwise.
@@ -3468,13 +3469,13 @@ kept:* at 13 places of the stick, every colour was within 2 of 255 of a fixed gr
 
 ## D104. Triggers, sound, and a plugin that reacts to an event
 
-*Krondor, 2026-12-29, in [Requests-2026-12-29.md](decisions/Requests-2026-12-29.md). Triggers are built in Refactor slices 43a and 43b; sound is to be built in 44.*
+*Krondor, 2026-12-29, in [Requests-2026-12-29.md](decisions/Requests-2026-12-29.md). Triggers are built in Refactor slices 43a and 43b, sound in 44a and 44b.*
 
 **Decided**
 
 - **A trigger is a concept, not an animation:** something happens on a stream, such as a follow, a sub, a raid or a Super Chat, and it starts what the user made. It works much as a button does.
 - **Triggers do not wait for moving pictures.** The "dancing hamster" stands for any animation.
-- **StarVizion should play sound.** It has no audio playback today.
+- **StarVizion should play sound.** It had no audio playback then.
 
 **Probably, and final once Krondor has used it:** a trigger is on for the seconds set on the Plugin node, and triggers are built before the templates.
 
@@ -3487,7 +3488,7 @@ in the contract so far. It is an open question in [plugin-development.md](plugin
 - The simple case needs no plugin: what is shown can depend on the Super Chat's tier in a Synapse, which slice 43b makes easy to set.
 - Sound is a slice of its own, 44, after the triggers and in 0.5 (D84).
 
-**Changes:** that a plugin's items are not wired onto rows (D83), for triggers, since slice 43a; and, once 44 is built, that sounds are out of scope for 0.5 (the plan, 2.6).
+**Changes:** that a plugin's items are not wired onto rows (D83), for triggers, since slice 43a; and, since slices 44a and 44b, that sounds are out of scope for 0.5 (the plan, 2.6).
 
 **How a trigger is built** (*2026-12-29, Refactor slice 43a. Krondor approved the sources, and that picking by a Super Chat's tier is a slice of its own, 43b; the rest is ours, for Krondor and Alan to change*)
 
@@ -3517,7 +3518,7 @@ in the contract so far. It is an open question in [plugin-development.md](plugin
 
 ## D105. A sound is an Engram, and its file is StarVizion's own copy
 
-*Krondor, 2026-12-29, on the plan for Refactor slice 44. Built in two parts: 44a (the Audio Engram, its file, Listen and what is said of a file that is gone) is built; 44b (a stream event plays it, mute, the overall volume) is not yet.*
+*Krondor, 2026-12-29, on the plan for Refactor slice 44. Built in two parts: 44a (the Audio Engram, its file, Listen and what is said of a file that is gone) and 44b (a stream event plays it, mute, the overall volume). Both are built.*
 
 **Decided by Krondor**
 
@@ -3550,5 +3551,25 @@ in the contract so far. It is an open question in [plugin-development.md](plugin
 - **One thread owns the output and mixes all that plays.** The output is opened for a sound and let go 5 seconds after the last one, so StarVizion costs nothing while it is silent. It is not closed between sounds that follow each other, and starts with 20 ms of silence: both keep it from popping, as found in the vocalization of our other projects.
 - **Ready for chat read aloud:** `crates/sound` knows nothing of Engrams, and each sound it plays can be stopped and says when it is over. A voice can be a second source beside the effects, with a queue of its own.
 - On Linux it plays through ALSA, which PipeWire and PulseAudio take over. Building then needs ALSA's headers.
+
+**How an event plays it** (*2026-12-29, Refactor slice 44b. Krondor approved the sources, the first four with the plan of 44, and the next six, our picks, for Alan and Krondor to change*)
+
+- **A trigger on WHEN PRESSED plays every Audio on that Synapse once,** as its turn begins (D94). A controller's button plays none, and with only those there the node says "stays silent".
+- **One that still plays starts again** from its beginning, and different ones play at once.
+- **It plays to its end,** also when the event's seconds are over. Switching the Vizlet off stops it.
+- **Its Volume** is the one its Synapse gives it at that moment, times the overall volume.
+- **Hidden layers:** an Audio plays if its Synapse goes to no NeuroNode, so a sound alone needs none. If every NeuroNode it goes to is hidden, or is not on the Vizlet, it is silent.
+- **Mute** is 🔊 in the top bar. It covers Listen too, stops what plays, and is remembered after a restart. An event missed while muted is not played later.
+- **The overall volume** is in Settings, from 0 to 100%, and 100% at first. It counts from the next sound on. Both are in `settings.json`, not in the database.
+- **Every Showing is such an event,** a chat line too. In a fast chat the sound keeps starting again.
+- **Only WHEN PRESSED** plays sounds, not a trigger on a single row.
+- **In a chain** a trigger also plays the Audios that come in from an earlier Synapse, as its effects reach those drawings too.
+
+In more detail (*ours*):
+
+- **An event is new when its group's count rises,** as Showing has no gap between two turns. For a plugin without a count it is when Showing goes on. Both come from the plugin's description, and nothing in it is YouTube's.
+- **Nothing is played twice or late:** not what was on already when the Vizlet was switched on, the trigger wired in or a tier switched on, and not one that has its turn again because more seconds were set.
+- **An Audio is left out** of the copies for many buttons (D100) and of the Engrams a button can be given (D101). With only Audios on the Synapse the six effects are grey. Copies of one that the user types in the Multiplier box play as one.
+- **Previews and Try it are silent,** as only the Vizlets' windows are asked for what is due (`Runtime::sounds_due`).
 
 **Changes:** that sounds are probably a node (D53).

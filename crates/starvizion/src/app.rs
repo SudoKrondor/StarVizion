@@ -826,6 +826,12 @@ impl StarVizionApp {
         let evaluated = self
             .runtime
             .update(shown, &self.library, readings, now, tick);
+        let settings = self.settings.settings();
+        self.sounds.set_volume(settings.volume, settings.is_muted);
+        self.sounds.play_only_in(shown);
+        for (id, audio) in self.runtime.sounds_due(plugins) {
+            self.sounds.play(id, &audio);
+        }
         let redrawn = self.windows.update(context, &self.library, &self.runtime);
         let evaluated = evaluated + self.graph_editor.take_evaluated();
         self.evaluations.add(evaluated, now);
@@ -1276,11 +1282,13 @@ impl eframe::App for StarVizionApp {
         let keys = self.undo_keys(ui.ctx());
         let clicked = egui::Panel::top("top_bar")
             .show(ui, |ui| {
-                top_bar(ui, &mut self.shell, &self.autosave, &self.history)
+                let is_muted = self.settings.settings().is_muted;
+                top_bar(ui, &mut self.shell, &self.autosave, &self.history, is_muted)
             })
             .inner;
         match clicked {
             Some(TopBarAction::Settings) => self.settings.open(),
+            Some(TopBarAction::Mute) => self.settings.toggle_mute(),
             Some(TopBarAction::Go(way)) => self.go(way),
             None => {}
         }
@@ -1386,10 +1394,11 @@ fn doing(context: &egui::Context) -> Doing {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TopBarAction {
     Settings,
+    Mute,
     Go(Way),
 }
 
-/// View switch on the left; save state, Undo/Redo and settings on the right. No menus, no Save
+/// View switch on the left; save state, Undo/Redo, mute and settings on the right. No menus, no Save
 /// button: everything is saved as it changes (D24). The arrows are lit while there is something to
 /// undo or redo, saved or not.
 fn top_bar(
@@ -1397,6 +1406,7 @@ fn top_bar(
     shell: &mut Shell,
     autosave: &Result<Autosave, DatabaseError>,
     history: &History,
+    is_muted: bool,
 ) -> Option<TopBarAction> {
     let mut clicked = None;
     ui.horizontal(|ui| {
@@ -1405,6 +1415,14 @@ fn top_bar(
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if ui.button("⚙").on_hover_text("Settings").clicked() {
                 clicked = Some(TopBarAction::Settings);
+            }
+            let (sign, tip) = match is_muted {
+                true => ("🔇", "Sounds are muted. Click to hear them again"),
+                false => ("🔊", "Mute every sound StarVizion plays"),
+            };
+            let mute = egui::Button::new(sign).selected(is_muted);
+            if ui.add(mute).on_hover_text(tip).clicked() {
+                clicked = Some(TopBarAction::Mute);
             }
             for (way, arrow, name, keys) in [
                 (Way::Redo, "↻", "Redo", "Ctrl+Y"),
@@ -2519,6 +2537,66 @@ mod tests {
         assert_eq!(problems(&bench.app).len(), 1, "it is not read again yet");
         bench.app.switch(id, true);
         bench.until(|app| problems(app).is_empty());
+    }
+
+    #[test]
+    fn try_super_chat_plays_the_audio_and_mute_stops_it_and_is_there_after_a_restart() {
+        use starvizion_model::{Endpoint, Port, Synapse};
+        let mut bench = Bench::new("app-event-sound");
+        // WHY: the test makes no noise.
+        bench.app.settings.set_volume(0.0);
+        let id = bench.vizlet();
+        let own = bench.folder.file().with_file_name("horn.wav");
+        std::fs::write(&own, include_bytes!("../../sound/tests/files/beep.wav")).unwrap();
+        let look = starvizion_model::Look::solid(Rgba::WHITE);
+        let horn = Engram::new("Horn", Preset::named("Audio").unwrap(), look);
+        let engram = horn.id();
+        let mut synapse = Synapse::new("Alert");
+        let object = Port::Pin(synapse.add_object());
+        let youtube = crate::plugins::new_node(starvizion_youtube::description());
+        let mut triggers = youtube.triggers();
+        let trigger = triggers.find(|(_, item)| *item == "superchat.showing");
+        let trigger = Port::Trigger(trigger.unwrap().0);
+        drop(triggers);
+        let library = &mut bench.app.library;
+        let mut vizlet = library.vizlet(id).unwrap().clone();
+        let graph = &mut vizlet.graph;
+        let kinds = [
+            NodeKind::Engram(engram),
+            NodeKind::Synapse(synapse.id()),
+            NodeKind::Plugin(youtube),
+        ];
+        library.insert_engram(horn);
+        library.insert_synapse(synapse);
+        let at = GraphPosition { x: 0.0, y: 0.0 };
+        let [horn, alert, youtube] = kinds.map(|kind| graph.add_node(kind, at, library).unwrap());
+        let end = |node, port| Endpoint { node, port };
+        graph
+            .connect(end(horn, Port::Fixed), end(alert, object), library)
+            .unwrap();
+        let on = [(end(youtube, trigger), "SuperChat".to_owned())];
+        let size = vizlet.window.size;
+        crate::when_pressed::plug(graph, library, alert, &on, size).unwrap();
+        bench.app.vizlet_changed(vizlet, By::User);
+        bench.app.sounds.choose_at(engram, &own);
+        bench.frame(Vec::new());
+        assert_eq!(bench.app.sounds.played(), []);
+
+        Control::try_event(&mut bench.app.youtube, "superchat");
+        bench.frame(Vec::new());
+        let played = bench.app.sounds.played();
+        assert_eq!(played.len(), 1);
+        assert_eq!((played[0].0, played[0].1), (id, engram));
+
+        bench.click("🔊");
+        bench.until(|app| app.sounds.played()[0].2);
+        bench.app.switch(id, false);
+        bench.frame(Vec::new());
+        assert_eq!(bench.app.sounds.played(), []);
+        bench.restart();
+        assert!(bench.has_text("🔇") && !bench.has_text("🔊"));
+        bench.click("🔇");
+        assert!(!bench.app.settings.settings().is_muted);
     }
 
     /// Where the widget `id` is on screen.

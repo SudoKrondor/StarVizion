@@ -1,5 +1,5 @@
 //! The sound files of the Audio Engrams (D105): StarVizion's own copies in its `sounds` folder, checked
-//! before they can play, and Listen.
+//! before they can play, Listen, and what plays for an event in a Vizlet.
 //!
 //! Files are read and checked on a thread, never on the one that draws. What was found is kept for the
 //! Vizlets that are on or open; a file that is missing or damaged stays linked and is said on its node and
@@ -17,6 +17,7 @@ use eframe::egui;
 use starvizion_model::{Engram, EngramId, Library, NodeKind, SoundFile, VizletId};
 use starvizion_sound::{Playback, Sound, Speaker};
 
+use crate::engram_formulas;
 use crate::problems::InGraph;
 use crate::runtime::Problem;
 
@@ -33,7 +34,6 @@ pub struct Sounds {
     context: egui::Context,
 }
 
-#[derive(Default)]
 struct State {
     /// Every file in use; `None` until it is read for the first time.
     files: HashMap<SoundFile, Option<Checked>>,
@@ -45,6 +45,34 @@ struct State {
     refused: HashMap<EngramId, String>,
     /// What Listen plays, or last played.
     listening: Option<(EngramId, Playback)>,
+    /// What an event played last of each Audio, in each Vizlet that is on.
+    played: HashMap<(VizletId, EngramId), Playback>,
+    /// What every Volume is multiplied by.
+    volume: f64,
+    is_muted: bool,
+}
+
+impl Default for State {
+    fn default() -> State {
+        State {
+            files: HashMap::new(),
+            choosing: None,
+            chosen: Vec::new(),
+            refused: HashMap::new(),
+            listening: None,
+            played: HashMap::new(),
+            volume: 1.0,
+            is_muted: false,
+        }
+    }
+}
+
+impl State {
+    /// The sound of `engram`, if its file is known to be good and it may be heard.
+    fn playable(&self, engram: &Engram) -> Option<&Sound> {
+        let checked = self.files.get(engram.sound_file()?)?.as_ref()?;
+        checked.as_ref().ok().filter(|_| !self.is_muted)
+    }
 }
 
 /// A sound that can play, or what is wrong with the file, after its name: "is missing".
@@ -60,6 +88,8 @@ pub struct Shown {
     pub wrong: Option<String>,
     pub can_listen: bool,
     pub is_playing: bool,
+    /// Every sound is muted, so Listen is too.
+    pub is_muted: bool,
     /// A file can be chosen: no other window for that is open.
     pub can_choose: bool,
 }
@@ -183,20 +213,68 @@ impl Sounds {
         self.chosen(engram, Some((taken, path.to_owned())));
     }
 
+    /// The Audios an event played, each in its Vizlet, and whether each is over.
+    #[cfg(test)]
+    pub fn played(&self) -> Vec<(VizletId, EngramId, bool)> {
+        let state = self.state();
+        let played = state.played.iter();
+        played
+            .map(|(&(vizlet, engram), playback)| (vizlet, engram, playback.is_over()))
+            .collect()
+    }
+
     /// The files chosen since this was last asked, each with its Engram.
     pub fn take_chosen(&self) -> Vec<(EngramId, SoundFile)> {
         std::mem::take(&mut self.state().chosen)
     }
 
-    /// Plays the sound of `engram` once, in place of the one Listen played before. Nothing plays if the file
-    /// is not known to be good.
-    pub fn listen(&self, engram: &Engram, volume: f64) {
+    /// How loud every sound is from the next one on, and whether they are muted, which also stops those that
+    /// play.
+    pub fn set_volume(&self, volume: f64, is_muted: bool) {
         let mut state = self.state();
-        let file = engram.sound_file().and_then(|file| state.files.get(file));
-        let (Some(Some(Ok(sound))), Ok(speaker)) = (file, &*self.speaker) else {
+        state.volume = volume;
+        if is_muted && !state.is_muted {
+            let listening = state.listening.iter().map(|(_, playback)| playback);
+            for playback in listening.chain(state.played.values()) {
+                playback.stop();
+            }
+        }
+        state.is_muted = is_muted;
+    }
+
+    /// Plays the sound of `engram`, as its Synapse in `vizlet` leaves it, once: from its beginning if it still
+    /// plays there.
+    pub fn play(&self, vizlet: VizletId, engram: &Engram) {
+        let mut state = self.state();
+        let (Some(sound), Ok(speaker)) = (state.playable(engram), &*self.speaker) else {
             return;
         };
-        let playback = speaker.play(sound, volume as f32);
+        let playback = speaker.play(sound, (volume_of(engram) * state.volume) as f32);
+        if let Some(before) = state.played.insert((vizlet, engram.id()), playback) {
+            before.stop();
+        }
+    }
+
+    /// Stops what plays in every Vizlet but those `on`.
+    pub fn play_only_in(&self, on: &[VizletId]) {
+        self.state().played.retain(|(vizlet, _), playback| {
+            let is_on = on.contains(vizlet);
+            if !is_on {
+                playback.stop();
+            }
+            is_on
+        });
+    }
+
+    /// Plays the sound of `engram` once, in place of the one Listen played before. Nothing plays if the file
+    /// is not known to be good, or sounds are muted.
+    pub fn listen(&self, engram: &Engram) {
+        let mut state = self.state();
+        let (Some(sound), Ok(speaker)) = (state.playable(engram), &*self.speaker) else {
+            return;
+        };
+        let volume = volume_of(&engram_formulas::resolved(engram));
+        let playback = speaker.play(sound, (volume * state.volume) as f32);
         if let Some((_, before)) = state.listening.replace((engram.id(), playback)) {
             before.stop();
         }
@@ -219,14 +297,22 @@ impl Sounds {
         let playback = playback.map(|(_, playback)| playback);
         let bad = checked.and_then(|(file, checked)| Some(said(file, checked.as_ref().err()?)));
         let is_good = checked.is_some_and(|(_, checked)| checked.is_ok());
+        let in_vizlets = state.played.iter().filter(|((_, of), _)| *of == id);
+        let mut plays = playback.into_iter().chain(in_vizlets.map(|(_, one)| one));
         let wrong = (state.refused.get(&id).cloned())
             .or(bad)
             .or_else(|| self.speaker.as_ref().as_ref().err().cloned())
-            .or_else(|| Some(format!("It did not play: {}", playback?.failure()?)));
+            .or_else(|| {
+                Some(format!(
+                    "It did not play: {}",
+                    plays.find_map(Playback::failure)?
+                ))
+            });
         Shown {
             wrong,
-            can_listen: is_good && self.speaker.is_ok(),
+            can_listen: is_good && self.speaker.is_ok() && !state.is_muted,
             is_playing: playback.is_some_and(|playback| !playback.is_over()),
+            is_muted: state.is_muted,
             can_choose: state.choosing.is_none(),
         }
     }
@@ -264,6 +350,11 @@ impl Sounds {
         }
         problems
     }
+}
+
+/// The Volume of an Audio whose formulas are worked out.
+fn volume_of(engram: &Engram) -> f64 {
+    engram.number("Volume").map_or(1.0, |volume| volume.value)
 }
 
 fn shared_id() -> egui::Id {
@@ -486,7 +577,7 @@ mod tests {
         let bench = Bench::new("sounds-missing");
         let engram = audio("horn.wav");
         bench.read_until(&engram, Some("horn.wav is missing"));
-        bench.sounds.listen(&engram, 1.0);
+        bench.sounds.listen(&engram);
         assert!(!bench.sounds.shown(&engram).is_playing, "nothing to play");
 
         fs::create_dir_all(&bench.folder).unwrap();
@@ -496,6 +587,38 @@ mod tests {
         bench.read_until(&engram, None);
         fs::remove_file(bench.folder.join("horn.wav")).unwrap();
         bench.read_until(&engram, Some("horn.wav is missing"));
+    }
+
+    #[test]
+    fn a_vizlet_that_is_off_and_mute_stop_what_an_event_played_and_a_muted_event_is_lost() {
+        let bench = Bench::new("sounds-played");
+        bench.take("horn.wav", WAV).unwrap();
+        let engram = audio("horn.wav");
+        bench.read_until(&engram, None);
+        // WHY: at 0 the test makes no noise. Without an output each is over at once, which this allows.
+        bench.sounds.set_volume(0.0, false);
+        let (one, other) = (VizletId::generate(), VizletId::generate());
+        for vizlet in [one, other, one] {
+            bench.sounds.play(vizlet, &engram);
+        }
+        assert_eq!(bench.sounds.played().len(), 2, "one in each Vizlet");
+        bench.sounds.play_only_in(&[other]);
+        let played = bench.sounds.played();
+        assert_eq!((played.len(), played[0].0), (1, other));
+
+        bench.sounds.set_volume(0.0, true);
+        let gives_up = Instant::now() + Duration::from_secs(10);
+        while !bench.sounds.played()[0].2 {
+            assert!(Instant::now() < gives_up, "it never stopped");
+            thread::sleep(Duration::from_millis(5));
+        }
+        let shown = bench.sounds.shown(&engram);
+        assert!(shown.is_muted && !shown.can_listen);
+        bench.sounds.play(one, &engram);
+        bench.sounds.listen(&engram);
+        assert_eq!(bench.sounds.played().len(), 1, "nothing starts");
+        bench.sounds.set_volume(0.0, false);
+        assert_eq!(bench.sounds.played().len(), 1, "nor later");
     }
 
     #[test]

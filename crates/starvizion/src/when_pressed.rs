@@ -114,7 +114,7 @@ impl Effect {
 
     /// Whether it shows on `engram`.
     fn shows_on(self, engram: &Engram) -> bool {
-        self != Effect::FillIn || engram.has_inside()
+        engram.is_drawn() && (self != Effect::FillIn || engram.has_inside())
     }
 }
 
@@ -210,6 +210,9 @@ fn refusal(synapse: &Synapse, engrams: &[&Engram], effect: Effect) -> Option<Str
             synapse_rows::label(field)
         ));
     }
+    if !engrams.iter().any(|engram| engram.is_drawn()) {
+        return Some("There is only a sound here, and nothing to see".to_owned());
+    }
     let shows = engrams.iter().any(|engram| effect.shows_on(engram));
     (!shows).then(|| "This shape is only a line, with no inside to fill".to_owned())
 }
@@ -241,12 +244,35 @@ pub fn first_effect(graph: &Graph, library: &Library, node: NodeId) -> Option<Ef
 
 /// Whether one of the buttons on WHEN PRESSED of `synapse`, at `node`, is a plugin's trigger.
 fn has_trigger(graph: &Graph, synapse: &Synapse, node: NodeId) -> bool {
-    buttons_on(synapse).any(|button| {
+    sources(graph, synapse, node).any(|from| graph.trigger_at(from).is_some())
+}
+
+/// What is wired into the buttons on WHEN PRESSED of `synapse`, at `node`.
+fn sources<'a>(
+    graph: &'a Graph,
+    synapse: &'a Synapse,
+    node: NodeId,
+) -> impl Iterator<Item = Endpoint> + 'a {
+    buttons_on(synapse).filter_map(move |button| {
         let port = Port::Pin(button.id());
         let to = Endpoint { node, port };
         let mut wires = graph.wires().iter();
-        wires.any(|wire| wire.to == to && graph.trigger_at(wire.from).is_some())
+        Some(wires.find(|wire| wire.to == to)?.from)
     })
+}
+
+/// The names of the Audios among `engrams`, which reach `synapse` at `node`, if they stay silent: there are only a
+/// controller's buttons on WHEN PRESSED, and only a plugin's event plays a sound (D105).
+pub fn silent_sounds(
+    graph: &Graph,
+    (node, synapse): (NodeId, &Synapse),
+    engrams: &[&Engram],
+) -> Option<String> {
+    sources(graph, synapse, node).next()?;
+    let sounds = engrams.iter().filter(|engram| !engram.is_drawn());
+    let names: Vec<&str> = sounds.map(|engram| engram.name.as_str()).collect();
+    let is_silent = !names.is_empty() && !has_trigger(graph, synapse, node);
+    is_silent.then(|| names.join(", "))
 }
 
 /// Plugs `buttons`, each with its name, onto WHEN PRESSED of the Synapse at `node`, beside those that are there. One
@@ -314,7 +340,11 @@ pub fn plug(
         });
         wires.push((*from, end(input)));
     }
-    if read_as(&synapse) == Some(PRESSED) {
+    let is_seen = synapse_rows::engrams_reaching(graph, node, library)
+        .iter()
+        .any(|engram| engram.is_drawn());
+    // WHY: each of several triggers plays a sound without a copy of it.
+    if is_seen && read_as(&synapse) == Some(PRESSED) {
         let straight = multiplier::straight_engrams(graph, node, library);
         draw_for_each(&mut synapse, &straight, size)?;
     }
@@ -328,6 +358,31 @@ pub fn plug(
         }
     }
     Ok(synapse)
+}
+
+/// Makes the Synapse at `node`, in a window of `size`, draw a copy for each of its buttons if it does not yet: they
+/// were all plugged in while there was only a sound on it. Returns it if it changed, already in the library.
+///
+/// # Errors
+///
+/// Why it cannot ([`many_buttons::write`]); nothing is changed.
+pub fn copy_for_buttons(
+    graph: &Graph,
+    library: &mut Library,
+    node: NodeId,
+    size: WindowSize,
+) -> Result<Option<Synapse>, String> {
+    let mut synapse = synapse_rows::synapse_at(graph, library, node)?;
+    let engrams = synapse_rows::engrams_reaching(graph, node, library);
+    let is_seen = engrams.iter().any(|engram| engram.is_drawn());
+    let lacks_them = read_as(&synapse) == Some(PRESSED) && !many_buttons::is_picking(&synapse);
+    if !is_seen || !lacks_them {
+        return Ok(None);
+    }
+    let straight = multiplier::straight_engrams(graph, node, library);
+    draw_for_each(&mut synapse, &straight, size)?;
+    library.insert_synapse(synapse.clone());
+    Ok(Some(synapse))
 }
 
 /// Makes `synapse`, with `straight` plugged straight in, draw a copy for each of its buttons, whose own button the
@@ -1098,5 +1153,84 @@ mod tests {
         let rows = bench.rows();
         let width = rows.iter().find(|row| row.field == "Width").unwrap();
         assert_eq!(width.signals.len(), 1);
+    }
+
+    #[test]
+    fn many_buttons_copy_the_drawing_under_a_sound_and_the_effects_leave_the_sound_alone() {
+        let mut bench = Bench::new(&["Audio", "Circle"]);
+        let synapse = bench.plug_all(2).unwrap();
+        assert!(synapse.copies.text.starts_with("Circle * 2\n"));
+        bench.on(Effect::Appear).unwrap();
+        assert!(bench.engram(1).in_synapse(FIELD_VISIBLE));
+        assert_eq!(bench.engram(0).properties_in_synapse().count(), 0);
+        assert!(
+            bench
+                .plug_all(3)
+                .unwrap()
+                .copies
+                .text
+                .contains("Circle * 3")
+        );
+    }
+
+    #[test]
+    fn a_sound_alone_takes_buttons_without_copies_and_no_effect_until_a_drawing_comes() {
+        let mut bench = Bench::new(&["Audio"]);
+        let synapse = bench.plug_all(2).unwrap();
+        assert_eq!(synapse.copies, starvizion_model::Copies::default());
+        assert_eq!(
+            first_effect(&bench.graph, &bench.library, bench.synapse),
+            None
+        );
+        for effect in Effect::ALL {
+            let refused = bench.on(effect).unwrap_err();
+            assert!(refused.contains("only a sound"), "{refused}");
+        }
+        let copied = |bench: &mut Bench| {
+            copy_for_buttons(&bench.graph, &mut bench.library, bench.synapse, window()).unwrap()
+        };
+        assert_eq!(copied(&mut bench), None);
+
+        let look = Look::solid(Rgba::WHITE);
+        let circle = Engram::new("Circle", Preset::named("Circle").unwrap(), look);
+        let kind = NodeKind::Engram(circle.id());
+        bench.library.insert_engram(circle);
+        let from = fixed(add(&mut bench.graph, &bench.library, kind));
+        let mut object = None;
+        bench.edit(|synapse| object = Some(synapse.add_object()));
+        let to = Endpoint {
+            node: bench.synapse,
+            port: Port::Pin(object.unwrap()),
+        };
+        bench.graph.connect(from, to, &bench.library).unwrap();
+        let synapse = copied(&mut bench).unwrap();
+        assert!(synapse.copies.text.starts_with("Circle * 2\n"));
+        assert_eq!(copied(&mut bench), None, "once");
+    }
+
+    #[test]
+    fn a_sound_with_only_a_controllers_button_is_said_to_stay_silent() {
+        let note = |bench: &Bench| {
+            let engrams = engrams_reaching(&bench.graph, bench.synapse, &bench.library);
+            let on = (bench.synapse, &bench.synapse());
+            silent_sounds(&bench.graph, on, &engrams)
+        };
+        assert_eq!(note(&Bench::with_button(&["Circle"])), None);
+        let mut bench = Bench::new(&["Audio", "Circle"]);
+        assert_eq!(note(&bench), None, "nothing is on it yet");
+        bench.plug(SignalKind::Button, 1, "Fire").unwrap();
+        assert_eq!(note(&bench).as_deref(), Some("Audio"));
+
+        let youtube = plugins::new_node(starvizion_youtube::description());
+        let trigger = youtube.triggers().next().unwrap().0;
+        let kind = NodeKind::Plugin(youtube);
+        let from = Endpoint {
+            node: add(&mut bench.graph, &bench.library, kind),
+            port: Port::Trigger(trigger),
+        };
+        let buttons = [(from, "Chat".to_owned())];
+        let (graph, library) = (&mut bench.graph, &mut bench.library);
+        plug(graph, library, bench.synapse, &buttons, window()).unwrap();
+        assert_eq!(note(&bench), None, "an event is on it too");
     }
 }

@@ -294,7 +294,7 @@ When a user adds a Bitmap node and selects an image file, StarVizion copies that
 
 ### Audio
 
-*Krondor, 2026-12-29 ([D105](DECISIONS.md#d105-a-sound-is-an-engram-and-its-file-is-starvizions-own-copy)), Refactor slice 44a.* An Engram whose shape is **Audio** is a sound: a file, WAV, MP3, Ogg Vorbis or FLAC of at most 10 MB, and a **Volume** from 0 to 1. It draws nothing and has no look. **Choose file** opens the system's window; StarVizion checks the file and copies it into its `sounds` folder, and the Engram keeps the copy's name. **Listen** plays it once. A file that is missing or damaged stays linked, and is said on the node and in Problems. Until slice 44b only Listen plays it.
+*Krondor, 2026-12-29 ([D105](DECISIONS.md#d105-a-sound-is-an-engram-and-its-file-is-starvizions-own-copy)), Refactor slices 44a and 44b.* An Engram whose shape is **Audio** is a sound: a file, WAV, MP3, Ogg Vorbis or FLAC of at most 10 MB, and a **Volume** from 0 to 1. It draws nothing and has no look. **Choose file** opens the system's window; StarVizion checks the file and copies it into its `sounds` folder, and the Engram keeps the copy's name. **Listen** plays it once. A file that is missing or damaged stays linked, and is said on the node and in Problems. A plugin's event, such as a Super Chat, on WHEN PRESSED of its Synapse plays it once; a controller's button does not. It plays to its end, unless its Vizlet is switched off or sounds are muted in the top bar.
 
 ### Binding a NeuroNode
 

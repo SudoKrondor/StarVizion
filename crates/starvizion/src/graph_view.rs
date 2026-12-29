@@ -82,6 +82,8 @@ pub struct WhenPressedView {
     pub effects: Vec<(Effect, when_pressed::State)>,
     /// How the copies for its buttons are arranged, if it draws one for each.
     pub arranged: Option<Arranged>,
+    /// The Audios on the Synapse, if nothing here plays them.
+    pub silent: Option<String>,
 }
 
 /// One row of the Synapse properties box.
@@ -962,6 +964,7 @@ fn synapse_pins(
             })
             .into(),
         arranged: many_buttons::arranged(synapse),
+        silent: when_pressed::silent_sounds(graph, (node, synapse), &engrams),
     });
     let rows: Vec<RowView> = synapse_rows::property_rows(synapse, &engrams, on_it)
         .into_iter()

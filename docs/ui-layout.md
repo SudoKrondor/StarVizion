@@ -16,7 +16,7 @@ after it describe the app as it is until the slice named in each is built.*
 Where a mockup and the plan differ, the plan wins. The files directly in `mockups/` are older and kept for comparison.
 
 **The window.** One main window with two tabs at the top, **LIBRARY** and **EDITOR**, swapped in place. The top bar has
-"All changes saved", Undo, Redo and the settings gear. The bottom bar has Output Log, Problems and the evaluations and
+"All changes saved", Undo, Redo, mute and the settings gear. The bottom bar has Output Log, Problems and the evaluations and
 redraws per second.
 
 **Start screen (LIBRARY).** Three columns: Vizlets as poster cards (a still picture, ON or OFF, a "···" menu, play, the
@@ -132,8 +132,8 @@ editors have the same [StarCalc area](starcalc-expression-engine.md#starcalc-in-
   the stretch that closes its part. A line taken away makes the stretch straight, or joins the two points. Only a bend
   that is not 0 is shown. A bend is a number and no formula. The pane has a group BENDS AND BREAKS for a Path.
 
-**Settings.** The gear opens a dialog with the theme first (dark, light, colour-blind friendly, high contrast) and the
-switch for the moving dashes.
+**Settings.** The gear opens a dialog with the theme first (dark, light, colour-blind friendly, high contrast), the
+switch for the moving dashes, and the overall volume of sounds, from 0 to 100%.
 
 **Rules for every screen** ([D80](DECISIONS.md#d80-rules-for-the-whole-interface)): choices are visible buttons, there are no explanatory notes, nothing opens over
 the window except Settings, the colour picker, the second Kinesis or Glia question and the delete question, and every
@@ -155,6 +155,7 @@ The main window has two views, switched at the top left: **Library** (the landin
 
 - **No menus and no Save button.** Every change is saved the moment it is made: Vizlets, NeuroNodes, Synapses, HoloFrames and window positions ([Vizlet Persistence](holoframes-and-persistence.md#vizlet-persistence)). The top bar shows "All changes saved", "Saving…" while a change waits to be written, or "Not saved" with the reason on hover when a write failed ([how files are written](holoframes-and-persistence.md#vizlet-persistence), *2026-12-05*).
 - **Undo / Redo** (Ctrl+Z / Ctrl+Y), history kept for the session: [below](#undo-and-redo).
+- **Mute** (*Refactor slice 44b, [D105](DECISIONS.md#d105-a-sound-is-an-engram-and-its-file-is-starvizions-own-copy)*), left of the gear: 🔊, or 🔇 and lit while every sound is muted, Listen included. It is remembered after a restart.
 - **Settings gear:** the [global settings](#global-settings) below.
 - **Find** is Ctrl+F inside the graph, not a button: see [Finding a node](#document-tabs-and-the-graph-centre).
 
@@ -453,7 +454,8 @@ The text below describes what slice 3 built; where it differs, the list above ho
   says "drop a button here", which a plugin's trigger is too (*slice 43a, D104*): Appear goes on with it first. With a button on it there are two small pictures, Released and Pressed, and six buttons, lit while on: Fill in, Change colour, Light up,
   Brighten, Grow, Appear. A grey one says why when pointed at. A row an effect fills says "when pressed" in place of a Signal, and has its Released and Pressed
   boxes. A button let go on the node beside the rows goes here too, and opens the group; an axis is refused. Folded, the title names the button.
-  "Filled only" hides the group while it has no button.
+  "Filled only" hides the group while it has no button. *Slice 44b ([D105](DECISIONS.md#d105-a-sound-is-an-engram-and-its-file-is-starvizions-own-copy)):* a trigger here plays the Audios on the Synapse. With only a controller's buttons
+  there is a line under the effects, "⚠ Horn: stays silent". With only Audios on the Synapse the six are grey.
 - **Many buttons on WHEN PRESSED** (*Refactor slice 40a, [D100](DECISIONS.md#d100-one-look-for-many-buttons)*): the row says "24 buttons" and is folded at first. Open, it has a line for each button, with its
   hole and its ×, which takes that button's copy along. More buttons are dropped on that row or anywhere on the node. The two pictures show one copy.
 - **Arrange** (*Refactor slice 40a, [D100](DECISIONS.md#d100-one-look-for-many-buttons)*), under the six effects while there is a copy for each button: Ring, Row, Column and Grid, the one in use
@@ -688,7 +690,7 @@ Colours are stored as `#RRGGBBAA` (D29); the picker hides that.
 
 ## Global Settings
 
-*Built 2026-12-25: for 0.5 the dialog holds the theme and the switch for the moving dashes, kept in `settings.json` (slice 26a, [D62](DECISIONS.md#d62-settings-and-themes)), which also keeps the colour picker's palette (slice 7c). The two storage folders go with the files (slice 3, [D77](DECISIONS.md#d77-everything-the-user-makes-is-in-one-database)). The rest is not part of 0.5.*
+*Built 2026-12-25: for 0.5 the dialog holds the theme and the switch for the moving dashes, kept in `settings.json` (slice 26a, [D62](DECISIONS.md#d62-settings-and-themes)), which also keeps the colour picker's palette (slice 7c), and the overall volume and mute (slice 44b). The two storage folders go with the files (slice 3, [D77](DECISIONS.md#d77-everything-the-user-makes-is-in-one-database)). The rest is not part of 0.5.*
 
 Opened from the settings gear in the top bar: Vizlet storage folder (default: StarVizion's per-user application data folder), HoloFrame storage folder, keyboard capture opt-in (off by default, [D5](DECISIONS.md#d5-keyboard-capture-is-opt-in)), theme, default node opacity, and an attribution name that appears as the `author` field in new Vizlet files. Grid snapping and alignment guides, which served the old editor's canvas, are dropped (*Alan, 2026-12-04*); Vizlets do not snap on the desktop ([Vizlets and the Node System](vizlet-and-node-system.md#user-interaction-with-a-live-vizlet)).
 

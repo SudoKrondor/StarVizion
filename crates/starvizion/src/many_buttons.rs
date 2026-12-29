@@ -73,7 +73,14 @@ pub fn copied<'a>(synapse: &Synapse, engrams: &[&'a Engram]) -> Option<&'a Engra
         let at = called.iter().position(|name| *name == block.engram)?;
         engrams.get(at)
     });
-    of_block.or(engrams.first()).copied()
+    of_block
+        .or(top_drawn(engrams).map(|top| &engrams[top]))
+        .copied()
+}
+
+/// Which of `engrams` gets the buttons: the first that is drawn. A copy of a sound would be nothing to see (D105).
+fn top_drawn(engrams: &[&Engram]) -> Option<usize> {
+    engrams.iter().position(|engram| engram.is_drawn())
 }
 
 /// Whether an arrangement of all the buttons of `synapse` can be a formula, as [`arrange`] writes it: they have one
@@ -91,7 +98,7 @@ pub fn put(synapse: &mut Synapse, blocks: &Blocks) {
 }
 
 /// Makes the box of `synapse` draw one copy for each of the buttons called `names`. Without a block for them it
-/// gets one, for the first of `engrams`, which are those plugged straight in, in a ring that fits a window of
+/// gets one, for the first drawn one of `engrams`, which are those plugged straight in, in a ring that fits a window of
 /// `size`.
 ///
 /// # Errors
@@ -117,7 +124,7 @@ pub fn write(
         put(synapse, &blocks);
         return Ok(());
     }
-    let Some(engram) = engrams.first() else {
+    let Some(top) = top_drawn(engrams) else {
         return Err(
             "a drawing that comes from another Synapse cannot be drawn once for each button. Drop \
              the buttons on that Synapse"
@@ -130,12 +137,12 @@ pub fn write(
         );
     }
     let called = multiplier::box_names(engrams);
-    if multiplier::has_block(&copies.text, &called[0], &called) {
-        return Err(has_copies_of_its_own(&called[0]));
+    if multiplier::has_block(&copies.text, &called[top], &called) {
+        return Err(has_copies_of_its_own(&called[top]));
     }
     let buttons = names.iter().map(|&name| name.to_owned()).collect();
-    let ring = Placed::Arranged(fitting(Kind::Ring, names.len(), engram, size));
-    (blocks.blocks).push(Block::new(&called[0], buttons, ring));
+    let ring = Placed::Arranged(fitting(Kind::Ring, names.len(), engrams[top], size));
+    (blocks.blocks).push(Block::new(&called[top], buttons, ring));
     put(synapse, &blocks);
     synapse.copies.on = true;
     Ok(())
@@ -149,10 +156,11 @@ pub fn has_copies_of_its_own(name: &str) -> String {
 /// Adds a copy for each button of `names` that has none, to the block of the top one of `engrams`, or else to the
 /// first. Where each has its own place it goes where it is free, near the middle.
 fn add_new(blocks: &mut Blocks, names: &[&str], engrams: &[&Engram], size: WindowSize) {
-    let top = multiplier::box_names(engrams).into_iter().next();
+    let at = top_drawn(engrams);
+    let top = at.map(|at| multiplier::box_names(engrams).swap_remove(at));
     let of_top = (blocks.blocks.iter()).position(|block| Some(&block.engram) == top.as_ref());
     let to = of_top.unwrap_or(0);
-    let drawn = engrams.first().map_or(Vec2::ZERO, |top| size_of(top, size));
+    let drawn = at.map_or(Vec2::ZERO, |at| size_of(engrams[at], size));
     let mut taken: Vec<[f64; 2]> = (blocks.blocks.iter())
         .filter_map(|block| block.places(size))
         .flatten()

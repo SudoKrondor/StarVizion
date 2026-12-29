@@ -219,6 +219,23 @@ impl<'a> Plugins<'a> {
         plugin.value(item, node)
     }
 
+    /// How it is now with the event of the trigger `item` of the plugin at `node`; `None` if StarVizion does not have
+    /// it.
+    pub fn event(&self, node: &PluginNode, item: &str) -> Option<EventNow> {
+        let groups = &self.description(node)?.groups;
+        let has_it = |group: &&api::Group| group.items.iter().any(|other| other.id == item);
+        let mut items = groups.iter().find(has_it)?.items.iter();
+        let count = items.find(|item| item.behaviour == Behaviour::Count);
+        let count = count.and_then(|count| self.value(node, &count.id));
+        Some(EventNow {
+            is_on: self.value(node, item) == Some(Value::Boolean(true)),
+            count: match count {
+                Some(Value::Number(count)) => Some(count),
+                _ => None,
+            },
+        })
+    }
+
     /// Whether the item `item` of the plugin at `node` is changing with time alone.
     pub fn is_changing(&self, node: &PluginNode, item: &str) -> bool {
         let Some(plugin) = self.get(&node.plugin) else {
@@ -228,6 +245,38 @@ impl<'a> Plugins<'a> {
             return false;
         };
         plugin.is_changing(item, node)
+    }
+}
+
+/// A trigger's event now, to tell a new one from the last one still showing.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EventNow {
+    /// Whether its Showing is on.
+    pub is_on: bool,
+    /// How many there were, if the plugin counts them: a Showing has no gap between two that take turns (D94).
+    pub count: Option<f64>,
+}
+
+impl EventNow {
+    /// Whether this is an event that was not there `before`.
+    pub fn is_new_since(self, before: EventNow) -> bool {
+        self.is_on
+            && match (before.count, self.count) {
+                (Some(before), Some(now)) => now > before,
+                _ => !before.is_on,
+            }
+    }
+
+    /// What to compare the next one with, after `before`.
+    // WHY: more seconds set on the node take the count back, and those counted again are not new (D94).
+    pub fn after(self, before: Option<EventNow>) -> EventNow {
+        let highest = before.and_then(|before| before.count);
+        EventNow {
+            count: self
+                .count
+                .map(|now| highest.map_or(now, |highest| highest.max(now))),
+            ..self
+        }
     }
 }
 
@@ -923,5 +972,39 @@ pub mod tests {
         let kept = ["superchat.showing", "chat.showing", "membership.showing"];
         assert_eq!(items(graph.plugin_mut(node).unwrap()), kept);
         assert_eq!(with_triggers(&graph, plugins), None);
+    }
+
+    #[test]
+    fn an_event_is_new_when_the_count_rises_and_without_a_count_when_its_showing_goes_on() {
+        let feed = ChatFeed::default();
+        let youtube = youtube_at(&feed, 0.0);
+        let list: [&dyn Plugin; 1] = [&youtube];
+        let node = new_node(youtube.description());
+        let now = Plugins::new(&list).event(&node, "superchat.showing");
+        let count = Some(0.0);
+        assert_eq!(
+            now,
+            Some(EventNow {
+                is_on: false,
+                count
+            })
+        );
+        assert_eq!(Plugins::none().event(&node, "superchat.showing"), None);
+
+        let (on, off) = (true, false);
+        let event = |is_on, count| EventNow { is_on, count };
+        for (before, now, is_new) in [
+            (event(off, Some(0.0)), event(on, Some(1.0)), true),
+            (event(on, Some(1.0)), event(on, Some(2.0)), true),
+            (event(on, Some(1.0)), event(on, Some(1.0)), false),
+            (event(off, Some(1.0)), event(on, Some(1.0)), false),
+            (event(off, Some(1.0)), event(off, Some(2.0)), false),
+            (event(off, None), event(on, None), true),
+            (event(on, None), event(on, None), false),
+        ] {
+            assert_eq!(now.is_new_since(before), is_new, "{before:?}, {now:?}");
+        }
+        let back = event(on, Some(2.0)).after(Some(event(on, Some(5.0))));
+        assert_eq!(back.count, Some(5.0), "one counted again is not new");
     }
 }

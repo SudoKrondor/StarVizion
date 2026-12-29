@@ -652,7 +652,10 @@ impl EngramRows<'_> {
                 true => ("Stop", true),
                 false => ("Listen", shown.can_listen),
             };
-            let listen = ui.add_enabled(can_click, egui::Button::new(words));
+            let mut listen = ui.add_enabled(can_click, egui::Button::new(words));
+            if shown.is_muted {
+                listen = listen.on_disabled_hover_text("Sounds are muted, with 🔇 in the top bar");
+            }
             let Some(sounds) = Sounds::shared(ui.ctx()) else {
                 return;
             };
@@ -662,9 +665,7 @@ impl EngramRows<'_> {
             if listen.clicked() && shown.is_playing {
                 sounds.stop();
             } else if listen.clicked() {
-                let now = engram_formulas::resolved(engram);
-                let volume = now.number("Volume").map_or(1.0, |volume| volume.value);
-                sounds.listen(engram, volume);
+                sounds.listen(engram);
             }
         });
         ui.end_row();
@@ -1133,7 +1134,8 @@ fn setting_help(name: &str) -> Option<&'static str> {
 
 /// What an Audio's rows say under them.
 const SOUND_HELP: &str = "WAV, MP3, Ogg Vorbis or FLAC, up to 10 MB. StarVizion keeps a copy of its own, so the file \
-                          you choose can be moved or deleted afterwards.";
+                          you choose can be moved or deleted afterwards. A plugin's event on WHEN PRESSED of its \
+                          Synapse, such as a Super Chat, plays it once.";
 
 /// What to show of the sound of `engram`; nothing for another shape than an Audio.
 fn sound_shown(ui: &Ui, engram: &Engram) -> Shown {

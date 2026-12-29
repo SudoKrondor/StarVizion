@@ -329,6 +329,7 @@ no input pins. A Synapse is where it is moved and changed:
 - **Triggers** (*Refactor slice 43a, [D104](DECISIONS.md#d104-triggers-sound-and-a-plugin-that-reacts-to-an-event)*): an event's `showing` has a piece on the Plugin node that goes wherever a button goes. On WHEN PRESSED the
   drawing appears for the seconds set on the node, with no formula typed: `Visible = YouTubeSuperchatShowing`. The plugin need not be plugged into the Synapse.
   *Refactor slice 43b:* the node also picks which Super Chat tiers turn `superchat.showing` on, all of them at first. One of another tier has its turn, with its author and message, and its `showing` stays off.
+  *Refactor slice 44b ([D105](DECISIONS.md#d105-a-sound-is-an-engram-and-its-file-is-starvizions-own-copy)):* on WHEN PRESSED it also plays the Audios on the Synapse once, each time its turn begins.
 - **Many buttons, one look** (*Refactor slice 40a, [D100](DECISIONS.md#d100-one-look-for-many-buttons)*): with several buttons on WHEN PRESSED, the Synapse draws its top Engram once for each, in a ring at
   first, or in a row, a column or a grid. The effects read `Pressed`, the button of the copy being drawn: `OuterGlow = Pressed ? 1 : glia.OuterGlow`. StarVizion writes the Multiplier box for it, with
   `Pressed = pick(copy, Button1, Button2, ...)`.

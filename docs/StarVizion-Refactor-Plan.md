@@ -65,7 +65,7 @@ The files directly in `docs/mockups`, `StarVizion_Mockup_Graph_Krondor.html` inc
 
 ## 1.2 Start screen
 
-- **Top bar:** LIBRARY, EDITOR, "All changes saved", Undo, Redo, settings gear.
+- **Top bar:** LIBRARY, EDITOR, "All changes saved", Undo, Redo, settings gear. *Since slice 44b (2026-12-29) also mute, beside the gear ([D105](DECISIONS.md#d105-a-sound-is-an-engram-and-its-file-is-starvizions-own-copy)).*
 - **The Undo and Redo arrows stay lit for as long as there is something to undo or redo.** Saving a change does not turn them off.
 - **Three columns:** Vizlets, HoloFrames, Library. The Properties column is gone, and so is the second STARVIZION label.
 - **Vizlets** are poster cards: a still picture of the last thing the Vizlet drew (Alan, 2026-12-23), ON or OFF badge, a "···" menu, a play button at bottom right, and the name along the bottom edge. A click selects.
@@ -83,7 +83,7 @@ The files directly in `docs/mockups`, `StarVizion_Mockup_Graph_Krondor.html` inc
 ## 1.2a Settings
 
 - The gear at the top right, under the window's close button, opens a **Settings dialog** (Alan, 2026-12-22).
-- It holds the **theme** first: dark, light, one that is friendly to colour-blind users, and high contrast, as in the mockup. High contrast is **(ours)**. In the last two, each kind of wire also has its own line pattern **(ours)**. It also has the switch for the moving dashes on wires (section 1.3). More settings can join it later.
+- It holds the **theme** first: dark, light, one that is friendly to colour-blind users, and high contrast, as in the mockup. High contrast is **(ours)**. In the last two, each kind of wire also has its own line pattern **(ours)**. It also has the switch for the moving dashes on wires (section 1.3). More settings can join it later. *Since slice 44b (2026-12-29) it has the overall volume of sounds ([D105](DECISIONS.md#d105-a-sound-is-an-engram-and-its-file-is-starvizions-own-copy)).*
 - Dark is the default **(ours)**. A theme changes StarVizion's own screens and never what a Vizlet draws **(ours)**.
 
 ## 1.3 Graph editor

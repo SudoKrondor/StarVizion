@@ -242,6 +242,15 @@ pub(super) fn follows(ui: &mut Ui, row: &PropertyRow) {
         .on_hover_text(tip);
 }
 
+/// Says that the Audios called `names` are not played by a controller's button (D105).
+fn silent_line(ui: &mut Ui, names: &str) {
+    let words = RichText::new(format!("⚠ {names}: stays silent")).small();
+    let words = words.color(ui.visuals().warn_fg_color);
+    ui.add(egui::Label::new(words).truncate()).on_hover_text(
+        "Only a plugin's event, such as a Super Chat, plays a sound. A controller's button does not",
+    );
+}
+
 /// The id of the button of `effect` on the Synapse at `model`, drawn in `drawn_in`.
 fn effect_id(drawn_in: super::DrawnIn, model: NodeId, effect: Effect) -> Id {
     Id::unique(("when_pressed", drawn_in, model, effect))
@@ -296,6 +305,9 @@ impl Viewer<'_> {
             self.two_pictures(ui, model, button);
         }
         self.effect_buttons(ui, model, group);
+        if let Some(names) = &group.silent {
+            silent_line(ui, names);
+        }
         if let Some(arranged) = &group.arranged {
             self.arrange_box(ui, model, arranged);
         }
@@ -440,7 +452,12 @@ impl Viewer<'_> {
 
     /// Turns `effect` on for the Synapse at `model`, with a Glia or a Kinesis added if it needs one.
     fn turn_effect_on(&mut self, model: NodeId, effect: Effect) -> Edits {
-        let mut edits = self.add_missing(model, effect.node());
+        let mut edits = Edits::default();
+        match when_pressed::copy_for_buttons(self.graph, self.library, model, self.window.size) {
+            Ok(copied) => edits.keep_newest(copied.into_iter().map(Item::Synapse).collect()),
+            Err(reason) => return Edits::refused(reason),
+        }
+        edits.merge(self.add_missing(model, effect.node()));
         match when_pressed::turn_on(self.graph, self.library, model, effect) {
             Ok(items) => edits.keep_newest(items),
             Err(reason) => edits.merge(Edits::refused(reason)),

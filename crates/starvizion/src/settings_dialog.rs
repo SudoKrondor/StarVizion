@@ -1,5 +1,5 @@
 //! The Settings dialog, opened with the gear (D62), and what it sets: the theme and the moving
-//! dashes. Kept in `settings.json`, outside the database (D77), with the colour picker's palette
+//! dashes, and how loud sounds are, with the mute of the top bar (D105). Kept in `settings.json`, outside the database (D77), with the colour picker's palette
 //! (Refactor 7c).
 
 use eframe::egui::{self, Color32, Id, Ui, vec2};
@@ -19,6 +19,9 @@ pub struct AppSettings {
     pub theme: Theme,
     /// The dashes on Signal wires run.
     pub moving_dashes: bool,
+    /// How loud every sound is, from 0 to 1.
+    pub volume: f64,
+    pub is_muted: bool,
     /// The colours saved in the colour picker, in the order they were added.
     pub palette: Vec<Rgba>,
 }
@@ -28,6 +31,8 @@ impl Default for AppSettings {
         AppSettings {
             theme: Theme::default(),
             moving_dashes: true,
+            volume: 1.0,
+            is_muted: false,
             palette: Vec::new(),
         }
     }
@@ -65,6 +70,17 @@ impl SettingsDialog {
     /// Saves the colour picker's palette.
     pub fn set_palette(&mut self, palette: Vec<Rgba>) {
         self.settings.palette = palette;
+        self.save.save(self.settings.clone());
+    }
+
+    #[cfg(test)]
+    pub fn set_volume(&mut self, volume: f64) {
+        self.settings.volume = volume;
+    }
+
+    /// Mutes every sound, or lets them be heard again.
+    pub fn toggle_mute(&mut self) {
+        self.settings.is_muted = !self.settings.is_muted;
         self.save.save(self.settings.clone());
     }
 
@@ -113,6 +129,19 @@ fn contents(ui: &mut Ui, settings: &mut AppSettings) -> bool {
     ui.strong("Graph");
     ui.checkbox(&mut settings.moving_dashes, "Moving dashes on Signal wires");
     ui.add_space(8.0);
+    ui.strong("Sound");
+    let mut percent = (settings.volume * 100.0).round();
+    let slider = egui::Slider::new(&mut percent, 0.0..=100.0)
+        .step_by(1.0)
+        .suffix("%")
+        .text("Volume");
+    let slider = ui.add(slider).on_hover_text(
+        "How loud every sound is, from the next one on. Each Audio also has a Volume of its own",
+    );
+    if slider.changed() {
+        settings.volume = percent / 100.0;
+    }
+    ui.add_space(8.0);
     ui.button("Close").clicked()
 }
 
@@ -132,6 +161,8 @@ mod tests {
         let chosen = AppSettings {
             theme: Theme::HighContrast,
             moving_dashes: false,
+            volume: 0.4,
+            is_muted: true,
             palette: vec![Rgba::opaque(0x33, 0x66, 0x99)],
         };
         dialog.save.save(chosen.clone());

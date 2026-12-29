@@ -269,6 +269,16 @@ impl Step {
         self.outgoing.len()
     }
 
+    /// The Audios on it as it leaves them, each once however many copies the Multiplier box makes.
+    pub fn sounds(&self) -> impl Iterator<Item = &Engram> {
+        let engrams = self.outgoing.iter().map(|drawn| &drawn.engram);
+        engrams.enumerate().filter_map(|(at, engram)| {
+            let mut before = self.outgoing[..at].iter();
+            let is_first = before.all(|other| other.engram.id() != engram.id());
+            (!engram.is_drawn() && is_first).then_some(engram)
+        })
+    }
+
     pub fn ticks(&self) -> bool {
         self.compiled.ticks()
     }

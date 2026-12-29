@@ -17,11 +17,12 @@ use starvizion_starcalc::{Clock, VizletSize};
 use crate::devices;
 use crate::effects::Player;
 use crate::engram_formulas;
-use crate::plugins::{self, Plugins};
+use crate::plugins::{self, EventNow, Plugins};
 use crate::problems::InGraph;
 use crate::synapse_rows::{self, plugged_on};
 use crate::synapse_step::{CanvasNow, EngramSource, InputSource, LineNow, Readings, RowNow, Step};
 use crate::vizlet_picture::{self, DrawnEngram, Picture};
+use crate::when_pressed;
 
 #[derive(Debug, Default)]
 pub struct Runtime {
@@ -62,6 +63,10 @@ struct Program {
     nodes: Vec<NodeId>,
     /// The Engrams on the shown layers, back to front.
     layers: Vec<EngramSource>,
+    /// What plays the Audios on the Synapses.
+    cues: Vec<Cue>,
+    /// The event of each cue's trigger when [`Runtime::sounds_due`] last looked.
+    heard: HashMap<Endpoint, EventNow>,
     /// What is wrong with the Engrams' own formulas: the node, its Engram's name and the message.
     engram_problems: Vec<(NodeId, String, String)>,
     size: VizletSize,
@@ -78,6 +83,15 @@ struct Program {
     hidden: bool,
     /// Why the graph cannot be run at all.
     broken: Option<String>,
+}
+
+/// A trigger on WHEN PRESSED of a Synapse with Audios, which it plays (D105).
+#[derive(Debug)]
+struct Cue {
+    step: usize,
+    from: Endpoint,
+    plugin: PluginNode,
+    item: String,
 }
 
 /// Everything a program was built from. A change to anything else, such as where a node sits or
@@ -194,6 +208,35 @@ impl Runtime {
         }
         let program = self.programs.get_mut(&id).expect("built just above");
         program.run(vizlet, readings, now, tick)
+    }
+
+    /// The Audios that an event which came since this was last asked plays now, each with its Vizlet and as its
+    /// Synapse leaves it. An event that was on already when a Vizlet was switched on, or its trigger wired in, plays
+    /// nothing.
+    ///
+    /// WHY: asked for, and only by the app for the Vizlets' windows, so a preview is silent.
+    pub fn sounds_due(&mut self, plugins: Plugins) -> Vec<(VizletId, Engram)> {
+        let mut due = Vec::new();
+        for (&id, program) in &mut self.programs {
+            let mut sounds: Vec<&Engram> = Vec::new();
+            let mut events = Vec::with_capacity(program.cues.len());
+            for cue in &program.cues {
+                let Some(now) = plugins.event(&cue.plugin, &cue.item) else {
+                    continue;
+                };
+                let before = program.heard.get(&cue.from).copied();
+                events.push((cue.from, now.after(before)));
+                if before.is_some_and(|before| now.is_new_since(before)) {
+                    sounds.extend(program.steps[cue.step].sounds());
+                }
+            }
+            // WHY: only now, as one trigger can be on several Synapses.
+            program.heard.extend(events);
+            let mut played = HashSet::new();
+            sounds.retain(|sound| played.insert(sound.id()));
+            due.extend(sounds.into_iter().map(|sound| (id, sound.clone())));
+        }
+        due
     }
 
     /// Whether a shown Vizlet needs evaluating every frame: a Synapse ticks, or reads a plugin's
@@ -356,6 +399,7 @@ impl Program {
         let mut old_steps = HashMap::new();
         let (mut started, mut last_tick) = (now, None);
         let (mut player, mut hidden) = (Player::default(), false);
+        let mut heard = HashMap::new();
         if let Some(previous) = previous {
             if previous.built_from == sources {
                 return previous;
@@ -364,6 +408,7 @@ impl Program {
             // WHY: what has arrived stays there, so changing the graph does not play it again.
             player = previous.player;
             hidden = previous.hidden;
+            heard = previous.heard;
             old_steps.extend(previous.nodes.into_iter().zip(previous.steps));
         }
         let mut program = Program {
@@ -371,6 +416,8 @@ impl Program {
             steps: Vec::new(),
             nodes: Vec::new(),
             layers: Vec::new(),
+            cues: Vec::new(),
+            heard,
             engram_problems: Vec::new(),
             size: synapse_rows::vizlet_size(vizlet.window.size),
             started,
@@ -384,6 +431,9 @@ impl Program {
         match vizlet.graph.analyse(library) {
             Ok(analysis) => {
                 program.build((vizlet, draws), &analysis, (library, plugins), old_steps);
+                program.cues = program.find_cues(&vizlet.graph, library);
+                let cues = &program.cues;
+                (program.heard).retain(|from, _| cues.iter().any(|cue| cue.from == *from));
             }
             // WHY: wires are checked as they are added, so only a hand-edited file gets here; the
             // window stays open, empty, and Problems says why.
@@ -461,6 +511,29 @@ impl Program {
                 .collect();
             self.layers.extend(engrams.into_iter().rev());
         }
+    }
+
+    /// The triggers on WHEN PRESSED of each Synapse with Audios that is not hidden.
+    fn find_cues(&self, graph: &Graph, library: &Library) -> Vec<Cue> {
+        let mut cues = Vec::new();
+        for (step, (synapse, &node)) in self.steps.iter().zip(&self.nodes).enumerate() {
+            if synapse.sounds().next().is_none() || is_hidden(graph, node, library) {
+                continue;
+            }
+            let buttons = when_pressed::buttons_on(synapse.synapse());
+            let wired = buttons.filter_map(|button| {
+                let from = wired_into(graph, node, Port::Pin(button.id()))?;
+                let (plugin, item) = graph.trigger_at(from)?;
+                Some(Cue {
+                    step,
+                    from,
+                    plugin: plugin.clone(),
+                    item: item.to_owned(),
+                })
+            });
+            cues.extend(wired);
+        }
+        cues
     }
 
     /// The Engrams the output `from` sends, top first: one from an Engram node, or all those a
@@ -618,6 +691,18 @@ fn wired_into(graph: &Graph, node: NodeId, port: Port) -> Option<Endpoint> {
     Some(wire.from)
 }
 
+/// Whether the drawing of the Synapse at `node` goes only to NeuroNodes that are not shown.
+// WHY: one that goes to none is not hidden: a sound alone has nothing to draw, and needs no NeuroNode.
+fn is_hidden(graph: &Graph, node: NodeId, library: &Library) -> bool {
+    let neuronodes = graph.nodes().iter().filter(|to| {
+        matches!(to.kind, NodeKind::NeuroNode(_)) && feeding(graph, to.id).contains(&node)
+    });
+    let mut neuronodes = neuronodes.map(|to| to.id).peekable();
+    neuronodes.peek().is_some()
+        && neuronodes
+            .all(|to| !graph.layers().contains(&to) || !is_shown_neuronode(graph, to, library))
+}
+
 fn is_shown_neuronode(graph: &Graph, node: NodeId, library: &Library) -> bool {
     let Some(NodeKind::NeuroNode(id)) = graph.node(node).map(|node| &node.kind) else {
         return false;
@@ -717,6 +802,32 @@ mod tests {
             let id = engram.id();
             self.library.insert_engram(engram);
             self.add(NodeKind::Engram(id))
+        }
+
+        fn audio(&mut self, name: &str) -> NodeId {
+            let preset = Preset::named("Audio").unwrap();
+            let engram = Engram::new(name, preset, Look::solid(Rgba::WHITE));
+            let id = engram.id();
+            self.library.insert_engram(engram);
+            self.add(NodeKind::Engram(id))
+        }
+
+        /// The Audios due after one more frame.
+        fn sounds(&mut self) -> Vec<Engram> {
+            self.frame();
+            let youtube = YouTube {
+                feed: &self.feed,
+                now: self.now,
+            };
+            let list: [&dyn Plugin; 2] = [&youtube, &self.weather];
+            let due = self.runtime.sounds_due(Plugins::new(&list)).into_iter();
+            due.map(|(_, sound)| sound).collect()
+        }
+
+        /// What those are called.
+        fn heard(&mut self) -> Vec<String> {
+            let sounds = self.sounds().into_iter();
+            sounds.map(|sound| sound.name).collect()
         }
 
         /// Switches In Synapse on for `property` of the Engram at `node`.
@@ -1903,6 +2014,177 @@ mod tests {
         assert!(bench.circles().is_empty(), "gone by itself");
         assert!(!bench.ticks());
         assert_eq!(bench.frame(), 0);
+        assert_eq!(bench.problems(), []);
+    }
+
+    /// An Audio, and YouTube's Super Chat, on for 3 seconds, on WHEN PRESSED of a Synapse with it: the Synapse and
+    /// the YouTube node.
+    fn horn_on_a_super_chat(bench: &mut Bench) -> (NodeId, NodeId) {
+        let mut synapse = Synapse::new("Alert");
+        let object = synapse.add_object();
+        let node = bench.synapse(&synapse);
+        let horn = bench.audio("Horn");
+        bench.wire((horn, Port::Fixed), (node, Port::Pin(object)));
+        let youtube = plugins::new_node(starvizion_youtube::description());
+        let youtube = bench.add(NodeKind::Plugin(youtube));
+        bench.set_number(youtube, "superchat.showing", 3);
+        let from = trigger(bench, youtube, "superchat.showing");
+        let (graph, library) = (&mut bench.vizlet.graph, &mut bench.library);
+        let label = "YouTubeSuperchatShowing".to_owned();
+        let size = bench.vizlet.window.size;
+        when_pressed::plug(graph, library, node, &[(from, label)], size).unwrap();
+        bench.runtime.library_changed();
+        (node, youtube)
+    }
+
+    #[test]
+    fn each_super_chat_plays_the_sound_once_when_its_turn_begins_and_then_nothing_runs() {
+        let mut bench = Bench::new();
+        horn_on_a_super_chat(&mut bench);
+        assert_eq!(bench.heard(), [""; 0], "nothing before the first");
+        assert!(!bench.ticks());
+        assert_eq!(bench.frame(), 0, "an idle stream costs nothing");
+
+        bench.super_chat();
+        bench.super_chat();
+        assert_eq!(bench.heard(), ["Horn"]);
+        assert_eq!(bench.heard(), [""; 0], "once");
+        bench.now += 2.0;
+        assert_eq!(bench.heard(), [""; 0]);
+        assert!(bench.ticks(), "the second one waits");
+        bench.now += 1.0;
+        assert_eq!(bench.heard(), ["Horn"], "with no gap between the two");
+        bench.now += 3.0;
+        for _ in 0..3 {
+            assert_eq!(bench.heard(), [""; 0]);
+        }
+        assert!(!bench.ticks());
+        assert_eq!(bench.frame(), 0);
+        assert_eq!(bench.problems(), []);
+
+        bench.super_chat();
+        assert_eq!(bench.heard(), ["Horn"], "and one that comes later");
+    }
+
+    #[test]
+    fn an_event_that_was_on_already_or_is_counted_again_plays_nothing() {
+        let mut bench = Bench::new();
+        let (node, youtube) = horn_on_a_super_chat(&mut bench);
+        bench.super_chat();
+        assert_eq!(bench.heard(), [""; 0], "on before the Vizlet was");
+
+        bench.edit_synapse(node, |synapse| synapse.name = "Other".to_owned());
+        assert_eq!(bench.heard(), [""; 0], "an edit does not play it");
+        bench.super_chat();
+        bench.now += 3.0;
+        assert_eq!(bench.heard(), ["Horn"], "nor does it lose the next one");
+        // The first one has its turn again, and then the second.
+        bench.set_number(youtube, "superchat.showing", 5);
+        assert_eq!(bench.heard(), [""; 0]);
+        bench.now += 2.0;
+        assert_eq!(bench.heard(), [""; 0]);
+    }
+
+    #[test]
+    fn a_super_chat_of_a_tier_that_is_off_is_silent_also_once_the_tier_is_on() {
+        let mut bench = Bench::new();
+        let (_, youtube) = horn_on_a_super_chat(&mut bench);
+        let pick = |bench: &mut Bench, on| {
+            let plugin = bench.vizlet.graph.plugin_mut(youtube).unwrap();
+            plugin.set_picked("superchat.showing", "2", on);
+            bench.runtime.library_changed();
+        };
+        pick(&mut bench, false);
+        assert_eq!(bench.heard(), [""; 0]);
+        bench.super_chat();
+        assert_eq!(bench.heard(), [""; 0]);
+        pick(&mut bench, true);
+        assert_eq!(bench.heard(), [""; 0], "it came while the tier was off");
+        bench.now += 3.0;
+        bench.super_chat();
+        assert_eq!(bench.heard(), ["Horn"]);
+    }
+
+    #[test]
+    fn a_sound_has_the_volume_its_synapse_gives_it_and_copies_of_it_play_once() {
+        let mut bench = Bench::new();
+        let (node, _) = horn_on_a_super_chat(&mut bench);
+        let graph = &bench.vizlet.graph;
+        let mut nodes = graph.nodes().iter();
+        let horn = nodes.find(|node| matches!(node.kind, NodeKind::Engram(_)));
+        let horn = horn.unwrap().id;
+        bench.switch_on(horn, "Volume");
+        bench.edit_synapse(node, |synapse| {
+            let formula = "YouTubeSuperchatShowing ? 0.25 : 1";
+            synapse.slots.set_formula("Volume", Some(formula));
+            synapse.copies.on = true;
+            synapse.copies.text = "Horn * 3".to_owned();
+        });
+        bench.sounds();
+        bench.super_chat();
+        let due = bench.sounds();
+        assert_eq!(due.len(), 1);
+        assert_eq!(due[0].number("Volume").unwrap().value, 0.25);
+        assert_eq!(bench.problems(), []);
+    }
+
+    #[test]
+    fn a_sound_is_silent_while_every_neuronode_it_goes_to_is_hidden() {
+        let mut bench = Bench::new();
+        let (node, _) = horn_on_a_super_chat(&mut bench);
+        let hidden = bench.neuronode(false);
+        bench.draw(node, hidden);
+        bench.layers(vec![hidden]);
+        bench.runtime.library_changed();
+        bench.sounds();
+        bench.super_chat();
+        assert_eq!(bench.heard(), [""; 0]);
+
+        let shown = bench.neuronode(true);
+        bench.draw(node, shown);
+        bench.layers(vec![shown, hidden]);
+        bench.runtime.library_changed();
+        assert_eq!(bench.heard(), [""; 0], "it was on already");
+        bench.now += 3.0;
+        bench.super_chat();
+        assert_eq!(bench.heard(), ["Horn"]);
+    }
+
+    #[test]
+    fn a_trigger_plays_a_sound_from_an_earlier_synapse_and_a_button_plays_none() {
+        let mut bench = Bench::new();
+        let (first, _) = horn_on_a_super_chat(&mut bench);
+        let mut later = Synapse::new("Later");
+        let object = later.add_object();
+        let later = bench.synapse(&later);
+        bench.wire((first, Port::Fixed), (later, Port::Pin(object)));
+        let stick = bench.add(NodeKind::Device(DeviceNode::new(device(), "Stick", 2, 4)));
+        let button = Endpoint {
+            node: stick,
+            port: Port::Signal(SignalKind::Button, NonZeroU16::new(1).unwrap()),
+        };
+        let youtube = plugins::new_node(starvizion_youtube::description());
+        let youtube = bench.add(NodeKind::Plugin(youtube));
+        let joined = trigger(&bench, youtube, "membership.showing");
+        let buttons = [(button, "Fire"), (joined, "Joined")];
+        let buttons = buttons.map(|(from, name)| (from, name.to_owned()));
+        let (graph, library) = (&mut bench.vizlet.graph, &mut bench.library);
+        let size = bench.vizlet.window.size;
+        when_pressed::plug(graph, library, later, &buttons, size).unwrap();
+        bench.runtime.library_changed();
+        bench.sounds();
+
+        press(&mut bench, true);
+        assert_eq!(bench.heard(), [""; 0]);
+        let joined = starvizion_youtube::Membership {
+            author: "Viewer".to_owned(),
+            kind: starvizion_youtube::MembershipKind::NewMember,
+            message: String::new(),
+        };
+        bench
+            .feed
+            .receive(ChatMessage::Membership(joined), bench.now);
+        assert_eq!(bench.heard(), ["Horn"]);
         assert_eq!(bench.problems(), []);
     }
 

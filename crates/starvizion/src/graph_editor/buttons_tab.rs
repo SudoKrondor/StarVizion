@@ -101,8 +101,13 @@ impl<'a> View<'a> {
         });
         let pressed = pressed.map(|pressed| pressed == Some(true)).collect();
         let engrams = multiplier::straight_engrams(graph, node, library);
+        let called = multiplier::box_names(&engrams);
+        // WHY: a sound cannot be what a button draws, but it has its name in the box.
+        let drawn = engrams.into_iter().zip(called);
+        let drawn = drawn.filter(|(engram, _)| engram.is_drawn());
+        let (engrams, called) = drawn.unzip();
         Some(View {
-            called: multiplier::box_names(&engrams),
+            called,
             synapse,
             buttons,
             pressed,
@@ -882,5 +887,26 @@ pub(super) mod tests {
         tab.frame(Vec::new(), Modifiers::NONE);
         tab.frame(Vec::new(), Modifiers::NONE);
         assert!(tab.texts.iter().all(|(text, _)| text != "BUTTONS"));
+    }
+
+    #[test]
+    fn a_sound_on_the_synapse_is_no_engram_to_pick_for_a_button() {
+        let mut tab = Tab::new();
+        let look = Look::solid(Rgba::WHITE);
+        let horn = Engram::new("Horn", Preset::named("Audio").unwrap(), look);
+        let kind = NodeKind::Engram(horn.id());
+        let (bench, synapse) = (&mut tab.pressing.bench, tab.pressing.synapse);
+        bench.library.insert_engram(horn);
+        let graph = &mut bench.document.vizlet.graph;
+        let at = GraphPosition::default();
+        let node = graph.add_node(kind, at, &bench.library).unwrap();
+        let port = Port::Fixed;
+        let plugged = add_pin(graph, &mut bench.library, Endpoint { node, port }, synapse);
+        assert_eq!(plugged.refused, None);
+        let on = (&bench.document, synapse);
+        let view = View::of(on, &bench.library, &|_, _| false).unwrap();
+        assert_eq!(view.called.len(), 2);
+        assert!(!view.called.contains(&"Horn".to_owned()));
+        assert_eq!(view.engrams.len(), 2);
     }
 }
