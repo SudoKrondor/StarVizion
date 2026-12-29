@@ -267,6 +267,7 @@ impl SynapseEditor {
             vizlet,
             drawn_in: DrawnIn::SynapseEditor(vizlet),
             anchors: HashMap::new(),
+            zones: HashMap::new(),
             folded_wires: HashMap::new(),
             wire_ends: HashMap::new(),
             synapse_ui: &mut self.synapse_ui,

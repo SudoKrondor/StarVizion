@@ -154,7 +154,7 @@ pub(super) fn save_kinesis(
     synapses.chain([Item::Kinesis(after)]).collect()
 }
 
-/// Why the Kinesis at `from` cannot go into `to`, which is not a Synapse's socket for one; `None`
+/// Why the Kinesis at `from` cannot go into `to`, which is no place for one; `None`
 /// if what is at `from` is no Kinesis.
 pub(super) fn refusal(graph: &Graph, from: Endpoint, to: NodeId) -> Option<&'static str> {
     let kind = |node| graph.node(node).map(|node| &node.kind);
@@ -162,7 +162,7 @@ pub(super) fn refusal(graph: &Graph, from: Endpoint, to: NodeId) -> Option<&'sta
         return None;
     };
     Some(match kind(to) {
-        Some(NodeKind::Synapse(_)) => "a Kinesis goes into \"drop a Kinesis here\"",
+        Some(NodeKind::Synapse(_)) => synapse_rows::where_it_goes(PinType::Kinesis),
         _ => SYNAPSES_ONLY,
     })
 }
@@ -171,23 +171,10 @@ pub(super) fn refusal(graph: &Graph, from: Endpoint, to: NodeId) -> Option<&'sta
 /// user is asked instead.
 pub(super) fn plug(graph: &mut Graph, library: &Library, from: Endpoint, synapse: NodeId) -> Edits {
     match graph.output_type(from, library) {
-        Ok(PinType::Kinesis) => {}
-        Ok(PinType::Object) => {
-            let words = "an Engram or a drawing goes into \"drop an Engram here\"";
-            return Edits::refused(words.to_owned());
-        }
-        Ok(PinType::Value(_)) => {
-            return Edits::refused("a Signal or a value goes onto a row".to_owned());
-        }
-        Ok(PinType::Glia) => {
-            return Edits::refused("a Glia goes into \"drop a Glia here\"".to_owned());
-        }
-        Ok(PinType::Plugin) => {
-            return Edits::refused("a plugin goes into \"drop a Plugin here\"".to_owned());
-        }
-        Err(error) => return Edits::refused(error.to_string()),
+        Ok(PinType::Kinesis) => plug_one(graph, library, (from, OneEach::Kinesis), synapse),
+        Ok(other) => Edits::refused(synapse_rows::where_it_goes(other).to_owned()),
+        Err(error) => Edits::refused(error.to_string()),
     }
-    plug_one(graph, library, (from, OneEach::Kinesis), synapse)
 }
 
 #[cfg(test)]

@@ -342,7 +342,7 @@ impl Viewer<'_> {
         }
     }
 
-    fn is_folded(&self, model: NodeId, section: Section) -> bool {
+    pub(super) fn is_folded(&self, model: NodeId, section: Section) -> bool {
         let node = self.graph.node(model);
         node.is_some_and(|node| node.folded.contains(&section))
     }
@@ -499,6 +499,7 @@ impl Viewer<'_> {
         buttons: &[(Endpoint, String)],
     ) -> Edits {
         let had_copies = self.has_a_copy_for_each(model);
+        let copies_were_on = self.are_copies_on(model);
         let size = self.window.size;
         let plugged = when_pressed::plug(self.graph, self.library, model, buttons, size);
         let synapse = match plugged {
@@ -523,11 +524,21 @@ impl Viewer<'_> {
             edits.graph_changed |= turned.graph_changed;
             edits.keep_newest(turned.items);
         }
+        if !copies_were_on && self.are_copies_on(model) && !self.is_folded(model, Section::Copies) {
+            // WHY: the user asked for buttons, not for the box (D102).
+            let folded = self.graph.toggle_section(model, Section::Copies);
+            edits.merge(Edits::from_result(folded));
+        }
         if let Some(effect) = when_pressed::first_effect(self.graph, self.library, model) {
             let first = self.turn_effect_on(model, effect);
             edits.keep_newest(first.items);
         }
         edits
+    }
+
+    fn are_copies_on(&self, model: NodeId) -> bool {
+        let synapse = synapse_at(self.graph, self.library, model);
+        synapse.is_some_and(|synapse| synapse.copies.on)
     }
 
     fn has_a_copy_for_each(&self, model: NodeId) -> bool {
@@ -924,6 +935,23 @@ pub(super) mod tests {
         let synapses = synapses.filter(|item| matches!(item, Item::Synapse(_)));
         assert_eq!(synapses.count(), 1, "only the newest is saved");
         assert!(pressing.bench.library.vizlet(id).is_some());
+    }
+
+    #[test]
+    fn buttons_that_switch_copies_on_leave_it_folded_and_one_that_is_open_stays_open() {
+        for was_on in [false, true] {
+            let mut pressing = Pressing::new();
+            let mut synapse = pressing.synapse();
+            synapse.copies.on = was_on;
+            pressing.bench.library.insert_synapse(synapse);
+            pressing.settle();
+            let title = pressing.title();
+            assert_eq!(pressing.drop_buttons(None, title).refused, None);
+            assert!(pressing.synapse().copies.on);
+            let node = pressing.bench.document.vizlet.graph.node(pressing.synapse);
+            let is_folded = node.unwrap().folded.contains(&Section::Copies);
+            assert_eq!(is_folded, !was_on);
+        }
     }
 
     #[test]

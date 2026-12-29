@@ -296,22 +296,22 @@ Nodes are wired left to right: **Device → Sensory Synapse** (or a **Motor Syna
 - **Names.** Every piece shows its name: a Signal's is the name formulas read (`Axis1`,
   `Roll`); an Engram, a Synapse's drawing and a NeuroNode's layer carry the item's name. A slot for an Engram or a
   drawing shows what is plugged in, "Engram or Synapse" while empty; the Vizlet node's layers show their NeuroNodes.
-- **Sockets.** A Synapse ends in a dashed socket, "drop an Engram here" (adds a notch; it also takes a Synapse's
-  drawing); a NeuroNode's list ends in "drop an Engram or Synapse
+- **Sockets.** A Synapse ends in a drop zone, "drop here to attach" (*slice 41, [D102](DECISIONS.md#d102-the-synapse-node-one-drop-zone-and-copies-that-fold)*), which adds a notch for
+  what is let go on it; a NeuroNode's list ends in "drop an Engram or Synapse
   here", and the Vizlet node's in "drop a NeuroNode here" (*D48, 2026-12-17*).
 - **Lists** (*built 2026-12-25, Refactor slice 8, [D74](DECISIONS.md#d74-a-neuronode-takes-any-number-of-drawings)*)**.** A NeuroNode's drawings and the Vizlet node's
   NeuroNodes are lists, the top line in front. A line is dragged up or down on its node, outlined in orange, and the
   picture follows at once. Dragged off its node, it is pulled off. × unplugs it.
 - **Plugging in.** Drag a wire from a nib, drag a piece by its name, or drag a plugin's icon from Input sources, and
   let go on a slot or socket: a socket always adds a pin, a slot takes the piece in place of what it held, except on a NeuroNode, whose list it joins (a plugin
-  dropped on a Synapse's "drop a Plugin here" arrives as a new Plugin node left of the Synapse). One piece feeds any number of slots. A refused piece
+  dropped on a Synapse's "drop here to attach" arrives as a new Plugin node left of the Synapse). One piece feeds any number of slots. A refused piece
   changes nothing; the reason shows above the graph.
 - **The Plugin node** (*built 2026-12-26, Refactor slice 13a, [D83](DECISIONS.md#d83-the-plugins-description-and-its-names-in-formulas)*)**.** Orange, tagged PLUGIN,
   its piece at the top right with a plug's two prongs. Under it are the plugin's groups, which fold; a folded one with items
   switched on says so, "CHAT (2 in Synapse)". Each item has a row: its word (hovered, its hint and its name in formulas),
   its value live, a box for a Showing's seconds or a history's lines, and its In Synapse switch. The seconds are also how long each Super Chat and
   membership has its turn while others wait ([D94](DECISIONS.md#d94-super-chats-and-memberships-take-turns-and-super-chats-are-in-the-chat-history)). The piece goes only into a
-  Synapse's "drop a Plugin here", which shows while no plugin is plugged in; each plugin plugged in has a notch there,
+  Synapse's "drop here to attach"; each plugin plugged in has a notch above it,
   with ×, and another plugin dropped on a notch joins it. A second node of the same plugin on one Synapse is refused.
   The Synapse's formulas read the items switched on by name, such as `YouTubeChatAuthor`; they are not wired onto rows.
   A node of a plugin StarVizion does not have says it is not installed and keeps its switches.
@@ -489,10 +489,14 @@ The text below describes what slice 3 built; where it differs, the list above ho
   of the words (`copy`, `copies`, `column`, `columns`, `row`, `rows`, `spread`) go where they are let go, or to the cursor
   with a double-click. Enter starts the next line two spaces in. Under the box is what it gives, or the first mistake in
   red with its line number. Switched off with text in it, it says "off, the box is kept". Selected Node has the switch and the
-  box under COPIES, without the buttons. *Planned, slice 41 ([D102](DECISIONS.md#d102-the-synapse-node-one-drop-zone-and-copies-that-fold)):* it folds, with its result on the header.
-- **Under the box:** the Engram notches, then "drop an Engram here", then the Kinesis or "drop a Kinesis here", then the Glia or
-  "drop a Glia here" (*slice 15a*), then the plugins or "drop a Plugin here". A Kinesis's and a Glia's notch have a × that
-  unplugs it. *Planned, slice 41 (D102):* one "drop here to attach" under them takes the place of the four.
+  box under COPIES, without the buttons.
+  *Since slice 41 ([D102](DECISIONS.md#d102-the-synapse-node-one-drop-zone-and-copies-that-fold))* it folds as the other sections do. Its title is the header, with the
+  switch at the right end; folded, it says what the box gives, "10 Tunnel", or ⚠ and the mistake. Switching it on opens it, and buttons dropped on the
+  Synapse leave it folded. Switched off there is only the title, without an arrow.
+- **Under the box:** the notches of the Engrams and drawings, the Kinesis, the Glia and the plugins, each with a ×, and under
+  them the drop zone, "drop here to attach" (*slice 41, D102*). An Engram, another Synapse's drawing, a Kinesis, a Glia or a
+  plugin let go anywhere on it, by its name or as a wire, or a plugin's icon, joins the list in its place. A second Kinesis or Glia asks. A button goes onto WHEN PRESSED,
+  and an axis is refused, saying where it goes. A card from the Library becomes a node on the graph, not attached.
 
 ### A Kinesis's Node
 
@@ -518,7 +522,7 @@ The text below describes what slice 3 built; where it differs, the list above ho
 only the outside of a shape and the inner glow only the inside, and every Engram has its own two, words too ([D92](DECISIONS.md#d92-every-engram-has-its-own-glows-and-words-have-both); *built 2026-12-28, slice 18e*). A Line, and a shape that is only a stroke, has no inner glow. The tooltip of Fill alpha on the Engram says that at 0 the shape has no fill, so without an outline it has no glow. A Synapse's rows of the Glia have the order of the groups below.
 
 - **Title bar:** its name and GLIA, in teal (the mockup's `#14514a`).
-- **Under the title:** its piece, a diamond, which goes into a Synapse's "drop a Glia here". Anywhere else it is refused, with a
+- **Under the title:** its piece, a diamond, which goes on a Synapse's "drop here to attach". Anywhere else it is refused, with a
   message that says where it goes; so is an Engram dropped on a Glia.
 - **OPACITY AND BLENDING:** Opacity, as a percentage; 100% is solid. Under it Blend mode (*slice 19*), four buttons, two by two: Normal, Add, Screen and
   Multiply. On a Synapse the row is called Blend mode and has a list that opens.

@@ -41,6 +41,8 @@ pub struct PieceLook {
     /// A pin with nothing to show and no wire to take: a Synapse's node is drawn by its first
     /// input, and a row "Filled only" hides has no place.
     pub hidden: bool,
+    /// Where a wire can be let go, if that is more than its hole: a whole drop zone.
+    pub zone: Option<Rect>,
 }
 
 impl PieceLook {
@@ -50,6 +52,15 @@ impl PieceLook {
             nib,
             anchor,
             hidden: false,
+            zone: None,
+        }
+    }
+
+    /// A drop zone, which takes a wire anywhere on `zone`.
+    pub fn over(nib: Nib, zone: Rect) -> PieceLook {
+        PieceLook {
+            zone: Some(zone),
+            ..PieceLook::at(nib, zone.center())
         }
     }
 
@@ -59,12 +70,14 @@ impl PieceLook {
             nib,
             anchor,
             hidden: true,
+            zone: None,
         }
     }
 
-    /// Where dragging starts a wire: a nib-sized box around the anchor.
+    /// Where dragging starts a wire: a nib-sized box around the anchor, or the whole zone.
     pub fn nib_rect(&self) -> Rect {
-        Rect::from_center_size(self.anchor, vec2(NIB_SIZE, NIB_SIZE))
+        let nib = Rect::from_center_size(self.anchor, vec2(NIB_SIZE, NIB_SIZE));
+        self.zone.unwrap_or(nib)
     }
 }
 
@@ -108,8 +121,8 @@ pub fn body_fill(palette: &Palette, colour: Color32) -> Color32 {
 }
 
 impl SnarlPin for PieceLook {
-    /// A nib-sized box around the anchor: the wire attaches at its centre, and dragging there
-    /// draws a wire.
+    /// A nib-sized box around the anchor, or a whole drop zone: the wire attaches at its centre, and
+    /// dragging there draws a wire.
     fn pin_rect(&self, _x: f32, _y0: f32, _y1: f32, _size: f32) -> Rect {
         if self.hidden {
             Rect::from_center_size(self.anchor, egui::Vec2::ZERO)
@@ -268,6 +281,43 @@ pub fn paint_row(painter: &Painter, rect: Rect, nib: Nib, plugged: bool, fill: C
     let shape = PieceShape::new(theme::palette(painter.ctx()), nib, state, rect);
     shape.paint_filled(painter, fill, fill);
     shape.anchor()
+}
+
+/// How tall a drop zone is.
+const ZONE_HEIGHT: f32 = 44.0;
+
+/// A drop zone `width` across that says `label` in its middle, with no hole, as it takes pieces of
+/// several shapes. `hot` while something it takes is held over it.
+pub fn show_zone(
+    ui: &mut Ui,
+    id: Id,
+    label: &str,
+    width: f32,
+    hot: impl FnOnce(&Response) -> bool,
+) -> Response {
+    let (rect, _) = ui.allocate_exact_size(vec2(width, ZONE_HEIGHT), Sense::hover());
+    let response = ui.interact(rect, id, Sense::hover());
+    let palette = theme::palette(ui.ctx());
+    let (edge, colour) = if hot(&response) {
+        ui.painter().rect_filled(rect, CORNER, palette.hot_fill);
+        (2.0, palette.hot)
+    } else {
+        (1.0, palette.attach)
+    };
+    let inside = rect.shrink(1.0);
+    let corners = [
+        inside.left_top(),
+        inside.right_top(),
+        inside.right_bottom(),
+        inside.left_bottom(),
+        inside.left_top(),
+    ];
+    let line = Shape::dashed_line(&corners, Stroke::new(edge, colour), 6.0, 4.0);
+    ui.painter().extend(line);
+    let words = elided(ui, label, width - 2.0 * PADDING);
+    let at = rect.center() - words.size() / 2.0;
+    ui.painter().galley(at, words, ui.visuals().text_color());
+    response
 }
 
 fn text_colour(ui: &Ui, state: PinState) -> Color32 {

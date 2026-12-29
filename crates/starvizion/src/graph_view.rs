@@ -233,16 +233,14 @@ pub enum PinRole {
     /// The drawing from this output, on a NeuroNode's list. The socket under the list is the
     /// NeuroNode's [`Port::Fixed`].
     Drawing(Endpoint),
-    /// The plugin from this output, plugged into a Synapse. The socket, there while none is, is
-    /// the Synapse's [`Port::Plugin`].
+    /// The plugin from this output, plugged into a Synapse.
     Plugin(Endpoint),
     /// A NeuroNode's way into the Vizlet node.
     LayerOutput,
     /// The Vizlet node's layer pin at this place, top first; one past the last layer is the
     /// socket, which puts a NeuroNode in front.
     Layer(usize),
-    /// A Synapse's "drop an Engram here", which adds an Object pin for the piece dropped on it
-    /// (D43).
+    /// A Synapse's [`ATTACH`], which takes whatever a Synapse can have attached (D102).
     Socket,
     /// A row of the Synapse properties box with nothing plugged on, by its place in
     /// [`SynapseView::rows`]. A Signal on a row is its input's [`PinRole::Port`].
@@ -263,8 +261,8 @@ pub enum DropEdit {
         from: Endpoint,
         to: Endpoint,
     },
-    /// Give the Synapse at `node` a new Object pin for the piece, and plug it in.
-    AddPin {
+    /// Attach the piece to the Synapse at `node`, in the place that what it is has there (D102).
+    Attach {
         from: Endpoint,
         node: NodeId,
     },
@@ -393,12 +391,15 @@ pub fn piece(snarl: &Snarl<GraphNode>, from: OutPinId) -> Option<Piece> {
     }
 }
 
+/// What a Synapse's drop zone says, under the list of what is attached (D102).
+pub const ATTACH: &str = "drop here to attach";
+
 /// Said when the buttons of a device are let go anywhere but on a Synapse.
 pub const BUTTONS_GO_ON_A_SYNAPSE: &str =
     "the buttons go onto a Synapse, which draws its Engram once for each of them";
 
 /// What dropping `piece` on the input `to` means in the model: a slot takes it in place of what
-/// it holds, a Synapse's socket adds a pin for it, the Vizlet node takes only layers.
+/// it holds, a Synapse's drop zone attaches it, the Vizlet node takes only layers.
 pub fn drop_edit(snarl: &Snarl<GraphNode>, piece: Piece, to: InPinId) -> DropEdit {
     let in_node = &snarl[to.node];
     let in_pin = &in_node.inputs[to.input];
@@ -463,7 +464,7 @@ pub fn drop_edit(snarl: &Snarl<GraphNode>, piece: Piece, to: InPinId) -> DropEdi
             },
         },
         (Piece::Output(from), Source::Node(node), PinRole::Socket) => {
-            DropEdit::AddPin { from, node }
+            DropEdit::Attach { from, node }
         }
         (_, Source::Node(_), PinRole::Body) => DropEdit::Refuse("drop it on a row or a notch"),
         _ => DropEdit::Refuse("only a NeuroNode's layer goes into the Vizlet node"),
@@ -896,8 +897,8 @@ fn body(nib: Nib) -> GraphPin {
 }
 
 /// A Synapse's pins and its box (D48). Inputs: the hidden pin drawing it all, one per empty row
-/// and per Signal on a row, the Engram notches, then "drop an Engram here", the places of its
-/// Kinesis and its Glia, its plugins, and the button of WHEN PRESSED. Its one output is the drawing, if it takes an Engram, shown in
+/// and per Signal on a row, the notches of its Engrams, its Kinesis, its Glia and its plugins, the
+/// drop zone, and the button of WHEN PRESSED. Its one output is the drawing, if it takes an Engram, shown in
 /// the title bar.
 fn synapse_pins(
     synapse: &starvizion_model::Synapse,
@@ -983,17 +984,40 @@ fn synapse_pins(
             ..drawing_slot(graph, library, to, "Engram or Synapse")
         }
     }));
+    let notch = |attached: NodeId, nib, role| GraphPin {
+        label: graph.label(attached, library),
+        nib,
+        role,
+        socket: false,
+        name_of: Some(NameOf::Item(attached)),
+        row: None,
+    };
+    let kinesis = graph.kinesis_on(node);
+    inputs
+        .extend(kinesis.map(|kinesis| notch(kinesis, Nib::Kinesis, PinRole::Port(Port::Kinesis))));
+    let glia = graph.glia_on(node);
+    inputs.extend(glia.map(|glia| notch(glia, Nib::Glia, PinRole::Port(Port::Glia))));
+    inputs.extend(graph.plugins_on(node).map(|plugin| {
+        let from = Endpoint {
+            node: plugin,
+            port: Port::Fixed,
+        };
+        GraphPin {
+            // WHY: a plugin is named by its description; there is nothing to rename.
+            name_of: None,
+            ..notch(plugin, Nib::Plugin, PinRole::Plugin(from))
+        }
+    }));
     inputs.push(GraphPin {
-        label: "drop an Engram here".to_owned(),
+        label: ATTACH.to_owned(),
+        // WHY: it takes five kinds and shows none of their holes; this only colours a wire dragged
+        // out of it.
         nib: Nib::Engram,
         role: PinRole::Socket,
         socket: true,
         name_of: None,
         row: None,
     });
-    inputs.push(kinesis_slot(graph, library, node));
-    inputs.push(glia_slot(graph, library, node));
-    inputs.extend(plugin_slots(graph, library, node));
     inputs.extend(when_pressed.iter().flat_map(when_pressed_slots));
     let mut outputs = Vec::new();
     if synapse.draws() {
@@ -1033,71 +1057,6 @@ fn when_pressed_slots(view: &WhenPressedView) -> Vec<GraphPin> {
         1 => buttons.collect(),
         _ => [slot(None)].into_iter().chain(buttons).collect(),
     }
-}
-
-/// Where a Synapse takes its one Kinesis: the notch of the one plugged in, or the socket for it.
-fn kinesis_slot(graph: &Graph, library: &Library, synapse: NodeId) -> GraphPin {
-    let plugged = graph.kinesis_on(synapse);
-    GraphPin {
-        label: plugged.map_or_else(
-            || "drop a Kinesis here".to_owned(),
-            |kinesis| graph.label(kinesis, library),
-        ),
-        nib: Nib::Kinesis,
-        role: PinRole::Port(Port::Kinesis),
-        socket: plugged.is_none(),
-        name_of: plugged.map(NameOf::Item),
-        row: None,
-    }
-}
-
-/// Where a Synapse takes its one Glia: the notch of the one plugged in, or the socket for it.
-fn glia_slot(graph: &Graph, library: &Library, synapse: NodeId) -> GraphPin {
-    let plugged = graph.glia_on(synapse);
-    GraphPin {
-        label: plugged.map_or_else(
-            || "drop a Glia here".to_owned(),
-            |glia| graph.label(glia, library),
-        ),
-        nib: Nib::Glia,
-        role: PinRole::Port(Port::Glia),
-        socket: plugged.is_none(),
-        name_of: plugged.map(NameOf::Item),
-        row: None,
-    }
-}
-
-/// Where a Synapse takes its plugins: a notch for each one plugged in, or the socket while none is,
-/// as in the mockup. A plugin dropped on a notch is added beside it.
-fn plugin_slots(graph: &Graph, library: &Library, synapse: NodeId) -> Vec<GraphPin> {
-    let plugged: Vec<GraphPin> = graph
-        .plugins_on(synapse)
-        .map(|plugin| {
-            let from = Endpoint {
-                node: plugin,
-                port: Port::Fixed,
-            };
-            GraphPin {
-                label: graph.label(plugin, library),
-                nib: Nib::Plugin,
-                role: PinRole::Plugin(from),
-                socket: false,
-                name_of: None,
-                row: None,
-            }
-        })
-        .collect();
-    if !plugged.is_empty() {
-        return plugged;
-    }
-    vec![GraphPin {
-        label: "drop a Plugin here".to_owned(),
-        nib: Nib::Plugin,
-        role: PinRole::Port(Port::Plugin),
-        socket: true,
-        name_of: None,
-        row: None,
-    }]
 }
 
 /// A NeuroNode's list: a line for each drawing on it, the one in front first, and the socket for
@@ -1376,14 +1335,7 @@ mod tests {
         let after_rows = &labels(&xy.inputs)[1 + rows.len()..];
         assert_eq!(
             after_rows,
-            [
-                "Orange Circle",
-                "drop an Engram here",
-                "Move",
-                "drop a Glia here",
-                "drop a Plugin here",
-                "When pressed"
-            ]
+            ["Orange Circle", "Move", ATTACH, "When pressed"]
         );
         assert_eq!(labels(&xy.outputs), ["XY Position"]);
         let axis = &snarl[snarl_id(&snarl, Source::Node(chain.axis))];
@@ -1461,14 +1413,7 @@ mod tests {
             (&xy_names[..3], &xy_names[circle..]),
             (
                 &[None, signal(1), None][..],
-                &[
-                    item(chain.circle),
-                    None,
-                    item(chain.kinesis),
-                    None,
-                    None,
-                    None
-                ][..]
+                &[item(chain.circle), item(chain.kinesis), None, None][..]
             ),
             "the X row is named after its Signal; empty rows and sockets rename nothing"
         );
@@ -1580,7 +1525,7 @@ mod tests {
     }
 
     #[test]
-    fn an_engram_dropped_on_the_socket_asks_for_a_notch_and_a_signal_on_a_row_plugs_it() {
+    fn an_engram_on_the_drop_zone_is_attached_and_a_signal_on_a_row_plugs_it() {
         let chain = chain();
         let snarl = shown(&chain);
         let xy = snarl_id(&snarl, Source::Node(chain.xy));
@@ -1596,7 +1541,7 @@ mod tests {
 
         assert_eq!(
             drop_edit(&snarl, Piece::Output(circle), pin(socket)),
-            DropEdit::AddPin {
+            DropEdit::Attach {
                 from: circle,
                 node: chain.xy
             }
@@ -1631,7 +1576,7 @@ mod tests {
     }
 
     #[test]
-    fn a_glia_dropped_on_its_socket_plugs_in_and_then_shows_as_a_notch() {
+    fn a_glia_on_the_drop_zone_is_attached_and_shows_as_a_notch_above_it() {
         let mut chain = chain();
         let glia = Glia::new("Faint");
         let kind = NodeKind::Glia(glia.id());
@@ -1647,9 +1592,8 @@ mod tests {
         assert_eq!((shown_glia.kind, shown_glia.tint), (Kind::Glia, Tint::Glia));
         assert_eq!(shown_glia.outputs[0].nib, Nib::Glia);
         let xy = snarl_id(&snarl, Source::Node(chain.xy));
-        let socket = at(&snarl[xy].inputs, |pin| pin.label == "drop a Glia here");
-        let slot = &snarl[xy].inputs[socket];
-        assert_eq!((slot.nib, slot.socket), (Nib::Glia, true));
+        let socket = at(&snarl[xy].inputs, |pin| pin.role == PinRole::Socket);
+        assert!(snarl[xy].inputs[socket].socket);
         let to = InPinId {
             node: xy,
             input: socket,
@@ -1657,7 +1601,7 @@ mod tests {
         let edit = drop_edit(&snarl, Piece::Output(from), to);
         assert_eq!(
             edit,
-            DropEdit::Glia {
+            DropEdit::Attach {
                 from,
                 node: chain.xy
             }
@@ -1680,6 +1624,7 @@ mod tests {
             (Nib::Glia, false)
         );
         assert_eq!(xy.inputs[notch].role, PinRole::Port(Port::Glia));
+        assert_eq!(xy.inputs[notch + 1].label, ATTACH);
     }
 
     #[test]

@@ -2599,7 +2599,7 @@ are in [Plugin-Answers-2026-12-26.md](decisions/Plugin-Answers-2026-12-26.md).*
   behaviour or a state of the whole plugin, without breaking a plugin. For Elite Intel, its Mobile HUD cards could come
   as a ready-made drawing for a Vizlet, so a user does not have to arrange every item. Both are for the talk.
 - **A plugin's items are read by name, and are not wired onto a Synapse's rows.** The Plugin node has one piece, which goes
-  only into the Synapse's "drop a Plugin here". A plugin let go anywhere else is refused, saying where it goes.
+  only into the Synapse's "drop a Plugin here" (*"drop here to attach" since [D102](#d102-the-synapse-node-one-drop-zone-and-copies-that-fold)*). A plugin let go anywhere else is refused, saying where it goes.
 - **What the description says about a streaming plugin's connection** (its boxes, Try buttons and forms) **moves to
   slice 13b**, which builds that part. The connection stays under the YouTube icon in Input sources until then.
 - A plugin's colour on the graph is the mockup's orange; its piece has the two prongs of a plug.
@@ -3384,7 +3384,7 @@ In code: `crates/starvizion/src/button_blocks.rs` reads and writes the blocks, `
 
 ## D102. The Synapse node: one drop zone, and Copies that fold
 
-*Alan, 2026-12-29, in [Requests-2026-12-29.md](decisions/Requests-2026-12-29.md), with a picture; Krondor agrees. To be built in Refactor slice 41.*
+*Alan, 2026-12-29, in [Requests-2026-12-29.md](decisions/Requests-2026-12-29.md), with a picture; Krondor agrees. Built 2026-12-29, Refactor slice 41.*
 
 **Decided, for attaching**
 
@@ -3408,7 +3408,18 @@ In code: `crates/starvizion/src/button_blocks.rs` reads and writes the blocks, `
 - Several plugins can still be attached, but not two nodes of one plugin (D83).
 - When buttons dropped on a Synapse switch Copies on ([D100](#d100-one-look-for-many-buttons)), it stays folded, as the user did not ask for the box.
 
-**Replaces, once built:** a socket for each kind (D48, D69, D70, D71, D83), and the box that always shows while Copies is on (D73).
+**How it is built** (*2026-12-29, Refactor slice 41; Krondor approved the plan with the picks marked. The rest is ours, for Alan and Krondor to change*)
+
+- **The drop zone** is dashed in a blue of its own, taller than a row, and has no hole, as it takes pieces of five shapes. All of it takes a piece, a plugin's icon or a wire, and it lights up while something it takes is held over it.
+- **A button let go on it goes onto WHEN PRESSED,** as it does beside the rows (*Krondor*, D99). An axis or any other value is refused, saying that it goes onto the row it should drive.
+- **A card from the Library is not attached** (*Krondor*). Let go there it becomes a node on the graph, as anywhere on the graph.
+- **A second plugin node, a second Kinesis or a second Glia** meets the same rules on the drop zone as on a notch.
+- **Copies while it is off** is only its title, without an arrow, and says "off, the box is kept" if there is text in the box (*Krondor*). Its switch on the node always opens it.
+- **Selected Node** has Copies as before, without a fold, and its switch leaves the node's fold alone (*Krondor*).
+- **Folded,** the title says "10 Tunnel", or ⚠ and the first mistake, cut short to fit, in full when pointed at.
+- The fold is one more folded section of the node, `copies`, so the database needs no upgrade. A build older than this one does not know the word, and cannot read a Synapse whose Copies is folded.
+
+**Replaces:** a socket for each kind (D48, D69, D70, D71, D83), and the box that always shows while Copies is on (D73).
 
 ## D103. A gradient can lie over the whole Vizlet
 

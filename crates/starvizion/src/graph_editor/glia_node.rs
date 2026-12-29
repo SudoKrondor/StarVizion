@@ -17,6 +17,7 @@ use crate::engram_rows::Place;
 use crate::glia_rows::{self, GliaRows};
 use crate::graph_view::{GraphNode, Kind, Nib, Source};
 use crate::pieces::PieceLook;
+use crate::synapse_rows;
 
 const SYNAPSES_ONLY: &str =
     "A Glia plugs into a Synapse only. The Synapse goes into the NeuroNode.";
@@ -107,7 +108,7 @@ impl Viewer<'_> {
     }
 }
 
-/// Why the Glia at `from` cannot go into `to`, which is not a Synapse's socket for one; `None` if
+/// Why the Glia at `from` cannot go into `to`, which is no place for one; `None` if
 /// what is at `from` is no Glia.
 pub(super) fn refusal(graph: &Graph, from: Endpoint, to: NodeId) -> Option<&'static str> {
     let kind = |node| graph.node(node).map(|node| &node.kind);
@@ -115,7 +116,7 @@ pub(super) fn refusal(graph: &Graph, from: Endpoint, to: NodeId) -> Option<&'sta
         return None;
     };
     Some(match kind(to) {
-        Some(NodeKind::Synapse(_)) => "a Glia goes into \"drop a Glia here\"",
+        Some(NodeKind::Synapse(_)) => synapse_rows::where_it_goes(PinType::Glia),
         _ => SYNAPSES_ONLY,
     })
 }
@@ -123,15 +124,11 @@ pub(super) fn refusal(graph: &Graph, from: Endpoint, to: NodeId) -> Option<&'sta
 /// Plugs the Glia at `from` into the Synapse at `synapse`. If that has another one already, the
 /// user is asked instead.
 pub(super) fn plug(graph: &mut Graph, library: &Library, from: Endpoint, synapse: NodeId) -> Edits {
-    let words = match graph.output_type(from, library) {
-        Ok(PinType::Glia) => return plug_one(graph, library, (from, OneEach::Glia), synapse),
-        Ok(PinType::Object) => "an Engram or a drawing goes into \"drop an Engram here\"",
-        Ok(PinType::Value(_)) => "a Signal or a value goes onto a row",
-        Ok(PinType::Kinesis) => "a Kinesis goes into \"drop a Kinesis here\"",
-        Ok(PinType::Plugin) => "a plugin goes into \"drop a Plugin here\"",
-        Err(error) => return Edits::refused(error.to_string()),
-    };
-    Edits::refused(words.to_owned())
+    match graph.output_type(from, library) {
+        Ok(PinType::Glia) => plug_one(graph, library, (from, OneEach::Glia), synapse),
+        Ok(other) => Edits::refused(synapse_rows::where_it_goes(other).to_owned()),
+        Err(error) => Edits::refused(error.to_string()),
+    }
 }
 
 #[cfg(test)]
@@ -146,7 +143,7 @@ mod tests {
     use crate::colour_picker;
     use crate::glia_rows::ids;
     use crate::gradient_bar;
-    use crate::synapse_rows::{self, NodeOf, NodeValue, PropertyRow};
+    use crate::synapse_rows::{NodeOf, NodeValue, PropertyRow};
 
     /// A graph with a Synapse, a circle on it and one Glia on it, and a second Glia beside it.
     struct Plugged {
@@ -374,7 +371,7 @@ mod tests {
         }
         assert_eq!(
             refusal(graph, glia, plugged.synapse),
-            Some("a Glia goes into \"drop a Glia here\"")
+            Some("a Glia goes on \"drop here to attach\"")
         );
         assert_eq!(refusal(graph, engram, plugged.neuronode), None);
         assert!(
@@ -388,7 +385,7 @@ mod tests {
             super::super::kinesis_node::plug(graph, &bench.library, glia, plugged.synapse);
         assert_eq!(
             kinesis_socket.refused.as_deref(),
-            Some("a Glia goes into \"drop a Glia here\"")
+            Some("a Glia goes on \"drop here to attach\"")
         );
     }
 

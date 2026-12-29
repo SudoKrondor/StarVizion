@@ -1338,6 +1338,7 @@ impl Document {
             vizlet: vizlet_id,
             drawn_in: DrawnIn::Graph(vizlet_id),
             anchors: HashMap::new(),
+            zones: HashMap::new(),
             folded_wires: HashMap::new(),
             wire_ends: HashMap::new(),
             synapse_ui: &mut self.synapse_ui,
@@ -2123,21 +2124,7 @@ fn add_pin(graph: &mut Graph, library: &mut Library, from: Endpoint, node: NodeI
     };
     match graph.output_type(from, library) {
         Ok(PinType::Object) => {}
-        Ok(PinType::Kinesis) => {
-            return Edits::refused("a Kinesis goes into \"drop a Kinesis here\"".to_owned());
-        }
-        Ok(PinType::Glia) => {
-            return Edits::refused("a Glia goes into \"drop a Glia here\"".to_owned());
-        }
-        Ok(PinType::Plugin) => {
-            return Edits::refused(PLUGIN_SOCKET.to_owned());
-        }
-        Ok(PinType::Value(_)) => {
-            return Edits::refused(
-                "this takes an Engram or a Synapse's drawing; a Signal or a value goes onto a row"
-                    .to_owned(),
-            );
-        }
+        Ok(other) => return Edits::refused(synapse_rows::where_it_goes(other).to_owned()),
         Err(error) => return Edits::refused(error.to_string()),
     }
     let mut synapse = before.clone();
@@ -2156,10 +2143,6 @@ fn add_pin(graph: &mut Graph, library: &mut Library, from: Endpoint, node: NodeI
         ..Edits::default()
     }
 }
-
-/// Why a plugin let go anywhere but a Synapse's plugin socket is refused.
-const PLUGIN_SOCKET: &str = "a plugin goes into a Synapse's \"drop a Plugin here\", or beside \
-                             one plugged in";
 
 /// Where the nodes of a Vizlet are drawn. A Synapse can be on its graph and in its own editor at
 /// once, so the ids of what is on it go by this.
@@ -2214,6 +2197,8 @@ struct Viewer<'a> {
     drawn_in: DrawnIn,
     /// Where each pin of a Synapse or a device was drawn this frame by the half it is in.
     anchors: HashMap<(egui_snarl::NodeId, Side, usize), Pos2>,
+    /// Where the drop zones of Synapses were drawn this frame.
+    zones: HashMap<InPinId, Rect>,
     /// Where the wires of the buttons start whose rows are folded away on a device's node, by their
     /// outputs drawn so far this frame.
     folded_wires: HashMap<OutPinId, Pos2>,
@@ -2390,7 +2375,10 @@ impl Viewer<'_> {
     ) -> Edits {
         let edit = graph_view::drop_edit(snarl, piece, to);
         if let (Piece::Output(from), Source::Node(node)) = (piece, snarl[to.node].source)
-            && !matches!(edit, DropEdit::Kinesis { .. } | DropEdit::Glia { .. })
+            && !matches!(
+                edit,
+                DropEdit::Attach { .. } | DropEdit::Kinesis { .. } | DropEdit::Glia { .. }
+            )
             && let Some(reason) = kinesis_node::refusal(self.graph, from, node)
                 .or_else(|| glia_node::refusal(self.graph, from, node))
         {
@@ -2400,16 +2388,17 @@ impl Viewer<'_> {
             && self.graph.output_type(from, self.library) == Ok(PinType::Plugin)
             && !matches!(
                 edit,
-                DropEdit::Plug {
-                    to: Endpoint {
-                        port: Port::Plugin,
+                DropEdit::Attach { .. }
+                    | DropEdit::Plug {
+                        to: Endpoint {
+                            port: Port::Plugin,
+                            ..
+                        },
                         ..
-                    },
-                    ..
-                }
+                    }
             )
         {
-            return Edits::refused(PLUGIN_SOCKET.to_owned());
+            return Edits::refused(synapse_rows::where_it_goes(PinType::Plugin).to_owned());
         }
         match edit {
             DropEdit::Kinesis { from, node } => {
@@ -2419,7 +2408,7 @@ impl Viewer<'_> {
             DropEdit::Plug { from, to } => {
                 Edits::from_result(self.graph.plug(from, to, self.library).map(|_| ()))
             }
-            DropEdit::AddPin { from, node } => add_pin(self.graph, self.library, from, node),
+            DropEdit::Attach { from, node } => self.attach((from, label), node),
             DropEdit::Size { name, node, row } => self.drop_size(snarl, name, (to.node, node), row),
             DropEdit::Row { from, node, row } => {
                 let Some(field) = row_field(snarl, to.node, row) else {
@@ -2450,6 +2439,30 @@ impl Viewer<'_> {
                 Edits::from_result(graph_view::place_layer(self.graph, node, at, self.library))
             }
             DropEdit::Refuse(reason) => Edits::refused(reason.to_owned()),
+        }
+    }
+
+    /// Attaches the piece at `from`, called `label`, let go on the drop zone of the Synapse at `node`, in the
+    /// place its kind has there (D102). A button goes onto WHEN PRESSED, as anywhere beside the rows.
+    fn attach(&mut self, (from, label): (Endpoint, &str), node: NodeId) -> Edits {
+        match self.graph.output_type(from, self.library) {
+            Ok(PinType::Object) => add_pin(self.graph, self.library, from, node),
+            Ok(PinType::Kinesis) => kinesis_node::plug(self.graph, self.library, from, node),
+            Ok(PinType::Glia) => glia_node::plug(self.graph, self.library, from, node),
+            Ok(PinType::Plugin) => {
+                let to = Endpoint {
+                    node,
+                    port: Port::Plugin,
+                };
+                Edits::from_result(self.graph.plug(from, to, self.library).map(|_| ()))
+            }
+            Ok(PinType::Value(starvizion_model::ValueType::Boolean)) => {
+                self.plug_when_pressed(node, &[(from, label.to_owned())])
+            }
+            Ok(value @ PinType::Value(_)) => {
+                Edits::refused(synapse_rows::where_it_goes(value).to_owned())
+            }
+            Err(error) => Edits::refused(error.to_string()),
         }
     }
 
@@ -2643,7 +2656,8 @@ impl Viewer<'_> {
             return;
         }
         if let Some(DraggedInput::Plugin(_)) = dropped.as_deref() {
-            self.edits.merge(Edits::refused(PLUGIN_SOCKET.to_owned()));
+            let reason = synapse_rows::where_it_goes(PinType::Plugin).to_owned();
+            self.edits.merge(Edits::refused(reason));
             return;
         }
         if view.has_engram
@@ -4806,6 +4820,7 @@ mod tests {
             vizlet: vizlet_id,
             drawn_in: DrawnIn::Graph(vizlet_id),
             anchors: HashMap::new(),
+            zones: HashMap::new(),
             folded_wires: HashMap::new(),
             wire_ends: HashMap::new(),
             synapse_ui: &mut bench.document.synapse_ui,
@@ -4857,8 +4872,8 @@ mod tests {
         InPinId { node, input }
     }
 
-    /// A Synapse's "drop an Engram here".
-    pub(super) fn engram_socket(bench: &Bench, node: NodeId) -> InPinId {
+    /// A Synapse's drop zone.
+    pub(super) fn drop_zone(bench: &Bench, node: NodeId) -> InPinId {
         pin_where(bench, Source::Node(node), |pin| pin.role == PinRole::Socket)
     }
 
@@ -4889,7 +4904,7 @@ mod tests {
     /// Drops the bench's Engram on the Synapse at `node`.
     pub(super) fn plug_engram(bench: &mut Bench, node: NodeId) {
         let [_, engram, _, _] = bench_nodes(bench);
-        let socket = engram_socket(bench, node);
+        let socket = drop_zone(bench, node);
         let circle = out_pin(bench, Source::Node(engram), 0);
         let edits = with_viewer(bench, |viewer, snarl| {
             let piece = graph_view::piece(snarl, circle).unwrap();
@@ -5019,15 +5034,15 @@ mod tests {
         })
     }
 
-    /// Where a Synapse takes a plugin: its socket, or the notch of the plugin plugged in first.
-    fn plugin_slot(bench: &Bench, node: NodeId) -> InPinId {
+    /// The notch of the plugin plugged into a Synapse first.
+    fn plugin_notch(bench: &Bench, node: NodeId) -> InPinId {
         pin_where(bench, Source::Node(node), |pin| {
-            matches!(pin.role, PinRole::Port(Port::Plugin) | PinRole::Plugin(_))
+            matches!(pin.role, PinRole::Plugin(_))
         })
     }
 
     #[test]
-    fn youtube_goes_into_a_synapses_plugin_socket_once_and_is_refused_on_a_row() {
+    fn youtube_goes_on_a_synapses_drop_zone_once_and_is_refused_on_a_row() {
         let mut bench = Bench::new();
         let [xy, _, _, second] = bench_nodes(&bench);
         plug_engram(&mut bench, xy);
@@ -5035,24 +5050,25 @@ mod tests {
 
         let on = row(&bench, xy, "PositionX");
         let refused = drop_youtube(&mut bench, on).refused.expect("refused");
-        assert!(refused.contains("drop a Plugin here"), "{refused}");
+        assert!(refused.contains(graph_view::ATTACH), "{refused}");
         assert_eq!(
             bench.document.vizlet.graph.nodes().len(),
             nodes,
             "no loose node"
         );
 
-        let socket = plugin_slot(&bench, xy);
-        assert_eq!(drop_youtube(&mut bench, socket).refused, None);
+        let zone = drop_zone(&bench, xy);
+        assert_eq!(drop_youtube(&mut bench, zone).refused, None);
         bench.frame(Vec::new());
         let graph = &bench.document.vizlet.graph;
         assert_eq!(graph.plugins_on(xy).count(), 1);
-        let notch = plugin_slot(&bench, xy);
-        let refused = drop_youtube(&mut bench, notch).refused.expect("refused");
-        assert!(refused.contains("already has YouTube"), "{refused}");
+        for on in [plugin_notch(&bench, xy), drop_zone(&bench, xy)] {
+            let refused = drop_youtube(&mut bench, on).refused.expect("refused");
+            assert!(refused.contains("already has YouTube"), "{refused}");
+        }
 
-        let socket = plugin_slot(&bench, second);
-        assert_eq!(drop_youtube(&mut bench, socket).refused, None);
+        let zone = drop_zone(&bench, second);
+        assert_eq!(drop_youtube(&mut bench, zone).refused, None);
         let graph = &bench.document.vizlet.graph;
         assert_eq!(
             graph.nodes().len(),
@@ -5064,6 +5080,187 @@ mod tests {
             panic!("a Plugin node");
         };
         assert!(plugin.is_on("chat.author") && plugin.is_folded("membership"));
+    }
+
+    /// Where the drop zone of the Synapse at `node` is on screen, the node moved so that it is in the
+    /// middle.
+    fn zone_in_view(bench: &mut Bench, node: NodeId) -> Rect {
+        for _ in 0..3 {
+            bench.frame(Vec::new());
+        }
+        let zone = |bench: &Bench| bench.piece_rect(NameField::Slot(drop_zone(bench, node)));
+        let off =
+            (pos2(600.0, 400.0) - zone(bench).center()) / bench.document.view.to_screen().scaling;
+        let at = bench.document.vizlet.graph.node(node).unwrap().position;
+        let at = GraphPosition {
+            x: at.x + off.x,
+            y: at.y + off.y,
+        };
+        bench.move_node(node, at);
+        zone(bench)
+    }
+
+    /// The one piece of the node at `node`, as dragged by its name.
+    fn piece_of(bench: &Bench, node: NodeId) -> DraggedPiece {
+        let out = out_pin(bench, Source::Node(node), 0);
+        let pin = &bench.document.snarl[out.node].outputs[out.output];
+        DraggedPiece {
+            piece: graph_view::piece(&bench.document.snarl, out).unwrap(),
+            label: pin.label.clone(),
+            nib: pin.nib,
+        }
+    }
+
+    /// A Synapse alone on the graph's middle, and a new node far from it for each of `kinds`.
+    fn a_synapse_and(kinds: &[NewNode]) -> (Bench, NodeId, Vec<NodeId>) {
+        let mut bench = Bench::new();
+        let [_, _, _, synapse] = bench_nodes(&bench);
+        clear_around(&mut bench, synapse);
+        let mut added = Vec::new();
+        for (index, &new) in kinds.iter().enumerate() {
+            let at = GraphPosition {
+                x: 4000.0,
+                y: 2000.0 * index as f32,
+            };
+            let graph = &mut bench.document.vizlet.graph;
+            added.push(add_node(graph, new, at, &mut bench.library).1.unwrap());
+        }
+        bench.frame(Vec::new());
+        (bench, synapse, added)
+    }
+
+    /// The names under the box of the Synapse at `node`, top to bottom.
+    fn attached(bench: &Bench, node: NodeId) -> Vec<String> {
+        let shown = &bench.document.snarl[drop_zone(bench, node).node];
+        let under = shown.inputs.iter().filter(|pin| {
+            let in_the_box = pin.row.is_some() || matches!(pin.role, PinRole::WhenPressed(_));
+            !in_the_box && pin.role != PinRole::Body
+        });
+        under.map(|pin| pin.label.clone()).collect()
+    }
+
+    #[test]
+    fn whatever_is_let_go_on_the_drop_zone_joins_the_list_above_it_in_its_place() {
+        let kinds = [NewNode::Glia, NewNode::Kinesis, NewNode::Engram];
+        let (mut bench, synapse, added) = a_synapse_and(&kinds);
+        assert_eq!(attached(&bench, synapse), [graph_view::ATTACH]);
+
+        let youtube = plugins::new_node(starvizion_youtube::description());
+        let zone = zone_in_view(&mut bench, synapse);
+        let edits = bench.drop_at(DraggedInput::Plugin(youtube), zone.center());
+        assert_eq!(edits.refused, None);
+        // WHY: a Synapse has a drawing to drag once it has an Engram.
+        let [first, circle, ..] = bench_nodes(&bench);
+        let from = Endpoint {
+            node: circle,
+            port: Port::Fixed,
+        };
+        let graph = &mut bench.document.vizlet.graph;
+        assert_eq!(
+            add_pin(graph, &mut bench.library, from, first).refused,
+            None
+        );
+        bench.frame(Vec::new());
+        for node in added.into_iter().chain([first]) {
+            let piece = piece_of(&bench, node);
+            // WHY: near a corner: all of the zone takes it.
+            let zone = zone_in_view(&mut bench, synapse);
+            let edits = bench.drop_at(piece, zone.right_bottom() - vec2(6.0, 6.0));
+            assert_eq!(edits.refused, None);
+        }
+
+        let label = |node| (bench.document.vizlet.graph).label(node, &bench.library);
+        let expected = [
+            "New Circle 2".to_owned(),
+            label(first),
+            "New Kinesis".to_owned(),
+            "New Glia".to_owned(),
+            "YouTube".to_owned(),
+            graph_view::ATTACH.to_owned(),
+        ];
+        assert_eq!(attached(&bench, synapse), expected);
+    }
+
+    #[test]
+    fn a_wire_is_let_go_anywhere_on_the_drop_zone() {
+        let (mut bench, synapse, added) = a_synapse_and(&[NewNode::Engram]);
+        let zone = zone_in_view(&mut bench, synapse);
+        let to_graph = bench.document.view.to_screen().inverse();
+        let left = to_graph * pos2(40.0, 300.0);
+        let at = GraphPosition {
+            x: left.x,
+            y: left.y,
+        };
+        bench.move_node(added[0], at);
+        let out = out_pin(&bench, Source::Node(added[0]), 0);
+        let nib = bench
+            .document
+            .nibs
+            .iter()
+            .map(|nib| bench.document.view.to_screen() * *nib);
+        let piece = bench.piece_rect(NameField::Piece(out));
+        let near = |nib: &Rect| (nib.center() - piece.right_center()).length();
+        let nib = nib.min_by(|a, b| near(a).total_cmp(&near(b))).unwrap();
+
+        bench.drag(nib.center(), zone.right_bottom() - vec2(6.0, 6.0));
+
+        assert_eq!(
+            attached(&bench, synapse),
+            ["New Circle 2", graph_view::ATTACH]
+        );
+    }
+
+    #[test]
+    fn a_second_kinesis_or_glia_on_the_drop_zone_asks_and_attaches_nothing() {
+        let kinds = [
+            NewNode::Kinesis,
+            NewNode::Kinesis,
+            NewNode::Glia,
+            NewNode::Glia,
+        ];
+        let (mut bench, synapse, added) = a_synapse_and(&kinds);
+        for pair in added.chunks(2) {
+            let piece = piece_of(&bench, pair[0]);
+            let zone = zone_in_view(&mut bench, synapse);
+            bench.drop_at(piece, zone.center());
+            assert_eq!(bench.document.second_one, None);
+            let before = attached(&bench, synapse);
+
+            let piece = piece_of(&bench, pair[1]);
+            let zone = zone_in_view(&mut bench, synapse);
+            bench.drop_at(piece, zone.center());
+            let asked = bench.document.second_one.take().expect("asked");
+            assert_eq!((asked.synapse, asked.dropped), (synapse, pair[1]));
+            assert_eq!(attached(&bench, synapse), before);
+        }
+    }
+
+    #[test]
+    fn on_the_drop_zone_an_axis_is_refused_and_a_button_goes_onto_when_pressed() {
+        let (mut bench, synapse, added) = a_synapse_and(&[NewNode::Engram]);
+        let piece = piece_of(&bench, added[0]);
+        let zone = zone_in_view(&mut bench, synapse);
+        bench.drop_at(piece, zone.center());
+        let before = attached(&bench, synapse);
+
+        let axis = bench.axis(1);
+        let zone = zone_in_view(&mut bench, synapse);
+        let refused = bench.drop_at(axis, zone.center()).refused;
+        assert!(refused.unwrap().contains("goes onto the row"));
+        assert_eq!(signal_wires_into(&bench, synapse), 0);
+
+        let button = DraggedPiece {
+            piece: Piece::Output(Endpoint {
+                node: bench.stick_node(),
+                port: Port::Signal(SignalKind::Button, std::num::NonZeroU16::MIN),
+            }),
+            label: "Button1".to_owned(),
+            nib: Nib::Value(starvizion_model::ValueType::Boolean),
+        };
+        let zone = zone_in_view(&mut bench, synapse);
+        assert_eq!(bench.drop_at(button, zone.center()).refused, None);
+        assert_eq!(signal_wires_into(&bench, synapse), 1);
+        assert_eq!(attached(&bench, synapse), before);
     }
 
     #[test]
@@ -5115,7 +5312,7 @@ mod tests {
         );
         let second = second.unwrap();
         bench.frame(Vec::new());
-        let socket = engram_socket(&bench, xy);
+        let socket = drop_zone(&bench, xy);
         let piece = out_pin(&bench, Source::Node(second), 0);
         let edits = with_viewer(&mut bench, |viewer, snarl| {
             let piece = graph_view::piece(snarl, piece).unwrap();
@@ -5146,7 +5343,7 @@ mod tests {
         let mut bench = Bench::new();
         let [xy, _, neuronode, _] = bench_nodes(&bench);
         assert!(
-            bench.document.snarl[engram_socket(&bench, xy).node]
+            bench.document.snarl[drop_zone(&bench, xy).node]
                 .synapse
                 .as_ref()
                 .unwrap()
@@ -5367,7 +5564,7 @@ mod tests {
         let [xy, engram, neuronode, _] = bench_nodes(&bench);
         plug_engram(&mut bench, xy);
         let x_row = row(&bench, xy, "PositionX");
-        let object_socket = engram_socket(&bench, xy);
+        let zone = drop_zone(&bench, xy);
         let circle = out_pin(&bench, Source::Node(engram), 0);
         let draw_slot = in_pin(&bench, Source::Node(neuronode), 0);
         let layer = out_pin(&bench, Source::Node(neuronode), 0);
@@ -5379,9 +5576,8 @@ mod tests {
                 let piece = graph_view::piece(snarl, circle).unwrap();
                 viewer.edits = viewer.drop_piece(snarl, piece, "New Circle", x_row);
             }),
-            drop_axis(&mut bench, 1, object_socket),
+            drop_axis(&mut bench, 1, zone),
             drop_axis(&mut bench, 1, draw_slot),
-            drop_youtube(&mut bench, object_socket),
             drop_youtube(&mut bench, draw_slot),
             with_viewer(&mut bench, |viewer, snarl| {
                 let piece = graph_view::piece(snarl, layer).unwrap();
@@ -5683,8 +5879,8 @@ mod tests {
         let nodes = bench.document.vizlet.graph.nodes().len();
         let x_row = bench.row_rect(row(&bench, xy, "PositionX"));
         let heading = heading_of(&bench, xy);
-        // On a Synapse with no Engram, just above "drop an Engram here".
-        let socket = bench.piece_rect(NameField::Slot(engram_socket(&bench, second)));
+        // On a Synapse with no Engram, just above its drop zone.
+        let socket = bench.piece_rect(NameField::Slot(drop_zone(&bench, second)));
         let empty = pos2(socket.center().x, socket.top() - 8.0);
 
         for (at, says) in [

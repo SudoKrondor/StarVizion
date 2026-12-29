@@ -1,5 +1,6 @@
-//! Copies on a Synapse's node (D73), under its property rows: the switch, a button for each Engram
-//! plugged straight in and each word for copies, which are dragged into the Multiplier box or
+//! Copies on a Synapse's node (D73), a section under its property rows that folds (D102). Its title
+//! has the switch and, folded, what the box gives. Open, it has a button for each Engram plugged
+//! straight in and each word for copies, which are dragged into the Multiplier box or
 //! double-clicked, the box, and what it gives.
 
 use std::fmt::Debug;
@@ -10,8 +11,9 @@ use eframe::egui::text_edit::TextEditOutput;
 use eframe::egui::{
     self, Align, FontSelection, Id, Key, Layout, RichText, ScrollArea, TextBuffer, TextEdit, Ui,
 };
-use starvizion_model::{NodeId, ValueType};
+use starvizion_model::{NodeId, Section, ValueType};
 
+use super::engram_node::{fold_line_of, section_id, title};
 use super::{Edits, Viewer, synapse_at};
 use crate::engram_rows::Switches;
 use crate::graph_view::Nib;
@@ -123,6 +125,22 @@ pub fn status_line(ui: &mut Ui, status: &Status) {
     ui.add(egui::Label::new(words).wrap());
 }
 
+/// The words of Copies' title: its name and `note`, what the box gives or what is wrong, cut short
+/// where there is no more room.
+fn title_words(ui: &mut Ui, note: Option<&Status>) {
+    ui.label(RichText::new(title(Section::Copies)).small().strong());
+    let Some(note) = note.filter(|note| !note.words.is_empty()) else {
+        return;
+    };
+    let words = match note.failed {
+        true => RichText::new(format!("⚠ {}", note.words)).color(ui.visuals().error_fg_color),
+        false => {
+            RichText::new(note.words.trim_start_matches("= ")).color(theme::palette(ui.ctx()).note)
+        }
+    };
+    ui.add(egui::Label::new(words.small()).truncate());
+}
+
 /// Selects these characters of the text field `id`.
 fn select(ui: &Ui, id: Id, characters: std::ops::Range<usize>) {
     let mut state = TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
@@ -144,22 +162,52 @@ impl Viewer<'_> {
         if names.is_empty() && !copies.on && copies.text.is_empty() {
             return;
         }
+        let status = self.with_failure(model, status);
+        ui.separator();
+        if !self.copies_title(ui, model, copies.on, &status) {
+            return;
+        }
+        self.copy_buttons(ui, model, &names);
+        ui.label(RichText::new("Multiplier box").small().weak());
+        self.copies_text(ui, model, copies.text, &names);
+        status_line(ui, &status);
+    }
+
+    /// The title of Copies, which folds the box, with the switch at its right end. Switched off
+    /// there is nothing to fold, and switching it on opens it. Returns whether the box shows.
+    fn copies_title(&mut self, ui: &mut Ui, model: NodeId, on: bool, status: &Status) -> bool {
+        let is_folded = self.is_folded(model, Section::Copies);
+        let is_open = on && !is_folded;
+        let mut toggled = false;
         ui.horizontal(|ui| {
-            ui.add_space(NIB_SIZE);
-            ui.label(RichText::new(COPIES).small().strong());
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let id = Id::unique(("copies_switch", self.drawn_in, model));
-                if switch(ui, id, copies.on) {
-                    self.edit_synapse(model, |synapse| synapse.copies.on = !copies.on);
+                if switch(ui, id, on) {
+                    self.edit_synapse(model, |synapse| synapse.copies.on = !on);
+                    toggled = !on && is_folded;
                 }
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    if !on {
+                        title_words(ui, Some(status));
+                        return;
+                    }
+                    let id = section_id(self.drawn_in, model, Section::Copies);
+                    let note = (!is_open).then_some(status);
+                    let line = fold_line_of(ui, id, is_open, |ui| title_words(ui, note));
+                    toggled |= line.clicked();
+                    if !is_open && !status.words.is_empty() {
+                        line.on_hover_text(&status.words);
+                    }
+                });
             });
         });
-        if copies.on {
-            self.copy_buttons(ui, model, &names);
-            ui.label(RichText::new("Multiplier box").small().weak());
-            self.copies_text(ui, model, copies.text, &names);
+        if toggled {
+            let result = self.graph.toggle_section(model, Section::Copies);
+            self.edits.merge(Edits::from_result(result));
+            // WHY: this frame still shows it as it was.
+            ui.ctx().request_repaint();
         }
-        status_line(ui, &self.with_failure(model, status));
+        is_open
     }
 
     /// `status`, or why a line that is right failed as the Vizlet last ran.
@@ -396,6 +444,79 @@ mod tests {
         assert!(!copying.item().copies.on);
         assert_eq!(copying.text(), "Dot * 4\n  ");
         assert_eq!(copying.box_rect(), None);
+    }
+
+    impl Copying {
+        /// Clicks the title of Copies.
+        fn fold(&mut self) {
+            let vizlet = self.bench.document.vizlet.id();
+            let at = self.rect(section_id(vizlet, self.synapse, Section::Copies));
+            self.bench.click_screen(at.expect("it folds").center());
+            self.settle();
+        }
+
+        fn write(&mut self, text: &str) {
+            let mut synapse = self.item().clone();
+            synapse.copies.text = text.to_owned();
+            self.bench.library.insert_synapse(synapse);
+            self.settle();
+        }
+
+        /// Whether `words` are drawn.
+        fn says(&mut self, words: &str) -> bool {
+            fn is_in(shape: &egui::Shape, words: &str) -> bool {
+                match shape {
+                    egui::Shape::Text(text) => text.galley.text() == words,
+                    egui::Shape::Vec(shapes) => shapes.iter().any(|shape| is_in(shape, words)),
+                    _ => false,
+                }
+            }
+            let (_, output) = self.bench.frame_as(Vec::new(), |_| {});
+            let mut shapes = output.shapes.iter();
+            shapes.any(|clipped| is_in(&clipped.shape, words))
+        }
+    }
+
+    #[test]
+    fn folded_the_title_says_what_the_box_gives_or_what_is_wrong_and_the_copies_stay() {
+        let mut copying = Copying::new();
+        copying.flip();
+        copying.write("Dot * 10");
+        let (before, width) = (
+            copying.item().clone(),
+            copying.bench.inside(copying.synapse),
+        );
+        assert!(!copying.says("10 Dot"), "under the box while it is open");
+        copying.fold();
+        assert_eq!(copying.box_rect(), None);
+        assert_eq!(*copying.item(), before, "the same copies are drawn");
+        assert!(copying.says("10 Dot"));
+
+        copying.write(&"Dot * 3 ".repeat(40));
+        assert_eq!(copying.bench.inside(copying.synapse), width);
+        copying.write("Dot * 3\n  Bogus = 4");
+        let vizlet = &copying.bench.document.vizlet;
+        let (graph, library) = (&vizlet.graph, &copying.bench.library);
+        let on = (graph, library, crate::plugins::Plugins::none());
+        let ui = &mut copying.bench.document.synapse_ui;
+        let wrong = ui.errors_of(on, copying.synapse).copies;
+        assert!(wrong.failed);
+        assert!(copying.says(&format!("⚠ {}", wrong.words)));
+
+        copying.fold();
+        assert!(copying.box_rect().is_some());
+        assert!(copying.says(&wrong.words), "under the box again");
+    }
+
+    #[test]
+    fn switching_copies_on_opens_it() {
+        let mut copying = Copying::new();
+        copying.flip();
+        copying.fold();
+        copying.flip();
+        assert_eq!(copying.box_rect(), None);
+        copying.flip();
+        assert!(copying.item().copies.on && copying.box_rect().is_some());
     }
 
     #[test]

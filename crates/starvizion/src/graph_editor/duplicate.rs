@@ -453,8 +453,19 @@ mod tests {
             let (mut bench, nodes) = drawn();
             let (original, neuronode) = (nodes[original], nodes[2]);
             let before: Vec<Endpoint> = bench.graph().drawings(neuronode).collect();
+            let graph = &mut bench.document.vizlet.graph;
+            graph.toggle_section(original, Section::Copies).unwrap();
             let (_, copies) = bench.duplicate(&[original]);
             let [copy] = copies[..] else { panic!("one") };
+            let folded = |id| {
+                bench
+                    .graph()
+                    .node(id)
+                    .unwrap()
+                    .folded
+                    .contains(&Section::Copies)
+            };
+            assert!(folded(original) && folded(copy));
             assert_eq!(into(bench.graph(), copy), into(bench.graph(), original));
             let mut expected = before.clone();
             let at = before.iter().position(|end| end.node == original).unwrap();

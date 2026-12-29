@@ -276,6 +276,9 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/model/src/glia.rs`, `database/upgrades/0030__glia_blend_tint_pulse.sql` | `BlendMode`; `Glia::blend_mode`, `tint_amount`, `tint_colour`, `pulse_amount`, `pulse_speed`, `flicker`; `FIELD_BLEND_MODE` and the five others; `Section::Tint`, `Section::Pulse` | 19 |
 | `crates/starvizion/src/gpu_effects.rs`, `vizlet_windows.rs` | `Mark::Blend`, `Blended`: an Engram that is mixed with what is behind it; `draw_blended`, `mix`; `paint_soft` | 19 |
 | `crates/starvizion/src/vizlet_picture.rs`, `effects.rs`, `synapse_step.rs` | `SoftEffects::blend`; `Tint`, `DrawnEngram::tint`; `Dimming`, `Pulse`, played by `Player`; `glia_tint`, `glia_dimming` | 19 |
+| `crates/starvizion/src/graph_view.rs`, `graph_editor.rs`, `pieces.rs` | `ATTACH`, `PinRole::Socket` and `DropEdit::Attach`: the one drop zone, in place of `DropEdit::AddPin` and the sockets; `attach`: where each kind goes; `show_zone`, `PieceLook::over` | 41 |
+| `crates/starvizion/src/synapse_rows.rs`, `theme.rs` | `where_it_goes`: what a refused piece is told; `Palette::attach` | 41 |
+| `crates/model/src/graph.rs`, `crates/starvizion/src/graph_editor/copies_box.rs`, `engram_node.rs` | `Section::Copies`; `copies_title`; `fold_line_of`: a folding title with anything on it | 41 |
 
 ## Open questions
 
@@ -335,6 +338,26 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-29, slice 41 built, as its approved plan says. fmt, clippy and all tests pass, but for those that need a graphics card, which were not run: nothing they draw was changed. **Nobody has used it in the app
+  yet:** it ran only in tests, and the node was looked at in pictures a test drew, dark and light.
+  - Decided: "How it is built" under [D102](../DECISIONS.md#d102-the-synapse-node-one-drop-zone-and-copies-that-fold), with Krondor's picks marked. `ui-layout.md` follows it. No new dependency; StarCalc and
+    `starvizion-provider-api` are not changed, and the database needs no upgrade.
+  - **Tell Alan:** a build older than this one cannot read a Synapse whose Copies is folded, so he should not go back to one.
+  - "Done when", by tests: each of the five kinds in its place, near the zone's corner, and the zone still last; a wire; the question for a second Kinesis or Glia; an axis refused and a button on WHEN PRESSED
+    (`graph_editor.rs`); the fold, its words, a mistake, a long one that leaves the node as wide, and that switching on opens it (`copies_box.rs`); buttons that leave it folded (`when_pressed_box.rs`); a
+    duplicate (`duplicate.rs`); a restart (`tests/database.rs`).
+  - **Tests changed,** none removed. In `graph_view.rs` the list of a Synapse's pins has no empty rows any more, and two tests about sockets have new names. In `graph_editor.rs` YouTube on the zone is no longer among
+    what is refused, as it is attached. The words of the messages in `glia_node.rs`, `graph_editor.rs` and `app.rs`.
+  - **Found, and left as it is:** the brief said cards from the Library go on the zone "as far as the sockets take those today", and the sockets never took them. A card let go on a Synapse becomes a loose node on
+    the graph. If it should be attached, that is a slice of its own.
+  - **For later slices:** a new kind that a Synapse takes is one more arm in `attach` (`graph_editor.rs`) and in `where_it_goes` (`synapse_rows.rs`), which has every "goes on" message.
+  - **Next is 17d.**
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan), neither done yet:
+    - all five kinds onto the zone by the name, by a wire from the nib, and YouTube's icon from Input sources; also in the Synapse's own editor, and on a narrow node.
+    - a second Kinesis and a second Glia on it, Yes and No.
+    - Copies folded, with a mistake in it, switched off and on again, and after a restart; and all the buttons of a stick dropped on a new Synapse.
+    - whether the zone can be seen well enough in all four themes.
 
 - 2026-12-29, slice 19 built, and with it all of Glia but 17d. Krondor approved the sources and four picks. fmt, clippy and all tests pass, and so do the tests that need a graphics
   card on Krondor's Linux machine. **Nobody has looked at it on a screen,** and none of it has run on Windows.
@@ -2376,7 +2399,7 @@ a half see-through drawing look right, without a box or an edge around them.
 **Done when:** an axis moves one stop back and forth while the rest stays put, also past another stop, and an axis can drive the amount.
 **Depends on:** 17b.
 
-#### 17d. A gradient over the whole Vizlet: todo
+#### 17d. A gradient over the whole Vizlet: **next**
 
 *Asked for by Alan, 2026-12-29 ([D103](../DECISIONS.md#d103-a-gradient-can-lie-over-the-whole-vizlet)). Its place, in round 13a after 41, is **(ours)**: it needs nothing that is not built.*
 
@@ -2919,7 +2942,7 @@ No new dependency, no change to `starvizion-provider-api`.
 2. **W and H** are grey in this view, which has the Vizlet's own size.
 3. **The middle of a dragged button stops at the window's edge.** The boxes in BUTTONS go further.
 
-#### 41. One drop zone on the Synapse, and Copies that fold: **next**
+#### 41. One drop zone on the Synapse, and Copies that fold: **done** (2026-12-29)
 
 *Asked for by Alan, 2026-12-29 ([D102](../DECISIONS.md#d102-the-synapse-node-one-drop-zone-and-copies-that-fold)), and Krondor agrees. Its place is **(ours)**. Both are small and on the same node, so they are one slice.*
 

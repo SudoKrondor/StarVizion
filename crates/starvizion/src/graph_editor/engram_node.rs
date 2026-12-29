@@ -148,12 +148,24 @@ pub(super) struct Fold {
 
 /// A line that folds what is under it when clicked, with the arrow that says whether it is open.
 pub(super) fn fold_line(ui: &mut Ui, id: egui::Id, open: bool, title: RichText) -> egui::Response {
+    fold_line_of(ui, id, open, |ui| {
+        ui.label(title);
+    })
+}
+
+/// As [`fold_line`], with what `title` draws after the arrow.
+pub(super) fn fold_line_of(
+    ui: &mut Ui,
+    id: egui::Id,
+    open: bool,
+    title: impl FnOnce(&mut Ui),
+) -> egui::Response {
     let mark = if open { "⏷" } else { "⏵" };
     let label = ui
         .horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             ui.label(RichText::new(mark).small().strong());
-            ui.label(title);
+            title(ui);
         })
         .response;
     // WHY: the whole line can be clicked, not only its words.
@@ -184,6 +196,7 @@ pub fn title(section: Section) -> &'static str {
         Section::Buttons => "BUTTONS",
         Section::DeviceInfo => "DEVICE INFO",
         Section::WhenPressed => "WHEN PRESSED",
+        Section::Copies => "COPIES",
         Section::MatchSignals => "MATCH SIGNALS",
         // WHY: never a section line: the whole node folds by its title bar.
         Section::Node => "",

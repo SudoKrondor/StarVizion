@@ -151,7 +151,7 @@ colour row takes directly; Signals never carry text style or font.*
 
 ### Data Source Signals
 
-> **Replaced** by the Plugin node ([D71](DECISIONS.md#d71-one-plugin-node-described-by-the-plugin), [D83](DECISIONS.md#d83-the-plugins-description-and-its-names-in-formulas)), built in slice 13a of the [refactor brief](build-plan/refactor.md) (2026-12-26). The YouTube icon is dragged onto the graph for its node, which plugs into a Synapse's "drop a Plugin here"; the Synapse's formulas read the items switched on, by name. A field has no node of its own any more. Kept for its history.
+> **Replaced** by the Plugin node ([D71](DECISIONS.md#d71-one-plugin-node-described-by-the-plugin), [D83](DECISIONS.md#d83-the-plugins-description-and-its-names-in-formulas)), built in slice 13a of the [refactor brief](build-plan/refactor.md) (2026-12-26). The YouTube icon is dragged onto the graph for its node, which plugs into a Synapse's "drop here to attach"; the Synapse's formulas read the items switched on, by name. A field has no node of its own any more. Kept for its history.
 
 *Krondor, 2026-12-21 ([D53](DECISIONS.md#d53-data-source-fields-are-signals-on-the-graph-an-event-lasts-through-age-and-showing)).*
 A built-in data source's field is a Signal on the graph, with a node of its own: dragged from under YouTube in Input sources

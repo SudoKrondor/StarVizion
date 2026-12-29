@@ -54,6 +54,8 @@ pub struct Palette {
     /// A row that takes the piece held over it: its edge and its fill.
     pub hot: Color32,
     pub hot_fill: Color32,
+    /// Around the drop zone of a Synapse, which takes pieces of several colours (D102).
+    pub attach: Color32,
     /// An axis's bar, and what it runs in.
     pub bar: Color32,
     pub track: Color32,
@@ -119,6 +121,7 @@ const DARK: Palette = Palette {
     selected: rgb(0xFF7100),
     hot: rgb(0x7CC4FF),
     hot_fill: Color32::from_rgba_premultiplied(0, 46, 64, 128),
+    attach: rgb(0x6FA8DC),
     bar: rgb(0x005C80),
     track: rgb(0x0A0A0A),
     on_selection: Color32::WHITE,
@@ -148,6 +151,7 @@ const LIGHT: Palette = Palette {
     selected: rgb(0xD65A00),
     hot: rgb(0x1F7FD0),
     hot_fill: rgb(0xD8EDFB),
+    attach: rgb(0x2F6DB5),
     bar: rgb(0x3A9BE0),
     track: rgb(0xD2D5D8),
     on_selection: rgb(0x0A3F78),
@@ -196,6 +200,7 @@ const HIGH_CONTRAST: Palette = Palette {
     selected: rgb(0xFFE100),
     hot: rgb(0x5CD6FF),
     hot_fill: rgb(0x3A3500),
+    attach: rgb(0x9CCBFF),
     bar: rgb(0xFFE100),
     track: rgb(0x3A3A3A),
     on_selection: Color32::BLACK,
@@ -394,6 +399,7 @@ pub(crate) mod tests {
                 ("off", palette.off),
                 ("mark", palette.mark),
                 ("note", palette.note),
+                ("attach", palette.attach),
             ];
             for (name, colour) in words {
                 for ground in [visuals.panel_fill, visuals.window_fill] {

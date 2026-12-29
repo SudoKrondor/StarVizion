@@ -1,6 +1,6 @@
 //! A Synapse node as Mockup E draws it (D48, D66): the Synapse properties box, with Vizlet Width and
-//! Vizlet Height, then one row per property the Synapse may change, each row a slot for its Signals, then the Engram notches and "drop an
-//! Engram here". The draw piece, the one thing that comes out of it, sits in the title bar.
+//! Vizlet Height, then one row per property the Synapse may change, each row a slot for its Signals, then the notches of
+//! what is attached and the drop zone (D102). The draw piece, the one thing that comes out of it, sits in the title bar.
 //!
 //! egui-snarl draws a node's inputs, then its outputs, one pin at a time. The first input draws
 //! all of the node under its title and notes where each Signal's and notch's wire attaches; every
@@ -17,8 +17,8 @@ use eframe::egui::{
 use egui_snarl::{InPinId, NodeId as SnarlId, OutPinId, Snarl};
 use starvizion_model::{
     Endpoint, FIELD_CANVAS, FIELD_POSITION_X, FIELD_POSITION_Y, FIELD_ROTATION, FIELD_SHADOW_X,
-    FIELD_SHADOW_Y, GradientProperty, Graph, Item, Library, NodeId, PinId, Rgba, RowsView, Section,
-    SignalKind, Units, ValueType, list_options,
+    FIELD_SHADOW_Y, GradientProperty, Graph, Item, Library, NodeId, PinId, Port, Rgba, RowsView,
+    Section, SignalKind, Units, ValueType, list_options,
 };
 
 use super::engram_node::section_id;
@@ -146,6 +146,24 @@ impl SynapseUi {
     }
 }
 
+/// What the drop zone says on hover.
+const ATTACHES: &str = "Drop an Engram, another Synapse's drawing, a Kinesis, a Glia or a plugin. \
+                        A Synapse takes one Kinesis and one Glia";
+
+/// Whether something the drop zone takes is being dragged.
+fn carries_attachable(context: &egui::Context) -> bool {
+    let input = egui::DragAndDrop::payload::<DraggedInput>(context);
+    let piece = egui::DragAndDrop::payload::<DraggedPiece>(context);
+    super::carries_button(context)
+        || input.is_some_and(|input| matches!(*input, DraggedInput::Plugin(_)))
+        || piece.is_some_and(|piece| {
+            matches!(
+                piece.nib,
+                Nib::Engram | Nib::Drawing | Nib::Kinesis | Nib::Glia | Nib::Plugin
+            )
+        })
+}
+
 /// Which side of a node a pin is on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Side {
@@ -169,6 +187,12 @@ impl Viewer<'_> {
             Side::Out => &shown.outputs,
         };
         let nib = pins[index].nib;
+        let pin = InPinId { node, input: index };
+        if side == Side::In
+            && let Some(&zone) = self.zones.get(&pin)
+        {
+            return PieceLook::over(nib, zone);
+        }
         if let Some(&anchor) = self.anchors.get(&(node, side, index)) {
             return PieceLook::at(nib, anchor);
         }
@@ -278,8 +302,8 @@ impl Viewer<'_> {
         self.synapse_ui.errors_of(on, model)
     }
 
-    /// All of a Synapse's node under its title: the Synapse properties box, the Engram notches,
-    /// and "drop an Engram here".
+    /// All of a Synapse's node under its title: the Synapse properties box, the notches of what is
+    /// attached, and the drop zone.
     pub(super) fn synapse_body(&mut self, ui: &mut Ui, snarl: &Snarl<GraphNode>, node: SnarlId) {
         let shown = snarl[node].clone();
         self.body_width = self.inner_width(ui, &shown);
@@ -312,20 +336,33 @@ impl Viewer<'_> {
                     continue;
                 }
                 let id = InPinId { node, input: index };
+                if pin.role == PinRole::Socket {
+                    self.drop_zone(ui, snarl, id, &pin.label);
+                    continue;
+                }
                 // WHY: room for the × of a notch, a small button after it.
-                let removable = match pin.role {
-                    PinRole::Port(starvizion_model::Port::Pin(_)) => true,
-                    PinRole::Port(
-                        starvizion_model::Port::Kinesis | starvizion_model::Port::Glia,
-                    ) => !pin.socket,
-                    PinRole::Plugin(_) => true,
-                    _ => false,
-                };
+                let removable = matches!(
+                    pin.role,
+                    PinRole::Port(Port::Pin(_) | Port::Kinesis | Port::Glia) | PinRole::Plugin(_)
+                );
                 let width = self.body_width - if removable { remove_width(ui) } else { 0.0 };
                 let look = ui.horizontal(|ui| self.slot(ui, snarl, id, width)).inner;
                 self.anchors.insert((node, Side::In, index), look.anchor);
             }
         });
+    }
+
+    /// The drop zone `pin`, which attaches what is let go on it, a wire too.
+    fn drop_zone(&mut self, ui: &mut Ui, snarl: &Snarl<GraphNode>, pin: InPinId, label: &str) {
+        ui.add_space(4.0);
+        let id = self.id("piece", NameField::Slot(pin));
+        let is_held = carries_attachable(ui.ctx());
+        let zone = pieces::show_zone(ui, id, label, self.body_width, |zone| {
+            is_held && self.pointer_on(zone)
+        });
+        self.zones.insert(pin, zone.rect);
+        self.take_drop(&zone, snarl, pin);
+        zone.on_hover_text(ATTACHES);
     }
 
     fn properties_box(

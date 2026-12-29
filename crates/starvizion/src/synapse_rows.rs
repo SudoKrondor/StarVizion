@@ -787,15 +787,21 @@ pub fn value_type_at(
 ) -> Result<ValueType, String> {
     match graph.output_type(from, library) {
         Ok(PinType::Value(piece)) => Ok(piece),
-        Ok(PinType::Object) => {
-            Err("an Engram or a drawing goes into \"drop an Engram here\"".to_owned())
-        }
-        Ok(PinType::Kinesis) => Err("a Kinesis goes into \"drop a Kinesis here\"".to_owned()),
-        Ok(PinType::Glia) => Err("a Glia goes into \"drop a Glia here\"".to_owned()),
-        Ok(PinType::Plugin) => {
-            Err("a plugin goes into \"drop a Plugin here\"; its items are read by name".to_owned())
-        }
+        Ok(other) => Err(where_it_goes(other).to_owned()),
         Err(error) => Err(error.to_string()),
+    }
+}
+
+/// Where on a Synapse a piece of this type goes, said when it is let go anywhere else there.
+pub fn where_it_goes(piece: PinType) -> &'static str {
+    match piece {
+        PinType::Object => "an Engram or a drawing goes on \"drop here to attach\"",
+        PinType::Kinesis => "a Kinesis goes on \"drop here to attach\"",
+        PinType::Glia => "a Glia goes on \"drop here to attach\"",
+        PinType::Plugin => {
+            "a plugin goes on a Synapse's \"drop here to attach\"; its items are read by name"
+        }
+        PinType::Value(_) => "a Signal or a value goes onto the row it should drive",
     }
 }
 
