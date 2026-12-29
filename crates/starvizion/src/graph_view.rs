@@ -29,7 +29,7 @@ use egui_snarl::{InPinId, NodeId as SnarlId, OutPinId, Snarl};
 use starvizion_model::{
     Analysis, Cortex, CortexId, DeviceNode, Endpoint, Engram, Graph, GraphError, GraphPosition,
     GraphSize, Library, NeuroNodeMode, Node, NodeId, NodeKind, PinId, PinType, PluginNode, Port,
-    RowsView, Shape, SignalKind, ValueType, Vizlet, WayOut, Wire,
+    RowsView, Shape, SignalKind, ValueType, Vizlet, WayIn, WayOut, Wire,
 };
 use starvizion_starcalc::VizletSize;
 
@@ -266,8 +266,8 @@ pub enum PinRole {
     /// The row of a Synapse's WHEN PRESSED, with the input of its button if it has one. A pin of no row. With
     /// several buttons each has its own, after one without a button for the line over them.
     WhenPressed(Option<PinId>),
-    /// On a closed Cortex, where this wire goes in.
-    Into(Wire),
+    /// On a closed Cortex, where this wire goes in, or a place in it that nothing is wired into.
+    Into(WayIn),
     /// On a closed Cortex, what goes out of it, and the output it comes from: another than its wire's where a
     /// device took the place of the one the wire was made with (D65).
     Out {
@@ -528,8 +528,8 @@ pub fn drop_edit(snarl: &Snarl<GraphNode>, piece: Piece, to: InPinId) -> DropEdi
             _ => DropEdit::Refuse(BUTTONS_GO_ON_A_SYNAPSE),
         };
     }
-    if let (Piece::Output(from), PinRole::Into(wire)) = (piece, in_role) {
-        return drop_on_wire(from, wire, in_pin.nib);
+    if let (Piece::Output(from), PinRole::Into(way)) = (piece, in_role) {
+        return drop_into_cortex(from, way.to(), in_pin.nib);
     }
     match (piece, in_node.source, in_pin.row) {
         (Piece::Output(from), Source::Node(node), Some(row)) => {
@@ -587,17 +587,18 @@ pub fn drop_edit(snarl: &Snarl<GraphNode>, piece: Piece, to: InPinId) -> DropEdi
     }
 }
 
-/// What dropping the piece at `from` on the left of a closed Cortex means, where `wire` goes in with a piece of
-/// `nib`: the same as on the node in it, but a Signal takes the place of the one there (D97).
-fn drop_on_wire(from: Endpoint, wire: Wire, nib: Nib) -> DropEdit {
-    let node = wire.to.node;
-    match wire.to.port {
-        Port::Pin(input) if closed_cortex::is_signal(&wire, nib) => {
+/// What dropping the piece at `from` on the left of a closed Cortex means, on a piece of `nib` that stands for the
+/// input `to` in it: the same as on the node in it, but a Signal takes the place of the one there (D97), or fills
+/// an empty place.
+fn drop_into_cortex(from: Endpoint, to: Endpoint, nib: Nib) -> DropEdit {
+    let node = to.node;
+    match to.port {
+        Port::Pin(input) if closed_cortex::is_signal(to, nib) => {
             DropEdit::Swap { from, node, input }
         }
         Port::Kinesis => DropEdit::Kinesis { from, node },
         Port::Glia => DropEdit::Glia { from, node },
-        _ => DropEdit::Plug { from, to: wire.to },
+        _ => DropEdit::Plug { from, to },
     }
 }
 
@@ -629,8 +630,8 @@ pub fn unwire(snarl: &Snarl<GraphNode>, to: InPinId) -> Option<Unwire> {
             },
         })),
         (Source::Vizlet, PinRole::Layer(at)) => Some(Unwire::Layer(at)),
-        (Source::Cortex(_), PinRole::Into(wire)) => Some(match wire.to.port {
-            Port::Pin(input) if closed_cortex::is_signal(&wire, pin.nib) => Unwire::Signal {
+        (Source::Cortex(_), PinRole::Into(WayIn::Wire(wire))) => Some(match wire.to.port {
+            Port::Pin(input) if closed_cortex::is_signal(wire.to, pin.nib) => Unwire::Signal {
                 node: wire.to.node,
                 input,
             },
@@ -768,17 +769,21 @@ fn input_of(shown: &GraphNode, wire: &Wire) -> Option<usize> {
         Port::Plugin => PinRole::Plugin(wire.from),
         port => PinRole::Port(port),
     };
-    let when_pressed = match wire.to.port {
+    let into = PinRole::Into(WayIn::Wire(*wire));
+    let is_its = |pin: &GraphPin| pin.role == role || pin.role == into;
+    let place = shown.inputs.iter().position(is_its);
+    place.or_else(|| input_at(shown, wire.to))
+}
+
+/// The input of `shown` that is the pin `to`, on a row or on When pressed too.
+fn input_at(shown: &GraphNode, to: Endpoint) -> Option<usize> {
+    let when_pressed = match to.port {
         Port::Pin(input) => Some(PinRole::WhenPressed(Some(input))),
         _ => None,
     };
-    let into = PinRole::Into(*wire);
-    let is_its = |pin: &GraphPin| pin.role == role || pin.role == into;
-    let place = shown.inputs.iter().position(is_its);
-    place.or_else(|| {
-        let mut inputs = shown.inputs.iter();
-        inputs.position(|pin| Some(pin.role) == when_pressed)
-    })
+    let is_it =
+        |pin: &GraphPin| pin.role == PinRole::Port(to.port) || Some(pin.role) == when_pressed;
+    shown.inputs.iter().position(is_it)
 }
 
 /// The shown node for `node` and the index `index` picks from its outputs or inputs.

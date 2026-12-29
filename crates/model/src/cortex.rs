@@ -1,10 +1,31 @@
 //! A Cortex closed to one box (D75, Refactor 34b): opening and closing it, where the box is and how
 //! large, and what passes its edge. Its nodes and their wires stay as they are, open or closed.
+//! And a Cortex by itself, as it is copied (34c).
 
 use crate::{
     Cortex, CortexId, Endpoint, Graph, GraphPosition, GraphSize, Library, NodeId, NodeKind, Port,
-    Wire,
+    Synapse, Wire,
 };
+
+/// What goes into a closed Cortex, on the left of its box.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WayIn {
+    /// From a node outside.
+    Wire(Wire),
+    /// A place on a Synapse in it that nothing is wired into: a Signal's on a row, which counts as
+    /// 0 or off, or an Engram's.
+    Empty(Endpoint),
+}
+
+impl WayIn {
+    /// The input inside that it goes to.
+    pub fn to(self) -> Endpoint {
+        match self {
+            WayIn::Wire(wire) => wire.to,
+            WayIn::Empty(to) => to,
+        }
+    }
+}
 
 /// What goes out of a closed Cortex, on the right of its box.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,7 +46,48 @@ impl WayOut {
     }
 }
 
+/// A Cortex by itself (D75): what is in it, and nothing from outside. Changing what it was taken
+/// from does not change it.
+#[derive(Debug, Clone)]
+pub struct WholeCortex {
+    id: CortexId,
+    graph: Graph,
+    parts: Library,
+}
+
+impl WholeCortex {
+    pub fn cortex(&self) -> &Cortex {
+        let cortex = self.graph.cortex(self.id);
+        cortex.expect("it was made with its Cortex")
+    }
+
+    /// Only its nodes, and the wires between them.
+    pub fn graph(&self) -> &Graph {
+        &self.graph
+    }
+
+    /// What those nodes refer to.
+    pub fn parts(&self) -> &Library {
+        &self.parts
+    }
+}
+
 impl Graph {
+    /// The Cortex `id` by itself, with what its nodes refer to in `library`.
+    pub fn whole_cortex(&self, id: CortexId, library: &Library) -> Option<WholeCortex> {
+        let members = self.cortex(id)?.members();
+        let mut graph = self.clone();
+        let outside = self.nodes.iter().map(|node| node.id);
+        for node in outside.filter(|node| !members.contains(node)) {
+            graph.remove_node(node).expect("the copy has every node");
+        }
+        Some(WholeCortex {
+            id,
+            parts: library.only(graph.nodes()),
+            graph,
+        })
+    }
+
     /// Closes an open Cortex to a box at `at`. Returns whether it was open.
     pub fn close_cortex(&mut self, id: CortexId, at: GraphPosition) -> bool {
         let Some(cortex) = self.cortex_mut(id).filter(|cortex| cortex.open) else {
@@ -71,13 +133,34 @@ impl Graph {
         self.cortex_of(node).filter(|cortex| !cortex.open)
     }
 
-    /// The wires from a node outside a Cortex to one in it: those of its first node first.
-    pub fn wires_into(&self, cortex: &Cortex) -> Vec<Wire> {
+    /// What goes into a Cortex, for its first node first: each wire from a node outside, and each
+    /// place on a Synapse in it that nothing is wired into.
+    pub fn ways_in(&self, cortex: &Cortex, library: &Library) -> Vec<WayIn> {
         let is_in = |node| cortex.members.contains(&node);
         let from_outside = |wire: &&Wire| !is_in(wire.from.node) && is_in(wire.to.node);
-        let mut wires: Vec<Wire> = self.wires.iter().filter(from_outside).copied().collect();
-        wires.sort_by_key(|wire| cortex.place_of(wire.to.node));
-        wires
+        let wires = self.wires.iter().filter(from_outside).copied();
+        let mut into: Vec<WayIn> = wires.map(WayIn::Wire).collect();
+        for &node in &cortex.members {
+            if let Some(NodeKind::Synapse(id)) = self.node(node).map(|node| &node.kind)
+                && let Some(synapse) = library.synapse(*id)
+            {
+                into.extend(self.empty_places(node, synapse).map(WayIn::Empty));
+            }
+        }
+        into.sort_by_key(|way| cortex.place_of(way.to().node));
+        into
+    }
+
+    /// The places of the Signals on the rows of `synapse`, at `node`, and of its Engrams, that
+    /// nothing is wired into.
+    fn empty_places(&self, node: NodeId, synapse: &Synapse) -> impl Iterator<Item = Endpoint> {
+        let on_rows = synapse.slots.rows.iter().map(|row| row.input);
+        let pins = on_rows.chain(synapse.objects().iter().copied());
+        let ends = pins.map(move |pin| Endpoint {
+            node,
+            port: Port::Pin(pin),
+        });
+        ends.filter(|end| !self.wires.iter().any(|wire| wire.to == *end))
     }
 
     /// What goes out of a Cortex: each wire to a node outside, and each drawing in it that is

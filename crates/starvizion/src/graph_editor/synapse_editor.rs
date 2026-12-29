@@ -259,6 +259,7 @@ impl SynapseEditor {
             nodes: Rect::NOTHING,
             going_to: None,
             gone_to: None,
+            can_paste: false,
             edits: Edits::default(),
             click: None,
             clicked: None,

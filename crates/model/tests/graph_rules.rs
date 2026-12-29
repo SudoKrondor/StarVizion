@@ -6,7 +6,7 @@ use std::num::NonZeroU16;
 use starvizion_model::{
     DeviceIdentity, DeviceNode, Endpoint, Engram, Glia, Graph, GraphError, GraphPosition,
     GraphSize, Kinesis, Library, Look, NeuroNode, NeuroNodeMode, NodeId, NodeKind, PinId, PinType,
-    PluginNode, Port, Preset, Rgba, Section, SignalKind, Synapse, ValueType, WayOut, Wire,
+    PluginNode, Port, Preset, Rgba, Section, SignalKind, Synapse, ValueType, WayIn, WayOut, Wire,
     button_group,
 };
 
@@ -560,10 +560,10 @@ fn every_wire_across_the_edge_of_a_cortex_is_a_way_in_or_out_and_so_is_a_drawing
         .unwrap();
     let cortex = bench.graph.cortex(id).unwrap();
 
-    let into = bench.graph.wires_into(cortex);
-    let ends: Vec<_> = into.iter().map(|wire| (wire.from, wire.to)).collect();
+    let into = bench.graph.ways_in(cortex, &bench.library);
     let [x, y] = [xy.x, xy.y].map(|input| pin(xy.node, input));
-    assert_eq!(ends, [(axis(1), x), (axis(2), y)]);
+    let wired = |from, to| WayIn::Wire(Wire { from, to });
+    assert_eq!(into, [wired(axis(1), x), wired(axis(2), y)]);
 
     let wire = |from, to| WayOut::Wire(Wire { from, to });
     assert_eq!(
@@ -576,6 +576,50 @@ fn every_wire_across_the_edge_of_a_cortex_is_a_way_in_or_out_and_so_is_a_drawing
         ],
         "drawings first; the Circle's wire stays inside"
     );
+}
+
+#[test]
+fn a_cortex_by_itself_has_its_nodes_the_wires_between_them_and_what_they_refer_to() {
+    let mut bench = Bench::new();
+    let stick = bench.add(NodeKind::Device(stick()));
+    let mut synapse = Synapse::new("Move");
+    let object = synapse.add_object();
+    let id = synapse.id();
+    let node = bench.synapse(synapse);
+    let [circle, other] = ["Circle", "Other"].map(|name| bench.engram(name));
+    let front = bench.neuronode("Front");
+    bench.connect(fixed(circle), pin(node, object)).unwrap();
+    bench.connect(fixed(node), fixed(front)).unwrap();
+    let members = vec![node, circle, stick];
+    let at = GraphPosition { x: 5.0, y: 6.0 };
+    let cortex = (bench.graph)
+        .add_cortex("Dot", members.clone(), at, &bench.library)
+        .unwrap();
+    let before = bench.graph.clone();
+
+    let whole = bench.graph.whole_cortex(cortex, &bench.library).unwrap();
+    assert_eq!(bench.graph, before);
+    assert_eq!(whole.cortex(), bench.graph.cortex(cortex).unwrap());
+    let nodes: Vec<NodeId> = whole.graph().nodes().iter().map(|node| node.id).collect();
+    assert_eq!(nodes, [stick, node, circle]);
+    let inside = Wire {
+        from: fixed(circle),
+        to: pin(node, object),
+    };
+    assert_eq!(whole.graph().wires(), [inside]);
+    assert_eq!(whole.parts().synapse(id), bench.library.synapse(id));
+    let kind = |node| &before.node(node).unwrap().kind;
+    assert!(whole.parts().part(kind(circle)).is_some());
+    assert!(whole.parts().part(kind(other)).is_none());
+
+    bench.graph.remove_node(circle).unwrap();
+    let cortex = whole.cortex();
+    let empty = whole.graph().ways_in(cortex, whole.parts());
+    assert_eq!(empty, [], "as it was when it was taken");
+    let ways = bench
+        .graph
+        .ways_in(bench.graph.cortex(cortex.id()).unwrap(), &bench.library);
+    assert_eq!(ways, [WayIn::Empty(pin(node, object))]);
 }
 
 #[test]
@@ -690,13 +734,13 @@ fn a_node_takes_over_the_size_and_folds_of_another() {
     let folds = |graph: &Graph, id| graph.node(id).unwrap().folded.clone();
     assert_ne!(folds(&bench.graph, one), folds(&bench.graph, other));
 
-    bench.graph.show_like(other, one).unwrap();
+    let like = bench.graph.node(one).unwrap().clone();
+    bench.graph.show_like(other, &like).unwrap();
     assert_eq!(folds(&bench.graph, one), folds(&bench.graph, other));
     assert_eq!(bench.graph.node(other).unwrap().size, size);
     let gone = bench.engram("Gone");
     bench.graph.remove_node(gone).unwrap();
-    assert!(bench.graph.show_like(gone, one).is_err());
-    assert!(bench.graph.show_like(one, gone).is_err());
+    assert!(bench.graph.show_like(gone, &like).is_err());
 }
 
 fn plugin_socket(node: NodeId) -> Endpoint {

@@ -52,7 +52,7 @@ mod vizlet;
 pub use analysis::{Analysis, NeuroNodeMode};
 pub use autosave::{Autosave, Delays, Loaded, LoadedPicture, LoadedSaved, SaveStatus};
 pub use color::{ColorParseError, Rgba};
-pub use cortex::WayOut;
+pub use cortex::{WayIn, WayOut, WholeCortex};
 pub use database::{Database, DatabaseError, ReadSaved, ReadVizlet};
 pub use device::DeviceIdentity;
 pub use device_node::{BUTTONS_IN_A_GROUP, DeviceNode, button_group};

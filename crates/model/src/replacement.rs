@@ -278,6 +278,36 @@ impl Graph {
         found
     }
 
+    /// `device`, copied from the graph `from`, as it goes on this one: with the devices it had before,
+    /// which this graph gets too. If a node here is the same device with the same ones before it, they
+    /// are matched together (D65).
+    pub fn with_former_of(&mut self, from: &Graph, device: &DeviceNode) -> DeviceNode {
+        let mut device = device.clone();
+        let mut theirs = from.replacements.iter();
+        let Some(former) = theirs.find(|found| Some(found.id) == device.replacement) else {
+            device.replacement = None;
+            return device;
+        };
+        let has_it = |id| {
+            let mut nodes = self.nodes.iter();
+            nodes.any(|node| {
+                matches!(&node.kind, NodeKind::Device(node)
+                    if node.replacement == Some(id) && node.device == device.device)
+            })
+        };
+        let mut ours = self.replacements.iter();
+        let same = ours.find(|found| found.devices == former.devices && has_it(found.id));
+        let id = same.map(|same| same.id).unwrap_or_else(|| {
+            let mut copy = self.take_replacement(None);
+            copy.devices.clone_from(&former.devices);
+            let id = copy.id;
+            self.replacements.push(copy);
+            id
+        });
+        device.replacement = Some(id);
+        device
+    }
+
     /// Forgets the old devices no node of this graph has any more.
     pub(crate) fn drop_unused_replacement(&mut self, id: ReplacementId) {
         let mut nodes = self.nodes.iter();

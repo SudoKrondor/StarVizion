@@ -300,9 +300,12 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/model/src/graph.rs` | `Cortex`, `CortexId`, `Graph::add_cortex`, `cortex_of`, `rename_cortex`, `ungroup`, in place of `Group` | 34a |
 | `crates/starvizion/src/graph_editor/selection.rs`, `stack.rs` | `Selection`, `Click`: the selected nodes; `drag_box`, `take_moves`: the box, and dragging several; `Stack::touching` | 34a |
 | `crates/starvizion/src/graph_editor/cortex.rs`, `node_panel.rs`, `theme.rs` | `make_cortex`, `cortex_frames`, `parts`: Make Cortex, the open frame, what Selected Node says; `Palette::cortex` | 34a |
-| `crates/model/src/cortex.rs`, `database/upgrades/0035__cortex_size.sql` | `Graph::close_cortex`, `open_cortex`, `move_cortex`, `resize_cortex`, `closed_cortex_of`; `wires_into`, `ways_out`, `WayOut`: what passes a Cortex's edge | 34b |
+| `crates/model/src/cortex.rs`, `database/upgrades/0035__cortex_size.sql` | `Graph::close_cortex`, `open_cortex`, `move_cortex`, `resize_cortex`, `closed_cortex_of`; `ways_out`, `WayOut`: what passes a Cortex's edge | 34b |
 | `crates/starvizion/src/graph_view/closed_cortex.rs`, `graph_view.rs` | `CortexView`: the names and hints of the box's pieces; `PinRole::Into`, `PinRole::Out`; `sync` with the closed ones as boxes, `sync_all_open` without | 34b |
 | `crates/starvizion/src/graph_editor/cortex_box.rs`, `synapse_preview.rs`, `runtime.rs` | The box: Expand, its pieces, `CortexPictures`, what is in it, opening on a drop; `Run::paint_as_image`; `Draws`: what `Runtime::preview_of` runs | 34b |
+| `crates/model/src/cortex.rs`, `library.rs`, `replacement.rs` | `WholeCortex`, `Graph::whole_cortex`: a Cortex by itself; `ways_in`, `WayIn`: the wires in and the empty places; `with_former_of`: a device copied to another graph | 34c |
+| `crates/starvizion/src/graph_editor/duplicate.rs`, `copy_paste.rs` | `Originals::copy_to`, `Copies`: copies of nodes, on the same graph or another; `Copied`: what Copy took; Copy, Paste and their menus | 34c |
+| `crates/starvizion/src/graph_editor/stack.rs` | `raise_selected`: a selected node goes in front of the others | 34c |
 
 ## Open questions
 
@@ -362,6 +365,20 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-29, slice 34c built, and with it slice 34. Krondor approved the sources and seven picks. fmt, clippy and all tests pass, but for those that need a graphics card or measure, which were not run: nothing they draw was changed.
+  **Nobody has seen or used it in the app yet, on Linux or Windows.**
+  - Decided: "How copying is built" under [D75](../DECISIONS.md#d75-cortexes-folding-part-of-a-graph-away), with a note under D97. `ui-layout.md` (Selecting, Duplicate, Copy and Paste, Cortexes), `vizlet-and-node-system.md` and the plan's 1.4 and 1.6 follow. No new dependency and no upgrade of the
+    database; StarCalc and `starvizion-provider-api` are not changed.
+  - "Done when", by tests: a copy in another Vizlet has parts of its own, and changing them leaves the first as it was; it has no device, an empty place for each of the two Signals, and one of them takes a new Signal with the formula kept (`copy_paste.rs`).
+  - "Must keep working": Ctrl+C and Ctrl+V while a name is typed do nothing to the graph (`copy_paste.rs`). The tests on making, closing and ungrouping pass as they were. That a row keeps its formula and counts as 0 once its device is gone had no test; it was written on the old code first (`runtime.rs`).
+  - Also by tests: one Undo for a paste, and a restart (`app.rs`); a device inside that took another's place; pasting twice; both menus; Duplicate of a Cortex, open, closed and with a loose node (`duplicate.rs`).
+  - Asked for besides (Krondor): **a selected node lies in front of those that are not** (`stack.rs`). egui-snarl keeps its drawing order to itself, so StarVizion has it think the node was clicked, the way a screen reader clicks. If egui-snarl ever offers a call for it, use that.
+  - Tests changed: `ways_in` in place of `wires_into`, and `show_like` takes a node (both `graph_rules.rs`).
+  - Found: the test bench of `graph_editor.rs` keeps only the edits of a frame's last pass, and egui draws a frame twice where sizes change. Let it settle before a key press. The app takes the edits of each pass.
+  - **Next is 29,** Vizlet templates, then 37, by the order table. 42b still waits for Alan; what 34c built for it is in its entry, and what 35 needs is in that one.
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan), neither done yet: Copy and Paste between two Vizlets with the real clipboard, also after copying text elsewhere; the dashed pieces in the four themes; dropping a real stick's Signal on one; Paste where the right-click was, also zoomed out; the picture on a
+    pasted box; and a selected node coming to the front, by a click on its name, Ctrl+F, Ctrl+D and a box, with open and collapsed nodes over one another.
 
 - 2026-12-29, slice 34b built. Krondor approved the sources, nine picks and the database script. fmt, clippy and all tests pass, but for those that need a graphics card or measure, which were not run.
   **Nobody has seen or used it in the app yet, on Linux or Windows.** The picture on the box is tested only as far as what is asked for, not how it looks.
@@ -3123,7 +3140,7 @@ No new dependency, no change to `starvizion-provider-api`.
 **Done when:** a Synapse with its Engram, Kinesis and Glia is copied in one Vizlet and pasted into another, looks the same there, and changing one does not change the other; one Undo takes the paste back; and it is there after a restart.
 **Waits for:** Alan's answer in [Questions-for-Alan-42.md](../decisions/Questions-for-Alan-42.md).
 **For the plan of this slice:**
-- The menu is `menu` in `graph_editor/duplicate.rs`. `duplicate` there wires copies inside one graph, so pasting needs its wiring for two. egui-snarl has a menu for empty graph, `has_graph_menu` and `show_graph_menu`, not used yet.
+- **Since 34c most of it is there, for a Cortex:** Ctrl+C and Ctrl+V, both menus and the text on the clipboard (`graph_editor/copy_paste.rs`), and copying nodes to another graph with the wires between them (`Originals::copy_to` in `duplicate.rs`). Left are what is copied for loose nodes, and the line that now says they cannot be (`NOT_LOOSE`).
 - **A pasted Synapse may draw nothing.** A NeuroNode is not copied, and a new Vizlet has none, so "looks the same there" needs a rule for where the drawing goes: to settle in the plan, with Krondor.
 - **Ctrl+C and Ctrl+V come from egui as `Event::Copy` and `Event::Paste`,** not as keys, and it sends no `Event::Paste` while the system's clipboard holds no text. So Copy has to put some text there as well.
 
@@ -3217,7 +3234,7 @@ How it works is under "How an event plays it" in [D105](../DECISIONS.md#d105-a-s
 **Done when:** a Vizlet card dragged from the Library onto the Vizlets column makes a Vizlet there, which a double-click opens in the EDITOR; an Engram card dropped there is refused with a message; changing a copy never changes the Library's item, and templates cannot be changed or deleted.
 **Depends on:** 2, 3, 26, 27. One Synapse card. Cards for Kinesis, Glia and Plugin are added by slices 9, 15 and 13, whichever come after this one.
 
-#### 29. Vizlet templates, including YouTube chat: todo
+#### 29. Vizlet templates, including YouTube chat: **next**
 
 **Produces:** the templates that ship, in the template section of the database. YouTube chat and the throttle gauge are required. The others come from the mockup's list, plus the simpler throttle gauge, range rings and a dot grid **(ours)**. Each is built with as few nodes and wires as it can be, since people will copy how it is made.
 **Removes or replaces:** Nothing.
@@ -3307,18 +3324,19 @@ What holds for all three:
 **Done when:** a Device, a Synapse and an Engram fold into one box and still draw through a NeuroNode; two Signals from a Device left outside get a named piece each, and two drawings going out get one each; opening it gives back the same layout; and the Synapse inside the closed Cortex plugs into another Synapse from its piece on the box, and a Kinesis there turns its drawing.
 **Found in 34a:** `Cortex` has `open` and `closed_position` already, and both are saved. The box's width and height need the next numbered script. `Source::Cortex` is there, but no node is shown for it yet. Opening and closing should be no step for Undo, as folding is not (`Graph::keep_folds_of`). The preview can use `Preview` in `synapse_preview.rs`.
 
-#### 34c. Copying a Cortex: **next**
+#### 34c. Copying a Cortex: built 2026-12-29
 
 **Produces:** copying a Cortex within a Vizlet and to another.
 **Done when:** editing a copy in another Vizlet leaves the first unchanged; and that copy does not bring the two outside Signals along, but keeps an empty place for each that takes a new one.
 **Found in 34a:** the plan stores an empty place as a wire from nowhere, which `database/read.rs` cannot read. A Synapse's input that keeps its row and has no wire already is such a place for a Signal: its name and formula stay and it reads 0. Dropping a Signal on one is refused by `swap_signal` in `synapse_rows.rs`, and skipped in `synapse_node.rs`; both need a small change.
-**Found in 34b:** the box's pieces at the left come from `Graph::wires_into`, so an empty place has none yet. It needs its own piece there, drawn dashed, with the name it had (`closed_cortex.rs`), and to take a Signal. Ctrl+D on a Cortex is refused in `duplicate.rs`, and a box has no right-click menu.
+**Found in 34b:** the box's pieces at the left came from the wires alone (`Graph::ways_in` since 34c), so an empty place had none yet. It needs its own piece there, drawn dashed, with the name it had (`closed_cortex.rs`), and to take a Signal. Ctrl+D on a Cortex is refused in `duplicate.rs`, and a box has no right-click menu.
 To settle: an Engram, a Kinesis or a Glia left outside, as `drop_rows_without_engram` then takes the Signals' rows off. It need not wait for Alan's answer on 42b, as D75 says what a copied Cortex takes along.
 **Depends on:** 34b.
 
 #### 35. Cortexes in the Library: todo
 
 **Today:** not built.
+**Found in 34c:** `WholeCortex` is a Cortex by itself with its parts, to be saved as one item with several nodes. `Document::paste` in `copy_paste.rs` puts one on a graph. `Copied` also has the names of what stayed behind.
 **Produces:** saving a Cortex to the User Library, the Cortexes filter, its card as in 1.4, and dragging it onto a graph as a separate copy.
 **Removes or replaces:** Nothing.
 **Must keep working:** The Library from slice 28, with its Vizlets and nodes.

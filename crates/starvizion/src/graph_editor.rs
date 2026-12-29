@@ -21,6 +21,7 @@ pub mod buttons_tab;
 mod canvas_row;
 mod collapse;
 pub mod copies_box;
+mod copy_paste;
 mod cortex;
 mod cortex_box;
 mod device_match;
@@ -67,10 +68,10 @@ use egui_snarl::ui::{
 };
 use egui_snarl::{InPin, InPinId, OutPin, OutPinId, Snarl};
 use starvizion_model::{
-    CaptureBackground, Cortex, DeviceIcon, DeviceIdentity, Endpoint, Engram, EngramId, Glia, Graph,
-    GraphError, GraphPosition, Item, Kinesis, Library, Look, NeuroNode, NodeId, NodeKind, Part,
-    PinId, PinType, Port, Preset, Rgba, RowsView, SavedSummary, Synapse, SynapseId, Vizlet,
-    VizletId, WindowPosition, WindowSettings, WindowSize, free_name,
+    CaptureBackground, Cortex, CortexId, DeviceIcon, DeviceIdentity, Endpoint, Engram, EngramId,
+    Glia, Graph, GraphError, GraphPosition, Item, Kinesis, Library, Look, NeuroNode, NodeId,
+    NodeKind, Part, PinId, PinType, Port, Preset, Rgba, RowsView, SavedSummary, Synapse, SynapseId,
+    Vizlet, VizletId, WindowPosition, WindowSettings, WindowSize, free_name,
 };
 use starvizion_starcalc::VizletSize;
 
@@ -95,6 +96,7 @@ use crate::vizlet_windows::Readout;
 use crate::{devices, node_panel, theme, window_panel};
 use canvas_row::{DraggedItem, ITEM_GOES};
 use copies_box::DraggedCopy;
+use copy_paste::Copied;
 use cortex_box::CortexPictures;
 use device_match::DeviceUi;
 use duplicate::SAVE_TO_LIBRARY;
@@ -155,6 +157,8 @@ pub struct GraphEditor {
     evaluated: u32,
     /// The tiles of the shapes pane, drawn the first time they are shown.
     shape_tiles: Option<Vec<(Group, Tile)>>,
+    /// The Cortex last taken with Copy, for any Vizlet.
+    copied: Option<Copied>,
 }
 
 /// A card from the Library, dropped in the middle of the Editor.
@@ -279,6 +283,7 @@ impl Default for GraphEditor {
             synapse_editors: HashMap::new(),
             evaluated: 0,
             shape_tiles: None,
+            copied: None,
         }
     }
 }
@@ -703,6 +708,7 @@ impl GraphEditor {
             synapse_editors: &mut self.synapse_editors,
             off_screen: self.off_screen.as_ref(),
             evaluated: &mut self.evaluated,
+            copied: &mut self.copied,
         };
         DockArea::new(&mut self.dock)
             .id(Id::unique("vizlet_tabs"))
@@ -1138,6 +1144,7 @@ struct Tabs<'a> {
     off_screen: Option<&'a OffScreen>,
     /// Goes up by how many Synapses the previews evaluate.
     evaluated: &'a mut u32,
+    copied: &'a mut Option<Copied>,
 }
 
 impl TabViewer for Tabs<'_> {
@@ -1187,7 +1194,7 @@ impl TabViewer for Tabs<'_> {
             ui,
             self.library,
             (self.devices, self.fonts, self.plugins, self.runtime),
-            focused,
+            (focused, self.copied),
         );
         *self.evaluated += document.pictures.take_evaluated();
         self.edits.push((id, edits));
@@ -1372,7 +1379,8 @@ impl Document {
         self.vizlet.graph.wires().len() < before
     }
 
-    /// The graph, a device or a field dropped on it, selecting by a click, and the Delete key and Ctrl+D.
+    /// The graph, a device or a field dropped on it, selecting by a click, and the Delete key, Ctrl+D, Ctrl+C
+    /// and Ctrl+V. `copied` is what Copy took, and Paste puts on this graph.
     ///
     /// Only the document in `focused` takes the keys: with two graphs shown, a key press
     /// belongs to the one last clicked.
@@ -1381,7 +1389,7 @@ impl Document {
         ui: &mut Ui,
         library: &mut Library,
         (devices, fonts, plugins, runtime): (Devices, &SystemFonts, Plugins, &Runtime),
-        focused: bool,
+        (focused, copied): (bool, &mut Option<Copied>),
     ) -> Edits {
         let on_graph = self.vizlet.graph.device_identities();
         let devices = Devices {
@@ -1427,6 +1435,7 @@ impl Document {
             (pointer.primary_down(), pointer.primary_released())
         });
         let was_resizing = self.resizing.is_some();
+        let raised = self.raise_selected(ui, id);
         let mut viewer = Viewer {
             graph: &mut self.vizlet.graph,
             library,
@@ -1440,6 +1449,7 @@ impl Document {
             nodes: Rect::NOTHING,
             going_to: self.going_to.as_ref().map(|going_to| going_to.source),
             gone_to: None,
+            can_paste: copied.is_some(),
             edits: Edits::default(),
             click,
             clicked: None,
@@ -1479,6 +1489,9 @@ impl Document {
         let mut graph_ui = ui.new_child(egui::UiBuilder::new().max_rect(graph_area));
         graph_ui.set_clip_rect(graph_area.intersect(ui.clip_rect()));
         let response = widget.show(&mut self.snarl, &mut viewer, &mut graph_ui);
+        if let Some(frame) = raised {
+            stack::end_raise(ui, frame);
+        }
         if let Some((painter, wires)) = &viewer.wires {
             self.flow.draw(ui, painter, *wires, &viewer.wire_starts);
         }
@@ -1540,6 +1553,10 @@ impl Document {
         }
         let asked = (edits.duplicate.take(), takes_keys);
         edits.merge(self.duplicate_asked(ui, library, asked));
+        let asked = (edits.copy.take(), takes_keys);
+        edits.merge(self.copy_asked(ui, library, asked, copied));
+        let asked = (edits.paste.take(), takes_keys);
+        edits.merge(self.paste_asked(ui, library, asked, copied.as_ref()));
         // WHY: a device's × takes its node off, and the click on it selects the node.
         self.drop_gone_from_selection();
         self.ask_about_second_one(ui, library, &mut edits);
@@ -1897,8 +1914,12 @@ struct Edits {
     open_engram: Option<EngramId>,
     /// The editor of this Synapse was asked for: its tab is to open.
     open_synapse: Option<SynapseId>,
-    /// Duplicate was picked in this node's menu.
-    duplicate: Option<NodeId>,
+    /// Duplicate was picked in the menu of this node or Cortex.
+    duplicate: Option<Source>,
+    /// Copy was picked in this Cortex's menu.
+    copy: Option<CortexId>,
+    /// Paste was picked in the graph's menu, opened here.
+    paste: Option<GraphPosition>,
     /// Save to Library was picked in this node's menu.
     save: Option<Part>,
 }
@@ -1931,6 +1952,12 @@ impl Edits {
         }
         if other.duplicate.is_some() {
             self.duplicate = other.duplicate;
+        }
+        if other.copy.is_some() {
+            self.copy = other.copy;
+        }
+        if other.paste.is_some() {
+            self.paste = other.paste;
         }
         if other.save.is_some() {
             self.save = other.save;
@@ -2337,6 +2364,8 @@ struct Viewer<'a> {
     /// The node to bring into view, and where it was drawn this frame, in graph space.
     going_to: Option<Source>,
     gone_to: Option<Rect>,
+    /// A Cortex was copied.
+    can_paste: bool,
     edits: Edits,
     /// The click there was this frame.
     click: Option<Click>,
@@ -3346,6 +3375,14 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
         self.menu(ui, snarl[node].source);
     }
 
+    fn has_graph_menu(&mut self, _pos: Pos2, _snarl: &mut Snarl<GraphNode>) -> bool {
+        self.has_paste_menu()
+    }
+
+    fn show_graph_menu(&mut self, pos: Pos2, ui: &mut Ui, _snarl: &mut Snarl<GraphNode>) {
+        self.paste_menu(ui, GraphPosition { x: pos.x, y: pos.y });
+    }
+
     fn has_node_style(
         &mut self,
         node: egui_snarl::NodeId,
@@ -3676,6 +3713,8 @@ mod tests {
         pub(super) feed: starvizion_youtube::ChatFeed,
         /// What the Canvas rows read; a test runs it for the Vizlet when it needs to.
         pub(super) runtime: Runtime,
+        /// The Cortex taken with Copy.
+        pub(super) copied: Option<Copied>,
         time: f64,
     }
 
@@ -3720,6 +3759,7 @@ mod tests {
                 table: SignalTable::default(),
                 feed: starvizion_youtube::ChatFeed::default(),
                 runtime: Runtime::default(),
+                copied: None,
                 time: 0.0,
             };
             for _ in 0..3 {
@@ -3773,7 +3813,7 @@ mod tests {
                     ui,
                     &mut self.library,
                     (devices, &SystemFonts::none(), plugins, &self.runtime),
-                    true,
+                    (true, &mut self.copied),
                 );
             });
             output.textures_delta.clear();
@@ -5006,6 +5046,7 @@ mod tests {
             nodes: Rect::NOTHING,
             going_to: None,
             gone_to: None,
+            can_paste: false,
             edits: Edits::default(),
             click: None,
             clicked: None,

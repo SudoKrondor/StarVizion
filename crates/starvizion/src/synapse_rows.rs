@@ -891,13 +891,14 @@ pub fn plug_row(
 }
 
 /// Puts the Signal from `from`, called `label`, in the place of the one on `input` of the Synapse at `node`,
-/// on every row that one is on (Krondor, 2026-12-28). The formulas stay, with what was picked in them; the new
+/// on every row that one is on (Krondor, 2026-12-28). Where nothing feeds `input`, it fills that empty place
+/// alone: what fed it is gone, so nothing tells which others it fed too (D75). The formulas stay, with what was picked in them; the new
 /// name comes into them as after any other change of what feeds an input (`pin_names.rs`).
 ///
 /// # Errors
 ///
-/// Why it was refused; nothing is changed. Nothing feeds `input`, one of the rows has the new Signal already,
-/// or it is of another type.
+/// Why it was refused; nothing is changed. The Synapse has no `input` any more, one of the rows has the new
+/// Signal already, or it is of another type.
 pub fn swap_signal(
     graph: &mut Graph,
     library: &Library,
@@ -916,11 +917,17 @@ pub fn swap_signal(
             .find(|wire| wire.to == end(input))
             .map(|wire| wire.from)
     };
-    let old = wired_from(input).ok_or("nothing is plugged in there any more")?;
-    let is_fed = |input: &PinId| wired_from(*input) == Some(old);
+    let old = wired_from(input);
+    let is_fed = |other: &PinId| match old {
+        Some(_) => wired_from(*other) == old,
+        None => *other == input,
+    };
     let fed: Vec<PinId> = (synapse.inputs().iter().map(ValueInput::id))
         .filter(is_fed)
         .collect();
+    if fed.is_empty() {
+        return Err("that place is not there any more".to_owned());
+    }
     let rows = &synapse.slots.rows;
     for on_row in rows.iter().filter(|row| fed.contains(&row.input)) {
         let mut others = synapse.slots.row(&on_row.field);
@@ -1892,6 +1899,32 @@ mod tests {
         assert!(refused.contains("Y is on"), "{refused}");
         assert!(bench.swap("PositionX", button, "Fire").is_err());
         assert_eq!(bench.graph, before);
+    }
+
+    #[test]
+    fn a_signal_fills_one_empty_place_and_the_formula_there_stays() {
+        let mut bench = bench(&[("New Circle", "Circle")]);
+        let axis = bench.axis;
+        let [other, button] = bench.number(2);
+        bench.plug("PositionX", axis, "X").unwrap();
+        bench.plug("PositionX", other, "Y").unwrap();
+        bench.plug("PositionY", axis, "X").unwrap();
+        for wire in bench.graph.wires().to_vec() {
+            if wire.from == axis {
+                bench.graph.unplug(wire);
+            }
+        }
+        let before = (bench.graph.clone(), bench.synapse().clone());
+        let refused = bench.swap("PositionX", other, "Y").unwrap_err();
+        assert!(refused.contains("Y is on"), "{refused}");
+        assert!(bench.swap("PositionX", button, "Fire").is_err());
+        assert_eq!(bench.graph, before.0);
+
+        let [third, _] = bench.number(1);
+        bench.swap("PositionX", third, "Z").unwrap();
+        assert_eq!(bench.fed_by("PositionX"), [third, other]);
+        assert_eq!(bench.fed_by("PositionY"), [], "another place");
+        assert_eq!(*bench.synapse(), before.1);
     }
 
     #[test]

@@ -92,7 +92,7 @@ it say which slice of the [refactor brief](build-plan/refactor.md) replaces them
   words, and the drawing stays until it has left; Shake makes it jump about; Scroll long lines lets a line too long for the window
   go by instead of wrapping. How they are built is in [D69](DECISIONS.md#d69-kinesis-placing-and-moving).
 - **A Cortex** folds nodes that come before a NeuroNode into one box, and can be saved and used again. It has no
-  relation to CortexUnit, which stays dropped (D23). *Built so far: making one, its open frame and Ungroup (Refactor slice 34a, 2026-12-29), and the closed box with a piece for each wire that passes its edge (34b, 2026-12-29).*
+  relation to CortexUnit, which stays dropped (D23). *Built so far: making one, its open frame and Ungroup (Refactor slice 34a, 2026-12-29), the closed box with a piece for each wire that passes its edge (34b, 2026-12-29), and copying one, also to another Vizlet (34c, 2026-12-29).*
 - **Vizlets that adapt:** a formula compares the width and the height (`VizletWidth > VizletHeight ? 90 : 0`), so one
   gauge can stand up or lie down. The formula is in a Synapse.
 

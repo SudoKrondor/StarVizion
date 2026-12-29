@@ -385,6 +385,7 @@ Dot * (5, 3)
 - **Saved or copied, a Cortex takes only what is inside it** (Alan, 2026-12-23). Whatever is wired in from outside, such as a Device, is left behind.
   - The place it was wired into stays, empty, and the user attaches a new Signal there (Alan, 2026-12-23). On the closed box that place shows as an empty spot on the left, with the same name as before **(ours)**.
   - Until then the place counts as 0, or as off. A formula on that property row stays, and the Signal dropped there takes over the old one's name in it **(ours)**.
+  - An Engram, a Kinesis, a Glia or a plugin left outside stays behind, and the rows it gave a Synapse go with it. A line names it **(ours)**. *Krondor, 2026-12-29 (slice 34c).*
   - To take a device along, put its node inside the Cortex first. A second node of the same device does it, if the first one is needed outside.
 - **Open, a Cortex shows the wires between the nodes inside it** (Alan, 2026-12-23).
 - **Cortexes and HoloFrames are different things.** A HoloFrame holds Vizlets only.
@@ -612,7 +613,7 @@ CREATE INDEX nodes_by_item ON nodes(item_id);
 CREATE TABLE wires (
   id        TEXT PRIMARY KEY,
   item_id   TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
-  from_node TEXT REFERENCES nodes(id) ON DELETE CASCADE,  -- empty: a place that waits for a new Signal
+  from_node TEXT REFERENCES nodes(id) ON DELETE CASCADE,  -- an empty place has no wire at all (slice 34c)
   from_port TEXT NOT NULL,        -- "axis 1", "button 24", "drawing"; "to match" while it waits
   old_signal TEXT,                -- the old Signal this wire was made with, after another device was chosen; else empty
   to_node   TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
@@ -645,7 +646,7 @@ What this makes the database take care of by itself:
 - Two things of one kind in one section cannot have the same name. Two Synapses inside two Vizlets can, because those are nodes and not items.
 - A hat's four directions are buttons, with the numbers the app gives them today. So `signal_names` needs no kind of its own for them.
 - Text that is not valid JSON is refused as settings. Whether the settings make sense, such as a radius being a number, is checked by StarVizion.
-- A wire with nothing in `from_node` is the empty place a saved Cortex keeps for a Signal that was left outside. `from_port` still says what was there.
+- *Not used since 2026-12-29 (slice 34c): an empty place is an input of a Synapse without a wire, which keeps its row, name and formula.* A wire with nothing in `from_node` was to be the empty place a saved Cortex keeps for a Signal that was left outside.
 - **Choosing another device** (section 1.4) changes the node's settings and `from_port` of its wires. Each wire also gets `old_signal`, the key of one entry in the node's settings, such as `"old_signals": {"a": {"model": "Right flight stick", "vid": 4617, "pid": 2, "signal": "axis 1", "name": "Roll"}}`. The matching list is made from the two together. A wire keeps its `old_signal` when the device is changed again, so the list always shows what the Vizlet was first made with, and the first device can be put back. The serial number of the old device is kept there as well, and left out of an exported file as everywhere.
 
 ### An example: a dot that follows the stick's roll

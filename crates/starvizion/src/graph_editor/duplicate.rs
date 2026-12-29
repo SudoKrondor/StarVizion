@@ -1,16 +1,18 @@
-//! Duplicate (Refactor 38): copies of nodes, beside them on the same graph and wired as they are. A copy has
-//! an id of its own, so changing one never changes the other (D44).
+//! Duplicate (Refactor 38): copies of nodes and of Cortexes (34c), beside them on the same graph and wired as they are.
+//! A copy has an id of its own, so changing one never changes the other (D44). Pasting a Cortex (`copy_paste.rs`)
+//! copies its nodes in the same way.
 //!
-//! Asked for with Ctrl+D, with a right-click on a node or in Selected Node. The menu of that right-click is here
-//! too, with Save to Library under Duplicate.
+//! Asked for with Ctrl+D, with a right-click on a node or a Cortex, or in Selected Node. The menu of that right-click
+//! is here too, with Save to Library under Duplicate.
 
 use eframe::egui::{self, Key, Modifiers, Ui};
 use starvizion_model::{
-    Endpoint, Graph, GraphPosition, Item, Library, NodeId, NodeKind, Port, Synapse,
+    Cortex, CortexId, Endpoint, Graph, GraphPosition, Item, Library, Node, NodeId, NodeKind, Part,
+    Port, Synapse, Wire,
 };
 use starvizion_starcalc::{VizletSize, rename_copied};
 
-use super::{Document, DrawnIn, Edits, Viewer, add_part, synapse_at};
+use super::{Document, DrawnIn, Edits, Viewer, add_part, cortex, synapse_at};
 use crate::graph_view::{Kind, Source};
 use crate::{multiplier, synapse_rows};
 
@@ -23,7 +25,6 @@ const HELP: &str = "A copy with the same settings, wired in the same way (Ctrl+D
 /// What saving a node is called, in its menu and in Selected Node.
 pub(super) const SAVE_TO_LIBRARY: &str = "Save to Library";
 const NOT_THESE: &str = "a device, a NeuroNode and the Vizlet cannot be duplicated";
-const NO_CORTEX: &str = "a Cortex cannot be duplicated yet: select the nodes in it";
 
 /// Whether a node can be duplicated: an Engram, a Synapse, a Kinesis, a Glia or a plugin's node.
 ///
@@ -38,134 +39,261 @@ pub(super) fn button(ui: &mut Ui) -> bool {
     ui.button("Duplicate").on_hover_text(HELP).clicked()
 }
 
-/// Copies those of `originals` that can be. Returns what changed, already in the library, and each original
-/// with its copy.
-///
-/// What goes into an original goes into its copy, from the other copy where that was copied too. The drawing of
-/// a copied Synapse goes where the original's goes, just in front of it, and is moved a little in a Vizlet
-/// of `size`, so both can be seen.
-pub(super) fn duplicate(
-    graph: &mut Graph,
-    originals: &[NodeId],
-    library: &mut Library,
-    size: VizletSize,
-) -> (Edits, Vec<(NodeId, NodeId)>) {
-    let mut edits = Edits::default();
-    let copied: Vec<NodeId> = (originals.iter().copied())
-        .filter(|&id| graph.node(id).is_some_and(|node| can_duplicate(&node.kind)))
-        .collect();
-    if copied.len() < originals.len() {
-        edits.hint = Some(NOT_THESE.to_owned());
-    }
-    let beside = place_beside(graph, &copied);
-    let mut copies: Vec<(NodeId, NodeId)> = Vec::new();
-    for original in copied {
-        let node = graph.node(original).expect("just found");
-        let at = beside(node.position);
-        let Some(part) = library.part(&node.kind) else {
-            continue;
+/// Nodes to be copied, as they are on their graph and with what they refer to.
+pub(super) struct Originals {
+    graph: Graph,
+    nodes: Vec<Original>,
+}
+
+struct Original {
+    node: Node,
+    /// `None` for a device, whose node holds all of it.
+    part: Option<Part>,
+    /// What the Multiplier box of a Synapse calls its Engrams.
+    box_names: Vec<String>,
+}
+
+/// What came of copying them.
+pub(super) struct Copies {
+    pub(super) edits: Edits,
+    /// Each original with its copy.
+    pub(super) of: Vec<(NodeId, NodeId)>,
+    /// The copied Synapses whose drawing now goes where the original's goes, and not only into another copy.
+    drawn: Vec<NodeId>,
+}
+
+impl Originals {
+    pub(super) fn of(graph: &Graph, nodes: &[NodeId], library: &Library) -> Originals {
+        let nodes = nodes.iter().filter_map(|&id| graph.node(id));
+        let original = |node: &Node| Original {
+            node: node.clone(),
+            part: library.part(&node.kind),
+            box_names: box_names(graph, node.id, library),
         };
-        let (added, copy) = add_part(graph, &part, at, library);
-        edits.merge(added);
-        if let Some(copy) = copy {
-            graph
-                .show_like(copy, original)
-                .expect("both are on the graph");
-            copies.push((original, copy));
+        Originals {
+            nodes: nodes.map(original).collect(),
+            graph: graph.clone(),
         }
     }
-    let drawn = wire(graph, &copies, library, &mut edits);
-    for &(original, copy) in &copies {
-        if let Some(synapse) = follow_names(graph, (original, copy), library) {
-            edits.items.push(Item::Synapse(synapse));
+
+    /// Puts a copy of each on `graph`, its own or another, at what `place` gives for the place of the original.
+    ///
+    /// What goes into an original goes into its copy, from the other copy where that was copied too. The drawing
+    /// of a copied Synapse goes where the original's goes, just in front of it.
+    pub(super) fn copy_to(
+        &self,
+        graph: &mut Graph,
+        place: impl Fn(GraphPosition) -> GraphPosition,
+        library: &mut Library,
+    ) -> Copies {
+        let mut copies = Copies {
+            edits: Edits::default(),
+            of: Vec::new(),
+            drawn: Vec::new(),
+        };
+        for original in &self.nodes {
+            let at = place(original.node.position);
+            let (added, copy) = self.add_copy(graph, original, at, library);
+            copies.edits.merge(added);
+            if let Some(copy) = copy {
+                (graph.show_like(copy, &original.node)).expect("it was just added");
+                copies.of.push((original.node.id, copy));
+            }
         }
-        if !drawn.contains(&copy) {
-            continue;
+        copies.wire(graph, self.graph.wires(), library);
+        for original in &self.nodes {
+            let Some(copy) = copies.copy_of(original.node.id) else {
+                continue;
+            };
+            if let Some(synapse) = follow_names(graph, (&original.box_names, copy), library) {
+                copies.edits.items.push(Item::Synapse(synapse));
+            }
         }
-        match synapse_rows::shift(graph, library, copy, SHIFT, size) {
-            Some(synapse) => edits.items.push(Item::Synapse(synapse)),
-            None => {
-                edits.hint = Some(format!(
-                    "{} lies exactly on {} in the Vizlet: change where it is to see both",
-                    graph.label(copy, library),
-                    graph.label(original, library)
-                ));
+        copies
+    }
+
+    fn add_copy(
+        &self,
+        graph: &mut Graph,
+        original: &Original,
+        at: GraphPosition,
+        library: &mut Library,
+    ) -> (Edits, Option<NodeId>) {
+        if let NodeKind::Device(device) = &original.node.kind {
+            let device = graph.with_former_of(&self.graph, device);
+            let added = graph.add_node(NodeKind::Device(device), at, library);
+            let node = added.as_ref().ok().copied();
+            return (Edits::from_result(added.map(|_| ())), node);
+        }
+        match &original.part {
+            Some(part) => add_part(graph, part, at, library),
+            None => (Edits::default(), None),
+        }
+    }
+}
+
+impl Copies {
+    pub(super) fn copy_of(&self, node: NodeId) -> Option<NodeId> {
+        let mut copies = self.of.iter();
+        copies
+            .find(|(original, _)| *original == node)
+            .map(|(_, copy)| *copy)
+    }
+
+    /// Wires each copy as its original is by `wires`.
+    fn wire(&mut self, graph: &mut Graph, wires: &[Wire], library: &mut Library) {
+        for wire in wires {
+            let from_copy = self.copy_of(wire.from.node);
+            let from = Endpoint {
+                node: from_copy.unwrap_or(wire.from.node),
+                ..wire.from
+            };
+            let is_synapse = |node| {
+                let node = graph.node(node).map(|node| &node.kind);
+                matches!(node, Some(NodeKind::Synapse(_)))
+            };
+            let result = if let Some(node) = self.copy_of(wire.to.node) {
+                graph.connect(from, Endpoint { node, ..wire.to }, library)
+            } else if let Some(copy) = from_copy.filter(|&copy| is_synapse(copy)) {
+                self.drawn.push(copy);
+                match wire.to.port {
+                    Port::Pin(_) => {
+                        draw_into_synapse(graph, (from, wire.to), library, &mut self.edits)
+                    }
+                    _ => draw_into_neuronode(graph, (from, wire.from), wire.to, library),
+                }
+            } else {
+                continue;
+            };
+            self.edits.merge(Edits::from_result(result));
+        }
+    }
+
+    /// Moves what each copy draws a little in a Vizlet of `size`, so that it and the original's can both be seen.
+    fn draw_beside(&mut self, graph: &Graph, library: &mut Library, size: VizletSize) {
+        for &(original, copy) in &self.of {
+            if !self.drawn.contains(&copy) {
+                continue;
+            }
+            match synapse_rows::shift(graph, library, copy, SHIFT, size) {
+                Some(synapse) => self.edits.items.push(Item::Synapse(synapse)),
+                None => {
+                    self.edits.hint = Some(format!(
+                        "{} lies exactly on {} in the Vizlet: change where it is to see both",
+                        graph.label(copy, library),
+                        graph.label(original, library)
+                    ));
+                }
             }
         }
     }
-    keep_the_last(&mut edits.items);
-    (edits, copies)
+
+    /// Puts the copies of what is in `cortex` in a new Cortex like it, closed, with its box at `at`.
+    pub(super) fn put_in_cortex(
+        &mut self,
+        graph: &mut Graph,
+        (cortex, at): (&Cortex, GraphPosition),
+        library: &Library,
+    ) -> Option<CortexId> {
+        let members: Vec<NodeId> = (cortex.members().iter())
+            .filter_map(|&node| self.copy_of(node))
+            .collect();
+        if members.is_empty() {
+            return None;
+        }
+        let name = cortex::free_cortex_name(&cortex.name, graph);
+        match graph.add_cortex(&name, members, at, library) {
+            Ok(id) => {
+                graph.close_cortex(id, at);
+                graph.resize_cortex(id, cortex.size);
+                self.edits.graph_changed = true;
+                Some(id)
+            }
+            Err(error) => {
+                self.edits.refused = Some(error.to_string());
+                None
+            }
+        }
+    }
 }
 
-/// Where a copy goes for each place of an original: all of them as far to the right and down, none exactly on
-/// another node.
-fn place_beside(
-    graph: &Graph,
-    originals: &[NodeId],
-) -> impl Fn(GraphPosition) -> GraphPosition + use<> {
-    let moved = |at: GraphPosition, by: f32| GraphPosition {
+/// Copies those of `nodes` that can be, and the Cortexes `cortexes` with all that is in them, beside them and wired
+/// as they are. Returns what changed, already in the library, each loose original with its copy, and the new Cortexes.
+fn duplicate(
+    graph: &mut Graph,
+    (nodes, cortexes): (&[NodeId], &[CortexId]),
+    library: &mut Library,
+    size: VizletSize,
+) -> (Edits, Vec<(NodeId, NodeId)>, Vec<CortexId>) {
+    let cortexes: Vec<Cortex> = (cortexes.iter())
+        .filter_map(|&id| graph.cortex(id).cloned())
+        .collect();
+    let in_one = |node: &NodeId| cortexes.iter().any(|c| c.members().contains(node));
+    let loose: Vec<NodeId> = (nodes.iter().copied())
+        .filter(|node| !in_one(node))
+        .collect();
+    let copied: Vec<NodeId> = (loose.iter().copied())
+        .filter(|&id| graph.node(id).is_some_and(|node| can_duplicate(&node.kind)))
+        .collect();
+    let left_out = copied.len() < loose.len();
+    let corners: Vec<GraphPosition> = (cortexes.iter())
+        .map(|cortex| cortex::corner(graph, cortex))
+        .collect();
+    let mut places = corners.clone();
+    let nodes = copied.iter().filter_map(|&id| graph.node(id));
+    places.extend(nodes.map(|node| node.position));
+    let by = free_step(graph, &places, BESIDE);
+    let place = |at| moved(at, by);
+
+    let mut all = copied.clone();
+    all.extend(cortexes.iter().flat_map(Cortex::members));
+    let originals = Originals::of(graph, &all, library);
+    let mut copies = originals.copy_to(graph, place, library);
+    copies.draw_beside(graph, library, size);
+    let made = cortexes.iter().zip(corners).filter_map(|(cortex, corner)| {
+        copies.put_in_cortex(graph, (cortex, place(corner)), library)
+    });
+    let made = made.collect();
+    if left_out && copies.edits.hint.is_none() {
+        copies.edits.hint = Some(NOT_THESE.to_owned());
+    }
+    keep_the_last(&mut copies.edits.items);
+    copies.of.retain(|(original, _)| copied.contains(original));
+    (copies.edits, copies.of, made)
+}
+
+fn moved(at: GraphPosition, by: f32) -> GraphPosition {
+    GraphPosition {
         x: at.x + by,
         y: at.y + by,
+    }
+}
+
+/// How far right and down of `places` copies go, all as far: `first`, or as much further as it takes for none to lie
+/// exactly on a node or on the box of a Cortex.
+pub(super) fn free_step(graph: &Graph, places: &[GraphPosition], first: f32) -> f32 {
+    let boxes = graph.cortexes().iter().filter(|cortex| !cortex.open);
+    let taken: Vec<GraphPosition> = (graph.nodes().iter().map(|node| node.position))
+        .chain(boxes.map(|cortex| cortex.closed_position))
+        .collect();
+    let is_free = |by: f32| {
+        let mut places = places.iter().map(|&at| moved(at, by));
+        !places.any(|at| taken.iter().any(|&other| is_near(other, at)))
     };
-    let taken = |by: f32| {
-        let places = originals.iter().filter_map(|&id| graph.node(id));
-        places
-            .map(|node| moved(node.position, by))
-            .any(|at| graph.nodes().iter().any(|node| is_near(node.position, at)))
-    };
-    let mut by = BESIDE;
-    // WHY: with no more steps than nodes, some step is free: each node can be in the way of each original once.
-    for _ in 0..graph.nodes().len() * originals.len() {
-        if !taken(by) {
+    let mut by = first;
+    // WHY: with no more steps than this, some step is free: each thing can be in the way of each original once.
+    for _ in 0..taken.len() * places.len() {
+        if is_free(by) {
             break;
         }
         by += BESIDE;
     }
-    move |at| moved(at, by)
+    by
 }
 
 /// Whether two places are so near that one node would hide the other's title.
 fn is_near(a: GraphPosition, b: GraphPosition) -> bool {
     (a.x - b.x).abs() < BESIDE / 2.0 && (a.y - b.y).abs() < BESIDE / 2.0
-}
-
-/// Wires each copy as its original. Returns the copied Synapses whose drawing now goes where the original's
-/// goes, and not only into another copy.
-fn wire(
-    graph: &mut Graph,
-    copies: &[(NodeId, NodeId)],
-    library: &mut Library,
-    edits: &mut Edits,
-) -> Vec<NodeId> {
-    let copy_of = |node: NodeId| {
-        let mut copies = copies.iter();
-        copies.find(|(original, _)| *original == node).map(|c| c.1)
-    };
-    let mut drawn = Vec::new();
-    for wire in graph.wires().to_vec() {
-        let from_copy = copy_of(wire.from.node);
-        let from = Endpoint {
-            node: from_copy.unwrap_or(wire.from.node),
-            ..wire.from
-        };
-        let is_synapse = |node| {
-            let node = graph.node(node).map(|node| &node.kind);
-            matches!(node, Some(NodeKind::Synapse(_)))
-        };
-        let result = if let Some(node) = copy_of(wire.to.node) {
-            graph.connect(from, Endpoint { node, ..wire.to }, library)
-        } else if let Some(copy) = from_copy.filter(|_| is_synapse(wire.from.node)) {
-            drawn.push(copy);
-            match wire.to.port {
-                Port::Pin(_) => draw_into_synapse(graph, (from, wire.to), library, edits),
-                _ => draw_into_neuronode(graph, (from, wire.from), wire.to, library),
-            }
-        } else {
-            continue;
-        };
-        edits.merge(Edits::from_result(result));
-    }
-    drawn
 }
 
 /// Puts the drawing `copy` on the list of the NeuroNode at `list`, just in front of `original`.
@@ -215,23 +343,28 @@ fn draw_into_synapse(
     Ok(())
 }
 
-/// Calls the Engrams in the Multiplier box of a copied Synapse as they are called there now: an Engram copied
-/// along has a new name. Returns the Synapse, already in the library, if that changed it.
+/// What the Multiplier box of the Synapse at `node` calls its Engrams; nothing for another node.
+fn box_names(graph: &Graph, node: NodeId, library: &Library) -> Vec<String> {
+    multiplier::box_names(&multiplier::straight_engrams(graph, node, library))
+}
+
+/// Calls the Engrams in the Multiplier box of a copied Synapse as they are called there now, in place of `names`: an
+/// Engram copied along may have a new name. Returns the Synapse, already in the library, if that changed it.
 fn follow_names(
     graph: &Graph,
-    (original, copy): (NodeId, NodeId),
+    (names, copy): (&[String], NodeId),
     library: &mut Library,
 ) -> Option<Synapse> {
-    let names = |node| multiplier::box_names(&multiplier::straight_engrams(graph, node, library));
-    let renames: Vec<(String, String)> = names(original).into_iter().zip(names(copy)).collect();
     let mut synapse = synapse_at(graph, library, copy)?.clone();
+    let now = box_names(graph, copy, library);
+    let renames: Vec<(String, String)> = names.iter().cloned().zip(now).collect();
     synapse.copies.text = rename_copied(&synapse.copies.text, &renames)?;
     library.insert_synapse(synapse.clone());
     Some(synapse)
 }
 
 /// Leaves only the last of each item: an earlier one would be saved over it.
-fn keep_the_last(items: &mut Vec<Item>) {
+pub(super) fn keep_the_last(items: &mut Vec<Item>) {
     let is_same = |a: &Item, b: &Item| match (a, b) {
         (Item::Synapse(a), Item::Synapse(b)) => a.id() == b.id(),
         _ => false,
@@ -245,58 +378,71 @@ fn keep_the_last(items: &mut Vec<Item>) {
 }
 
 impl Document {
-    /// Duplicates the selected nodes if Ctrl+D was pressed, or what a node's menu asked for, and selects the
-    /// copies. `takes_keys` says whether a key pressed is for this graph.
+    /// Duplicates what is selected if Ctrl+D was pressed, or what a menu asked for, and selects the copies.
+    /// `takes_keys` says whether a key pressed is for this graph.
     pub(super) fn duplicate_asked(
         &mut self,
         ui: &Ui,
         library: &mut Library,
-        (asked, takes_keys): (Option<NodeId>, bool),
+        (asked, takes_keys): (Option<Source>, bool),
     ) -> Edits {
         let pressed = takes_keys
             && !ui.input(|input| input.pointer.any_down())
             && ui.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::D));
         let selected = self.selected.all();
-        let sources = match asked.map(Source::Node) {
-            Some(node) if !selected.contains(&node) => vec![node],
+        let sources = match asked {
+            Some(source) if !selected.contains(&source) => vec![source],
             None if !pressed => return Edits::default(),
             _ => selected,
         };
-        if sources
-            .iter()
-            .any(|source| matches!(source, Source::Cortex(_)))
-        {
-            return Edits::refused(NO_CORTEX.to_owned());
+        let (mut nodes, mut cortexes) = (Vec::new(), Vec::new());
+        for source in &sources {
+            match source {
+                Source::Node(node) => nodes.push(*node),
+                Source::Cortex(cortex) => cortexes.push(*cortex),
+                Source::Vizlet => {}
+            }
         }
-        let originals: Vec<NodeId> = (sources.iter())
-            .filter_map(|source| match source {
-                Source::Node(node) => Some(*node),
-                Source::Vizlet | Source::Cortex(_) => None,
-            })
-            .collect();
-        if originals.is_empty() {
+        if nodes.is_empty() && cortexes.is_empty() {
             return match sources[..] {
                 [] => Edits::default(),
                 _ => Edits::refused(NOT_THESE.to_owned()),
             };
         }
         ui.ctx().request_repaint();
-        let (edits, copies) = self.duplicate(&originals, library);
-        if !copies.is_empty() {
-            self.selected.pick(None);
-        }
-        for (_, copy) in copies {
-            self.selected.add(Source::Node(copy));
-        }
+        let (edits, copies, made) = self.duplicate_all((&nodes, &cortexes), library);
+        let copies = copies.into_iter().map(|(_, copy)| Source::Node(copy));
+        self.select_all(copies.chain(made.into_iter().map(Source::Cortex)));
         edits
     }
 
-    /// As [`duplicate`], on this Vizlet's graph.
+    /// Selects `sources` alone; with none, what is selected stays.
+    pub(super) fn select_all(&mut self, sources: impl IntoIterator<Item = Source>) {
+        let mut sources = sources.into_iter().peekable();
+        if sources.peek().is_some() {
+            self.selected.pick(None);
+        }
+        for source in sources {
+            self.selected.add(source);
+        }
+    }
+
+    /// As [`duplicate`], for nodes on this Vizlet's graph.
     pub(super) fn duplicate(
         &mut self,
         originals: &[NodeId],
         library: &mut Library,
     ) -> (Edits, Vec<(NodeId, NodeId)>) {
+        let (edits, copies, _) = self.duplicate_all((originals, &[]), library);
+        (edits, copies)
+    }
+
+    /// As [`duplicate`], on this Vizlet's graph.
+    fn duplicate_all(
+        &mut self,
+        originals: (&[NodeId], &[CortexId]),
+        library: &mut Library,
+    ) -> (Edits, Vec<(NodeId, NodeId)>, Vec<CortexId>) {
         let size = synapse_rows::vizlet_size(self.vizlet.window.size);
         duplicate(&mut self.vizlet.graph, originals, library, size)
     }
@@ -307,24 +453,23 @@ impl Viewer<'_> {
     pub(super) fn has_menu(&self, kind: Kind) -> bool {
         // WHY: a Synapse's own editor shows that Synapse alone.
         matches!(self.drawn_in, DrawnIn::Graph(_))
-            && !matches!(
-                kind,
-                Kind::Device | Kind::NeuroNode | Kind::Vizlet | Kind::Cortex
-            )
+            && !matches!(kind, Kind::Device | Kind::NeuroNode | Kind::Vizlet)
     }
 
-    /// The menu of the node shown for `source`.
+    /// The menu of the node or the Cortex `source`.
     pub(super) fn menu(&mut self, ui: &mut Ui, source: Source) {
         let duplicate = egui::Button::new("Duplicate").shortcut_text(KEYS);
-        if ui.add(duplicate).clicked()
-            && let Source::Node(node) = source
-        {
-            self.edits.duplicate = Some(node);
+        if ui.add(duplicate).clicked() {
+            self.edits.duplicate = Some(source);
             ui.close();
         }
+        let node = match source {
+            Source::Node(node) => node,
+            Source::Cortex(cortex) => return self.copy_in_menu(ui, cortex),
+            Source::Vizlet => return,
+        };
         // WHY: only the node clicked, whatever is selected: what is saved is one card with one name.
         if ui.button(SAVE_TO_LIBRARY).clicked()
-            && let Source::Node(node) = source
             && let Some(node) = self.graph.node(node)
         {
             self.edits.save = self.library.part(&node.kind);
@@ -392,7 +537,7 @@ mod tests {
             (edits, copies.into_iter().map(|(_, copy)| copy).collect())
         }
 
-        fn graph(&self) -> &Graph {
+        pub(in crate::graph_editor) fn graph(&self) -> &Graph {
             &self.document.vizlet.graph
         }
 
@@ -587,6 +732,92 @@ mod tests {
         let edits = bench.ctrl_d();
         assert_eq!(edits.hint.as_deref(), Some(NOT_THESE));
         assert_eq!(bench.graph().nodes().len(), count + 1);
+    }
+
+    #[test]
+    fn a_duplicated_cortex_is_wired_as_the_first_and_draws_just_in_front_of_it() {
+        let mut closed = super::super::cortex_box::tests::Closed::new();
+        let (id, first, neuronode) = (closed.id, closed.synapse, closed.neuronode);
+        let bench = &mut closed.bench;
+        for open in [false, true] {
+            let graph = &mut bench.document.vizlet.graph;
+            if open {
+                graph.open_cortex(id);
+                // WHY: egui draws a frame twice where sizes change, and the bench keeps the edits of the last.
+                for _ in 0..3 {
+                    bench.frame(Vec::new());
+                }
+            }
+            let graph = &bench.document.vizlet.graph;
+            let original = graph.cortex(id).unwrap().clone();
+            let before: Vec<Endpoint> = graph.drawings(neuronode).collect();
+            bench.document.selected.pick(Some(Source::Cortex(id)));
+            let edits = bench.ctrl_d();
+            assert_eq!(edits.refused, None);
+            // Both its Positions are driven by the same Signals.
+            assert!(edits.hint.unwrap().contains("exactly on"));
+            let Some(Source::Cortex(copy)) = bench.document.selected.last() else {
+                panic!("the copy is selected");
+            };
+            let copy = bench.graph().cortex(copy).unwrap();
+            assert!(copy.name.starts_with("Dot ") && !copy.open);
+            assert_eq!(copy.members().len(), original.members().len());
+            let place = original.members().iter().position(|&node| node == first);
+            let synapse_copy = copy.members()[place.unwrap()];
+            let outside = |node, cortex: &Cortex| {
+                let wires = into(bench.graph(), node).into_iter();
+                let from_outside = wires.filter(|(from, _)| !cortex.members().contains(&from.node));
+                from_outside.collect::<Vec<_>>()
+            };
+            assert_eq!(outside(synapse_copy, copy), outside(first, &original));
+            assert_eq!(
+                outside(first, &original).len(),
+                3,
+                "two Signals and the Kinesis"
+            );
+            let mut expected = before.clone();
+            let at = before.iter().position(|end| end.node == first).unwrap();
+            expected.insert(at, fixed(synapse_copy));
+            let now: Vec<Endpoint> = bench.graph().drawings(neuronode).collect();
+            assert_eq!(now, expected);
+        }
+    }
+
+    #[test]
+    fn a_cortex_and_a_loose_node_are_duplicated_together_with_the_devices_in_it() {
+        let mut closed = super::super::cortex_box::tests::Closed::new();
+        let (id, stick, second) = (closed.id, closed.stick, closed.second);
+        let bench = &mut closed.bench;
+        let graph = &mut bench.document.vizlet.graph;
+        let mut members = graph.cortex(id).unwrap().members().to_vec();
+        members.push(stick);
+        let at = graph.cortex(id).unwrap().closed_position;
+        graph.ungroup(id);
+        let id = graph
+            .add_cortex("Dot", members, at, &bench.library)
+            .unwrap();
+        graph.close_cortex(id, at);
+        let nodes = graph.nodes().len();
+        bench.document.selected.pick(Some(Source::Cortex(id)));
+        bench.document.selected.add(Source::Node(second));
+        let edits = bench.ctrl_d();
+        assert_eq!(edits.refused, None);
+        let picked = bench.document.selected.all();
+        assert_eq!(picked.len(), 2, "both copies: {picked:?}");
+        assert_eq!(bench.graph().nodes().len(), nodes + 4);
+        let copy = &bench.graph().cortexes()[1];
+        let devices: Vec<NodeId> = (copy.members().iter().copied())
+            .filter(|&node| bench.graph().device(node).is_some())
+            .collect();
+        let [device] = devices[..] else {
+            panic!("one device: {devices:?}");
+        };
+        let its = bench
+            .graph()
+            .wires()
+            .iter()
+            .filter(|w| w.from.node == device);
+        assert_eq!(its.count(), 2, "it feeds the copy");
     }
 
     #[test]

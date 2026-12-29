@@ -310,3 +310,31 @@ fn only_a_stick_without_a_serial_needs_its_port() {
     assert!(serials.iter().all(|one| !one.needs_its_port(&serials)));
     assert!(right.needs_its_port(&serials[..1]));
 }
+
+#[test]
+fn a_device_copied_to_another_graph_takes_the_devices_before_it_along_once() {
+    let mut bench = Bench::new();
+    let node = bench.device(theirs());
+    bench.wire(node, AXIS, 3);
+    bench.graph.change_device(node, &mine());
+    let device = bench.graph.device(node).unwrap().clone();
+
+    let mut other = Bench::new();
+    // Another device there has something before it too, so the ids are not free.
+    let there = other.device(theirs());
+    other.wire(there, AXIS, 3);
+    other.graph.change_device(there, &third());
+    let copies = [0, 1].map(|_| {
+        let copy = other.graph.with_former_of(&bench.graph, &device);
+        other.device(copy)
+    });
+    let former = |graph: &Graph, node| graph.replacement(node).unwrap().devices().to_vec();
+    for copy in copies {
+        assert_eq!(former(&other.graph, copy), former(&bench.graph, node));
+    }
+    assert_eq!(other.graph.nodes_alike(copies[0]), copies);
+    assert_eq!(other.graph.nodes_alike(there), [there]);
+
+    let plain = other.graph.with_former_of(&bench.graph, &theirs());
+    assert_eq!(plain.replacement, None);
+}

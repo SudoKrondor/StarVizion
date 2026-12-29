@@ -3,15 +3,15 @@
 //! A closed one is a box (`cortex_box.rs`).
 
 use eframe::egui::{
-    self, Color32, CornerRadius, Id, Painter, PointerButton, Rect, RichText, Sense, Stroke,
-    StrokeKind, Ui, UiBuilder, Vec2, pos2,
+    self, Color32, CornerRadius, Id, Painter, PointerButton, Rect, Response, RichText, Sense,
+    Stroke, StrokeKind, Ui, UiBuilder, Vec2, pos2,
 };
 use starvizion_model::{
-    Cortex, CortexId, GraphPosition, Library, NodeId, NodeKind, ValueType, free_name,
+    Cortex, CortexId, Graph, GraphPosition, Library, NodeId, NodeKind, ValueType, free_name,
 };
 
 use super::{Document, Edits, NameField, Naming, Viewer};
-use crate::graph_view::{NameOf, Nib, Source};
+use crate::graph_view::{Kind, NameOf, Nib, Source};
 use crate::theme;
 
 /// The mockup's title bar and the words on it. As a node's, they are the same in every theme.
@@ -59,10 +59,7 @@ impl Document {
             return Edits::refused(NOT_THE_VIZLET.to_owned());
         }
         let graph = &mut self.vizlet.graph;
-        let taken: Vec<String> = (graph.cortexes().iter())
-            .map(|cortex| cortex.name.clone())
-            .collect();
-        let name = free_name("New Cortex", &taken);
+        let name = free_cortex_name("New Cortex", graph);
         let corner = top_left(
             nodes
                 .iter()
@@ -94,6 +91,21 @@ impl Document {
             ..Edits::default()
         }
     }
+}
+
+/// `base`, numbered if a Cortex of `graph` has that name.
+pub(super) fn free_cortex_name(base: &str, graph: &Graph) -> String {
+    let names = graph.cortexes().iter().map(|cortex| cortex.name.clone());
+    free_name(base, &names.collect::<Vec<_>>())
+}
+
+/// Where `cortex` is on `graph`: its box, or the top left corner around its nodes while it is open.
+pub(super) fn corner(graph: &Graph, cortex: &Cortex) -> GraphPosition {
+    if !cortex.open {
+        return cortex.closed_position;
+    }
+    let nodes = cortex.members().iter().filter_map(|&id| graph.node(id));
+    top_left(nodes.map(|node| node.position))
 }
 
 /// The top left corner around `places`.
@@ -172,12 +184,20 @@ impl Viewer<'_> {
         if on_bar.dragged_by(PointerButton::Primary) && on_bar.drag_delta() != Vec2::ZERO {
             self.cortex_dragged = Some((source, on_bar.drag_delta()));
         }
+        self.cortex_menu(&on_bar, source);
         let (on_name, closes) = self.cortex_title(&mut ui, cortex);
         if closes || on_bar.double_clicked() {
             self.close_cortex(&ui, cortex, frame);
         }
         if self.click.is_some() && (on_bar.clicked() || on_name) {
             self.clicked = Some(source);
+        }
+    }
+
+    /// The menu of the open Cortex `source`, for a right-click on `response`.
+    fn cortex_menu(&mut self, response: &Response, source: Source) {
+        if self.has_menu(Kind::Cortex) {
+            response.context_menu(|ui| self.menu(ui, source));
         }
     }
 
@@ -193,6 +213,8 @@ impl Viewer<'_> {
             let name = ui
                 .add(egui::Label::new(text).sense(Sense::click()))
                 .on_hover_text("Double-click to rename");
+            // WHY: the name takes the clicks on it, so the bar's own menu does not open there.
+            self.cortex_menu(&name, source);
             clicked = name.clicked();
             if name.double_clicked() {
                 self.start_naming(field, NameOf::Cortex(cortex.id()));
@@ -226,11 +248,7 @@ pub(super) struct Part {
 }
 
 /// What is in `cortex`, a part for each kind of node there.
-pub(super) fn parts(
-    graph: &starvizion_model::Graph,
-    cortex: &Cortex,
-    library: &Library,
-) -> Vec<Part> {
+pub(super) fn parts(graph: &Graph, cortex: &Cortex, library: &Library) -> Vec<Part> {
     let kinds = [
         ("Device", "Devices", Nib::Value(ValueType::Number)),
         ("Plugin", "Plugins", Nib::Plugin),

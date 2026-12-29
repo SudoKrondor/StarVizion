@@ -264,7 +264,7 @@ pub(super) fn node_behind(shown: &GraphNode, output: usize) -> Option<NodeId> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use eframe::egui::{Event, Modifiers, PointerButton, Pos2, Vec2};
     use starvizion_model::{Port, WayOut, Wire};
 
@@ -277,14 +277,14 @@ mod tests {
 
     /// The bench's Synapse, with its Engram, Position X and Position Y on an axis each of a stick outside, in the
     /// closed Cortex "Dot" with that Engram and drawing into the NeuroNode.
-    struct Closed {
-        bench: Bench,
-        id: CortexId,
-        synapse: NodeId,
+    pub(in crate::graph_editor) struct Closed {
+        pub(in crate::graph_editor) bench: Bench,
+        pub(in crate::graph_editor) id: CortexId,
+        pub(in crate::graph_editor) synapse: NodeId,
         engram: NodeId,
-        neuronode: NodeId,
-        second: NodeId,
-        stick: NodeId,
+        pub(in crate::graph_editor) neuronode: NodeId,
+        pub(in crate::graph_editor) second: NodeId,
+        pub(in crate::graph_editor) stick: NodeId,
     }
 
     fn fixed(node: NodeId) -> Endpoint {
@@ -293,7 +293,7 @@ mod tests {
     }
 
     impl Closed {
-        fn new() -> Closed {
+        pub(in crate::graph_editor) fn new() -> Closed {
             let (mut bench, id, [synapse, engram, neuronode, second]) = with_cortex();
             plug_engram(&mut bench, synapse);
             for (number, field) in [(1, "PositionX"), (2, "PositionY")] {
@@ -326,7 +326,7 @@ mod tests {
             closed
         }
 
-        fn cortex(&self) -> &Cortex {
+        pub(in crate::graph_editor) fn cortex(&self) -> &Cortex {
             self.bench.document.vizlet.graph.cortex(self.id).unwrap()
         }
 
@@ -344,22 +344,22 @@ mod tests {
             }
         }
 
-        fn source(&self) -> Source {
+        pub(in crate::graph_editor) fn source(&self) -> Source {
             Source::Cortex(self.id)
         }
 
         /// The frame of the box, on screen.
-        fn frame(&self) -> Rect {
+        pub(in crate::graph_editor) fn frame(&self) -> Rect {
             node_rect(&self.bench.context, &self.bench.document, self.source())
         }
 
-        fn shown(&self) -> &GraphNode {
+        pub(in crate::graph_editor) fn shown(&self) -> &GraphNode {
             let mut nodes = self.bench.document.snarl.node_ids();
             let shown = nodes.find(|(_, node)| node.source == self.source());
             shown.expect("the box is shown").1
         }
 
-        fn labels(&self) -> [Vec<&str>; 2] {
+        pub(in crate::graph_editor) fn labels(&self) -> [Vec<&str>; 2] {
             let shown = self.shown();
             [&shown.inputs, &shown.outputs]
                 .map(|pins| pins.iter().map(|pin| pin.label.as_str()).collect())
@@ -379,7 +379,11 @@ mod tests {
             self.bench.piece_rect(NameField::Piece(pin))
         }
 
-        fn drop_on(&mut self, piece: DraggedPiece, input: usize) -> Edits {
+        pub(in crate::graph_editor) fn drop_on(
+            &mut self,
+            piece: DraggedPiece,
+            input: usize,
+        ) -> Edits {
             let to = self.input(input);
             super::super::tests::with_viewer(&mut self.bench, |viewer, snarl| {
                 viewer.edits = viewer.drop_piece(snarl, piece.piece, &piece.label, to);
@@ -510,6 +514,77 @@ mod tests {
             assert!(closed.drop_on(piece, input).refused.is_some(), "{input}");
         }
         assert_eq!(closed.wires(), before);
+    }
+
+    #[test]
+    fn an_empty_place_has_a_dashed_piece_with_the_same_name_that_takes_a_signal() {
+        let mut closed = Closed::new();
+        let (synapse, stick) = (closed.synapse, closed.stick);
+        let before = closed.labels()[0].join("; ");
+        closed
+            .bench
+            .document
+            .vizlet
+            .graph
+            .remove_node(stick)
+            .unwrap();
+        closed.bench.frame(Vec::new());
+        assert_eq!(closed.labels()[0].join("; "), before);
+        let dashed: Vec<bool> = (closed.shown().inputs.iter())
+            .map(|pin| pin.socket)
+            .collect();
+        assert_eq!(dashed, [true, true, false], "the Kinesis is there");
+        let view = closed.shown().cortex.as_ref().unwrap();
+        assert!(view.into[0].starts_with("Nothing feeds Position X on "));
+
+        let new = closed.bench.axis(3);
+        let from = axis_of(closed.bench.stick_node(), 3);
+        assert_eq!(closed.drop_on(new, 0).refused, None);
+        assert_eq!(closed.labels()[0].join("; "), before);
+        assert!(!closed.shown().inputs[0].socket && closed.shown().inputs[1].socket);
+        let into_it = |wire: &&Wire| wire.from == from && wire.to.node == synapse;
+        assert_eq!(closed.wires().iter().filter(into_it).count(), 1);
+    }
+
+    #[test]
+    fn an_empty_notch_for_an_engram_has_a_piece_that_takes_a_drawing_and_no_signal() {
+        let mut closed = Closed::new();
+        let engram = closed.engram;
+        closed
+            .bench
+            .document
+            .vizlet
+            .graph
+            .remove_node(engram)
+            .unwrap();
+        closed.bench.frame(Vec::new());
+        let is_empty = |pin: &GraphPin| pin.socket && pin.nib == Nib::Engram;
+        let at = closed.shown().inputs.iter().position(is_empty);
+        let at = at.expect("the notch shows");
+        let axis = closed.bench.axis(3);
+        assert!(closed.drop_on(axis, at).refused.is_some());
+        let drawing = DraggedPiece {
+            piece: Piece::Output(fixed(closed.second)),
+            label: "Second".to_owned(),
+            nib: Nib::Drawing,
+        };
+        let library = &mut closed.bench.library;
+        let kind = &closed
+            .bench
+            .document
+            .vizlet
+            .graph
+            .node(closed.second)
+            .unwrap()
+            .kind;
+        let starvizion_model::NodeKind::Synapse(id) = *kind else {
+            panic!("the second is a Synapse");
+        };
+        let mut second = library.synapse(id).unwrap().clone();
+        second.add_object();
+        library.insert_synapse(second);
+        assert_eq!(closed.drop_on(drawing, at).refused, None);
+        assert!(closed.feeding().contains(&fixed(closed.second)));
     }
 
     #[test]

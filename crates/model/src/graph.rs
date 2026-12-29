@@ -653,22 +653,21 @@ impl Graph {
         Ok(())
     }
 
-    /// Gives the node `id` the size, the folds and the rows shown of the node `other`.
+    /// Gives the node `id` the size, the folds and the rows shown of `other`, a node of this graph or of
+    /// another.
     ///
     /// # Errors
     ///
-    /// [`GraphError::UnknownNode`] if the graph does not have both.
-    pub fn show_like(&mut self, id: NodeId, other: NodeId) -> Result<(), GraphError> {
-        let like = self.node(other).ok_or(GraphError::UnknownNode(other))?;
-        let (size, rows_view, folded) = (like.size, like.rows_view, like.folded.clone());
+    /// [`GraphError::UnknownNode`] if the graph does not have `id`.
+    pub fn show_like(&mut self, id: NodeId, other: &Node) -> Result<(), GraphError> {
         let node = self
             .nodes
             .iter_mut()
             .find(|node| node.id == id)
             .ok_or(GraphError::UnknownNode(id))?;
-        node.size = size;
-        node.rows_view = rows_view;
-        node.folded = folded;
+        node.size = other.size;
+        node.rows_view = other.rows_view;
+        node.folded.clone_from(&other.folded);
         Ok(())
     }
 

@@ -2814,6 +2814,32 @@ mod tests {
     }
 
     #[test]
+    fn a_row_whose_device_was_taken_off_keeps_its_formula_and_counts_as_0() {
+        let mut bench = Bench::new();
+        let node = chain(&mut bench, &changer("Move"), &[])[0];
+        bench.kinesis(node, |kinesis| kinesis.set_in_synapse("PositionX", true));
+        let (stick, port) = bench.axis(1);
+        let from = Endpoint { node: stick, port };
+        let (graph, library) = (&mut bench.vizlet.graph, &mut bench.library);
+        let at = (node, "PositionX");
+        let mut synapse = crate::synapse_rows::plug_row(graph, library, at, from, "Axis1").unwrap();
+        (synapse.slots).set_formula("PositionX", Some("Axis1 * 0.5 + 0.5"));
+        library.insert_synapse(synapse.clone());
+        bench.move_axis(1, 1.0);
+        bench.frame();
+        assert_eq!(bench.dot(), Pos2::new(300.0, 100.0));
+
+        bench.vizlet.graph.remove_node(stick).unwrap();
+        let (graph, library) = (&mut bench.vizlet.graph, &mut bench.library);
+        assert!(crate::synapse_rows::drop_rows_without_engram(graph, library).is_empty());
+        assert_eq!(library.synapse(synapse.id()), Some(&synapse));
+        bench.runtime.library_changed();
+        bench.frame();
+        assert_eq!(bench.dot(), Pos2::new(225.0, 100.0));
+        assert_eq!(bench.problems(), []);
+    }
+
+    #[test]
     fn a_changed_match_drives_the_drawing_from_the_new_signal_and_none_is_at_rest() {
         let mut synapse = xy_position();
         for pin in synapse.inputs().iter().map(|i| i.id()).collect::<Vec<_>>() {

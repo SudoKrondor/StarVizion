@@ -1136,8 +1136,8 @@ impl Viewer<'_> {
         }
     }
 
-    /// Where the chip of `plugged` is, if a Signal is dragged over it that can take its place: another one of the
-    /// same type (Refactor 38). Beside the chip, a Signal is added to the row.
+    /// Where the chip of `plugged` is, if a Signal is dragged over it that can take its place, empty or not:
+    /// another one of the same type (Refactor 38, 34c). Beside the chip, a Signal is added to the row.
     fn swapped(&self, ui: &Ui, pin: InPinId, plugged: &Plugged) -> Option<Rect> {
         let same_type = if let Some(dragged) = egui::DragAndDrop::payload::<DraggedPiece>(ui.ctx())
         {
@@ -1156,7 +1156,7 @@ impl Viewer<'_> {
         } else {
             false
         };
-        if !same_type || plugged.from.is_none() {
+        if !same_type {
             return None;
         }
         // WHY: the chip is drawn after its row takes the drop, so this is where it was last.
@@ -1419,7 +1419,10 @@ fn chip(ui: &mut Ui, id: Id, plugged: &Plugged) -> (Response, Response) {
             pieces::colour(ui.ctx(), plugged.nib),
             "Drag to pull it off; click to rename. Drop another Signal on it to put that in its place",
         ),
-        None => (Color32::GRAY, "Not wired: what it came from is gone"),
+        None => (
+            Color32::GRAY,
+            "Nothing feeds it, so it counts as 0 or off. Drop a Signal on it: the formula stays",
+        ),
     };
     let dark = pieces::body_fill(theme::palette(ui.ctx()), colour);
     ui.painter().rect(

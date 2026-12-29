@@ -2276,7 +2276,7 @@ In more detail:
 - The frame's title bar has the name, CORTEX and Ungroup. A click on it selects the Cortex, a drag moves its nodes, and a double-click on the name renames it. A name another Cortex has is allowed, as for nodes; a blank one is not taken.
 - Selected Node shows a Cortex's name and what is in it, and nothing to set.
 - Each Cortex has a number of its own in its Vizlet, which is its `number` in the table `cortexes`. The table was there since slice 3, so the database is not upgraded.
-- Ctrl+D on a Cortex says that it cannot yet; copying is slice 34c. A copy of a node that is in a Cortex is not in it.
+- A copy of a node that is in a Cortex is not in it. Copying a whole Cortex is below.
 
 **How the closed box is built** (*2026-12-29, Refactor slice 34b. Krondor approved the sources and these nine; all of it is ours, for Alan and Krondor to change*)
 
@@ -2298,6 +2298,23 @@ In more detail:
 - Opening and closing are saved and are no step for Undo, as folding is not. Moving and resizing the box are.
 - A node selected as its Cortex closes gives the selection to the box.
 - The box's size is in the table `cortexes`, as `width` and `height` (`0035__cortex_size.sql`).
+
+**How copying is built** (*2026-12-29, Refactor slice 34c. Krondor approved the sources and these seven; all of it is ours, for Alan and Krondor to change*)
+
+- **Duplicate and Copy are two things.** Duplicate (Ctrl+D, or a right-click) follows [D97](#d97-a-node-can-be-duplicated-and-a-signal-dropped-on-another-takes-its-place): the copy has the same wires from outside, and draws at once, 20 pixels over. Copy and Paste follow the rule above: only what is inside, also within one Vizlet.
+- **An Engram, a Kinesis, a Glia or a plugin left outside stays behind,** and a line above the graph names it. A Synapse in the copy loses the rows that node gave it, with their Signals and formulas, as when it is pulled off.
+- **One drop fills one empty place.** What fed it is gone, so nothing tells which other places it fed too.
+- **A pasted Cortex is plugged in nowhere.** Its drawings wait at the right of the box, and its picture shows what they are.
+- **Copies arrive closed.** Ctrl+V puts one in the middle of the view, and Paste in the graph's menu where the click was.
+- **Copy takes one Cortex at a time.** For loose nodes a line says that they cannot be copied yet (slice 42b). Ctrl+V pastes only while the system's clipboard still has the text that Copy put there, and the copy is gone after a restart.
+- **Every closed Cortex shows its empty places,** not only a copy: also where a device was deleted, and a notch for an Engram with nothing in it.
+
+In more detail:
+
+- An empty place is a Synapse's input, or its notch for an Engram, that has no wire. A Signal's counts as 0 or off and keeps its formula, as it always did when a device was taken off the graph. Nothing new is saved, so the database is not upgraded. The wire without a start in the plan's 1.6 is not used.
+- Its piece on the box is dashed and has the name it would have with a wire. On the Synapse's own node, the grey name takes a Signal too.
+- A device in the Cortex comes along, with what it took the place of, so Match Signals still works in the copy.
+- The copied Cortex is kept in StarVizion, as it was when it was copied (`WholeCortex` in `crates/model/src/cortex.rs`). The system's clipboard gets only the text `StarVizion Cortex: ` and its name.
 
 ## D76. StarCalc in both editors
 
@@ -3222,6 +3239,9 @@ formulas.
   and a line says so.
 
 The database is not changed.
+
+*Since 2026-12-29 (Refactor slice 34c):* a Cortex can be duplicated too, with the devices in it, and a Signal can be dropped on a grey name that nothing feeds
+([D75](#d75-cortexes-folding-part-of-a-graph-away)).
 
 ## D98. A button switches a row between a Released and a Pressed value
 

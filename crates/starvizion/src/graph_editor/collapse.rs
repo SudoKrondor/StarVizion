@@ -8,7 +8,7 @@ use egui_snarl::{NodeId as SnarlId, Snarl};
 use starvizion_model::{NodeId, Section};
 
 use super::synapse_node::Side;
-use super::{DraggedInput, DraggedItem, DraggedPiece, Edits, Viewer};
+use super::{DraggedInput, DraggedItem, DraggedPiece, Edits, Viewer, stack};
 use crate::graph_view::{GraphNode, Kind, PinRole, Source};
 use crate::pieces::PieceLook;
 
@@ -81,8 +81,7 @@ impl Viewer<'_> {
     /// Whether egui gave the click there was to the frame of `node`: the name, the piece, the boxes and the
     /// buttons take their own.
     pub(super) fn took_click(&self, ui: &Ui, node: SnarlId) -> bool {
-        // WHY: egui-snarl gives the frame this id, under the graph's.
-        let frame = self.graph_id.with(("snarl-node", node)).with("frame");
+        let frame = stack::frame_id(self.graph_id, node);
         (ui.ctx()).interaction_snapshot(|seen| seen.clicked == Some(frame))
     }
 

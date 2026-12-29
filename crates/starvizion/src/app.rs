@@ -3299,6 +3299,63 @@ mod tests {
     }
 
     #[test]
+    fn a_cortex_pasted_in_another_vizlet_goes_back_in_one_undo_and_is_there_after_a_restart() {
+        let mut bench = Bench::new("paste-cortex");
+        let (first, _) = an_engram_through_two_synapses(&mut bench);
+        let graph = |bench: &Bench, id| bench.app.library.vizlet(id).unwrap().graph.clone();
+        let mut vizlet = bench.app.library.vizlet(first).unwrap().clone();
+        let nodes = [0, 2, 1, 3].map(|at| vizlet.graph.nodes()[at].id);
+        // WHY: the first two go in it, and the others would lie on its title bar.
+        for (node, (x, y)) in
+            (nodes.into_iter()).zip([(0.0, 0.0), (600.0, 0.0), (0.0, 1500.0), (600.0, 1500.0)])
+        {
+            let at = GraphPosition { x, y };
+            vizlet.graph.move_node(node, at).unwrap();
+        }
+        let [engram, synapse, ..] = nodes;
+        let at = GraphPosition::default();
+        let library = &mut bench.app.library;
+        (vizlet.graph)
+            .add_cortex("Dot", vec![engram, synapse], at, library)
+            .unwrap();
+        library.insert_vizlet(vizlet.clone());
+        bench.app.graph_editor.vizlet_changed(&vizlet);
+        (bench.app).library_changed(vec![Item::Vizlet(vizlet)], By::User);
+        bench.click("Fit all");
+        for _ in 0..3 {
+            bench.frame(Vec::new());
+        }
+        let original = graph(&bench, first);
+        bench.click("CORTEX");
+        bench.frame(vec![Event::Copy]);
+        assert!(!bench.has_text("only a Cortex can be copied"));
+
+        let second = bench.vizlet();
+        let empty = graph(&bench, second);
+        let paste = |bench: &mut Bench| {
+            bench.frame(vec![Event::Paste("StarVizion Cortex: Dot".to_owned())]);
+            bench.frame(Vec::new());
+        };
+        paste(&mut bench);
+        let pasted = graph(&bench, second);
+        assert_eq!((pasted.nodes().len(), pasted.cortexes().len()), (2, 1));
+        bench.undo();
+        assert_eq!(graph(&bench, second), empty, "one step");
+        bench.press(Modifiers::COMMAND, Key::Y);
+        assert_eq!(graph(&bench, second), pasted);
+        assert_eq!(graph(&bench, first), original);
+
+        bench.restart();
+        bench.until(|app| app.library.vizlet(second).is_some());
+        assert_eq!(graph(&bench, second), pasted);
+        for node in pasted.nodes() {
+            assert!(bench.app.library.part(&node.kind).is_some());
+        }
+        paste(&mut bench);
+        assert_eq!(graph(&bench, second), pasted, "the copy is forgotten");
+    }
+
+    #[test]
     fn a_signal_refused_leaves_no_device_on_the_graph() {
         let mut bench = Bench::new("synapse-signal-refused");
         let (id, _, _) = a_synapse_in_its_tab(&mut bench);

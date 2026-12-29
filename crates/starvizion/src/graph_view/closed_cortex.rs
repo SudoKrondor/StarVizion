@@ -1,12 +1,16 @@
 //! A closed Cortex as the graph shows it (D75, Refactor 34b): one box, with a piece for each wire that passes its
-//! edge, in on the left and out on the right, and one for each drawing in it that is plugged in nowhere.
+//! edge, in on the left and out on the right, one for each drawing in it that is plugged in nowhere, and an empty
+//! one for each place in it that nothing is wired into (34c).
 
 use std::collections::{HashMap, HashSet};
 
-use starvizion_model::{Cortex, Endpoint, Graph, Library, NodeId, NodeKind, Port, WayOut, Wire};
+use starvizion_model::{
+    Cortex, Endpoint, Graph, Library, NodeId, NodeKind, Port, ValueType, WayIn, WayOut, Wire,
+};
 
 use super::{
-    GraphNode, GraphPin, Kind, Nib, PinRole, Source, Tint, input_of, name_of_output, nib_of,
+    GraphNode, GraphPin, Kind, Nib, PinRole, Source, Tint, input_at, input_of, name_of_output,
+    nib_of,
 };
 use crate::devices::{Devices, Presence};
 
@@ -31,9 +35,9 @@ pub(super) struct Described<'a> {
 
 /// The box of `cortex`.
 pub(super) fn describe(cortex: &Cortex, all: &Described) -> GraphNode {
-    let mut into = all.graph.wires_into(cortex);
+    let mut into = all.graph.ways_in(cortex, all.library);
     // WHY: stable, so those of the node listed first stay first. In a node they go as its rows do.
-    into.sort_by_key(|wire| (all.place(cortex, wire.to.node), all.input(wire)));
+    into.sort_by_key(|&way| (all.place(cortex, way.to().node), all.input(way)));
     let out = all.graph.ways_out(cortex, all.library);
     let title = |&node: &NodeId| (node, all.title(node));
     GraphNode {
@@ -43,13 +47,13 @@ pub(super) fn describe(cortex: &Cortex, all: &Described) -> GraphNode {
         kind: Kind::Cortex,
         badge: None,
         summary: None,
-        inputs: into.iter().map(|wire| all.pin_in(wire, &into)).collect(),
+        inputs: into.iter().map(|&way| all.pin_in(way, &into)).collect(),
         outputs: out.iter().map(|&way| all.pin_out(way)).collect(),
         mark: mark(cortex, all),
         synapse: None,
         cortex: Some(CortexView {
             inside: cortex.members().iter().map(title).collect(),
-            into: into.iter().map(|wire| all.where_to(wire)).collect(),
+            into: into.iter().map(|&way| all.where_in(way)).collect(),
             out: out.iter().map(|&way| all.where_out(way)).collect(),
         }),
         size: cortex.size,
@@ -66,34 +70,58 @@ impl Described<'_> {
         shown.map_or_else(String::new, |shown| shown.title.clone())
     }
 
-    /// The place of the input that `wire` goes into, on its own node.
-    fn input(&self, wire: &Wire) -> Option<usize> {
-        input_of(self.nodes.get(&wire.to.node)?, wire)
+    /// The place of the input that `way` goes to, on its own node.
+    fn input(&self, way: WayIn) -> Option<usize> {
+        let shown = self.nodes.get(&way.to().node)?;
+        match way {
+            WayIn::Wire(wire) => input_of(shown, &wire),
+            WayIn::Empty(to) => input_at(shown, to),
+        }
     }
 
-    /// The property row that `wire` goes to, or When pressed; `None` for what a node takes as a whole.
-    fn row(&self, wire: &Wire) -> Option<&str> {
-        let pin = &self.nodes.get(&wire.to.node)?.inputs[self.input(wire)?];
+    /// The property row that `way` goes to, or When pressed; `None` for what a node takes as a whole.
+    fn row(&self, way: WayIn) -> Option<&str> {
+        let pin = &self.nodes.get(&way.to().node)?.inputs[self.input(way)?];
         let on_a_row = pin.row.is_some() || matches!(pin.role, PinRole::WhenPressed(_));
         on_a_row.then_some(pin.label.as_str())
     }
 
-    /// The piece on the left for `wire`, one of `into`. It is named after the node it feeds, and after the row
-    /// too if that node takes more than this.
-    fn pin_in(&self, wire: &Wire, into: &[Wire]) -> GraphPin {
-        let nib = nib_of(self.graph, wire.from, self.library);
-        let node = self.title(wire.to.node);
-        let takes = into.iter().filter(|other| other.to.node == wire.to.node);
+    /// What goes in by `way`, or may.
+    fn nib(&self, way: WayIn) -> Nib {
+        match way {
+            WayIn::Wire(wire) => nib_of(self.graph, wire.from, self.library),
+            WayIn::Empty(to) => self.taken_at(to).map_or(Nib::Engram, Nib::Value),
+        }
+    }
+
+    /// The type of the Signal that the pin `to` of a Synapse takes; `None` for a pin of an Engram.
+    fn taken_at(&self, to: Endpoint) -> Option<ValueType> {
+        let (NodeKind::Synapse(id), Port::Pin(pin)) = (&self.graph.node(to.node)?.kind, to.port)
+        else {
+            return None;
+        };
+        let mut inputs = self.library.synapse(*id)?.inputs().iter();
+        inputs
+            .find(|input| input.id() == pin)
+            .map(|input| input.value_type)
+    }
+
+    /// The piece on the left for `way`, one of `into`. It is named after the node it feeds, and after the row
+    /// too if that node takes more than this. An empty one is dashed.
+    fn pin_in(&self, way: WayIn, into: &[WayIn]) -> GraphPin {
+        let nib = self.nib(way);
+        let node = self.title(way.to().node);
+        let takes = (into.iter()).filter(|other| other.to().node == way.to().node);
         let label = if takes.count() > 1 {
-            format!("{node}: {}", self.row(wire).unwrap_or(kind_of(nib)))
+            format!("{node}: {}", self.row(way).unwrap_or(kind_of(nib)))
         } else {
             node
         };
         GraphPin {
             label,
             nib,
-            role: PinRole::Into(*wire),
-            socket: false,
+            role: PinRole::Into(way),
+            socket: matches!(way, WayIn::Empty(_)),
             // WHY: the name says where it goes. What is plugged in is named on its own node.
             name_of: None,
             row: None,
@@ -121,9 +149,22 @@ impl Described<'_> {
         pin.map_or_else(|| self.title(from.node), |pin| pin.label.clone())
     }
 
-    fn where_to(&self, wire: &Wire) -> String {
+    fn where_in(&self, way: WayIn) -> String {
+        let to = match way {
+            WayIn::Wire(wire) => return self.where_to(wire),
+            WayIn::Empty(to) => self.title(to.node),
+        };
+        match self.row(way) {
+            Some(row) => format!("Nothing feeds {row} on {to} here: drop a Signal on this"),
+            None => {
+                format!("Nothing is plugged into {to} here: drop an Engram or a Synapse on this")
+            }
+        }
+    }
+
+    fn where_to(&self, wire: Wire) -> String {
         let (piece, node) = (self.name(wire.from), self.title(wire.to.node));
-        match self.row(wire) {
+        match self.row(WayIn::Wire(wire)) {
             Some(row) => format!("{piece} goes to {row} on {node}"),
             None => format!("{piece} goes into {node}"),
         }
@@ -131,7 +172,7 @@ impl Described<'_> {
 
     fn where_out(&self, way: WayOut) -> String {
         match way {
-            WayOut::Wire(wire) => self.where_to(&wire),
+            WayOut::Wire(wire) => self.where_to(wire),
             WayOut::Drawing(from) => format!("{} is plugged in nowhere yet", self.name(from)),
         }
     }
@@ -180,15 +221,15 @@ fn mark(cortex: &Cortex, all: &Described) -> Option<String> {
     (!words.is_empty()).then(|| words.join(" · "))
 }
 
-/// The end in a closed Cortex of the wire that the input with `role` on its box stands for.
+/// The input in a closed Cortex that the one with `role` on its box stands for.
 pub(super) fn end_inside(role: PinRole) -> Option<Endpoint> {
     match role {
-        PinRole::Into(wire) => Some(wire.to),
+        PinRole::Into(way) => Some(way.to()),
         _ => None,
     }
 }
 
-/// Whether `wire` brings a Signal, which goes to a value input of a Synapse, by the `nib` of its piece.
-pub(super) fn is_signal(wire: &Wire, nib: Nib) -> bool {
-    matches!((wire.to.port, nib), (Port::Pin(_), Nib::Value(_)))
+/// Whether what goes to `to` is a Signal, which goes to a value input of a Synapse, by the `nib` of its piece.
+pub(super) fn is_signal(to: Endpoint, nib: Nib) -> bool {
+    matches!((to.port, nib), (Port::Pin(_), Nib::Value(_)))
 }

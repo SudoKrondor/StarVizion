@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use jiff::Timestamp;
 
 use crate::{
-    Engram, EngramId, Glia, GliaId, Kinesis, KinesisId, NameError, NeuroNode, NeuroNodeId,
+    Engram, EngramId, Glia, GliaId, Kinesis, KinesisId, NameError, NeuroNode, NeuroNodeId, Node,
     NodeKind, Part, SavedPlugin, Synapse, SynapseId, Vizlet, VizletId, checked_name, free_name,
 };
 
@@ -301,6 +301,23 @@ impl Library {
             NodeKind::Glia(id) => self.glia(*id).cloned().map(Part::Glia),
             NodeKind::NeuroNode(id) => self.neuronode(*id).cloned().map(Part::NeuroNode),
         }
+    }
+
+    /// Only what `nodes` refer to, without any Vizlet.
+    pub(crate) fn only(&self, nodes: &[Node]) -> Library {
+        let mut only = Library::default();
+        for node in nodes {
+            match self.part(&node.kind) {
+                Some(Part::Synapse(synapse)) => only.insert_synapse(synapse),
+                Some(Part::Engram(engram)) => only.insert_engram(engram),
+                Some(Part::Kinesis(kinesis)) => only.insert_kinesis(kinesis),
+                Some(Part::Glia(glia)) => only.insert_glia(glia),
+                Some(Part::NeuroNode(neuronode)) => only.insert_neuronode(neuronode),
+                // WHY: a plugin's node holds all of it, and so does a device's.
+                Some(Part::Plugin(_)) | None => {}
+            }
+        }
+        only
     }
 
     /// The loaded Vizlet `item` belongs to; `None` for a part no graph uses, such as one whose
