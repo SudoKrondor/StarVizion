@@ -592,10 +592,17 @@ fn input_source(
             }
             None => InputSource::AtRest,
         },
-        // WHY: only a drawing comes out of a Synapse, and a plugin's items are read by name.
+        Some(NodeKind::Plugin(_)) => match graph.trigger_at(from) {
+            Some((plugin, item)) => InputSource::Plugin {
+                node: plugin.clone(),
+                item: item.to_owned(),
+            },
+            // WHY: a plugin's other items are read by name.
+            None => InputSource::Default,
+        },
+        // WHY: only a drawing comes out of a Synapse.
         Some(
-            NodeKind::Plugin(_)
-            | NodeKind::Engram(_)
+            NodeKind::Engram(_)
             | NodeKind::Kinesis(_)
             | NodeKind::Glia(_)
             | NodeKind::Synapse(_)
@@ -1832,6 +1839,121 @@ mod tests {
         let layer = bench.neuronode(true);
         bench.draw(node, layer);
         (plugin, layer)
+    }
+
+    /// The trigger `item` of the plugin's node at `node`.
+    fn trigger(bench: &Bench, node: NodeId, item: &str) -> Endpoint {
+        let NodeKind::Plugin(plugin) = &bench.vizlet.graph.node(node).unwrap().kind else {
+            panic!("not a Plugin node");
+        };
+        let (id, _) = plugin.triggers().find(|(_, of)| *of == item).unwrap();
+        let port = Port::Trigger(id);
+        Endpoint { node, port }
+    }
+
+    #[test]
+    fn a_super_chat_on_when_pressed_shows_a_drawing_for_its_seconds_and_then_nothing_runs() {
+        use when_pressed::Effect;
+        let mut bench = Bench::new();
+        let mut synapse = Synapse::new("Alert");
+        let object = synapse.add_object();
+        let dot = bench.circle(10.0);
+        let node = bench.synapse(&synapse);
+        bench.wire((dot, Port::Fixed), (node, Port::Pin(object)));
+        bench.glia(node, |_| {});
+        bench.kinesis(node, |_| {});
+        let layer = bench.neuronode(true);
+        bench.draw(node, layer);
+        bench.layers(vec![layer]);
+        // WHY: not plugged into the Synapse: the piece alone is enough.
+        let youtube = plugins::new_node(starvizion_youtube::description());
+        let youtube = bench.add(NodeKind::Plugin(youtube));
+        bench.set_number(youtube, "superchat.showing", 3);
+        let from = trigger(&bench, youtube, "superchat.showing");
+        let (graph, library) = (&mut bench.vizlet.graph, &mut bench.library);
+        let label = "YouTubeSuperchatShowing".to_owned();
+        let size = bench.vizlet.window.size;
+        when_pressed::plug(graph, library, node, &[(from, label)], size).unwrap();
+        for effect in [Effect::Appear, Effect::LightUp, Effect::Grow] {
+            when_pressed::turn_on(graph, library, node, effect).unwrap();
+        }
+        bench.runtime.library_changed();
+        for _ in 0..3 {
+            bench.frame();
+        }
+        assert!(bench.circles().is_empty(), "nothing before the first");
+        assert_eq!(bench.problems(), []);
+        assert!(!bench.ticks());
+        assert_eq!(bench.frame(), 0, "an idle stream costs nothing");
+
+        bench.super_chat();
+        bench.now += 1.0;
+        bench.frame();
+        assert_eq!(bench.circles().len(), 1);
+        let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
+        let grown = picture.layers[0].transform.map(|by| by.x_axis[0]);
+        assert_eq!(grown, Some(1.3), "it grew");
+        assert_eq!(bench.glows().len(), 1, "it lights up");
+        assert!(bench.ticks(), "its end is still to come");
+
+        bench.now += 2.0;
+        for _ in 0..3 {
+            bench.frame();
+        }
+        assert!(bench.circles().is_empty(), "gone by itself");
+        assert!(!bench.ticks());
+        assert_eq!(bench.frame(), 0);
+        assert_eq!(bench.problems(), []);
+    }
+
+    #[test]
+    fn a_trigger_of_an_attached_plugin_is_one_name_with_the_item_read_by_name() {
+        let mut bench = Bench::new();
+        let mut youtube = plugins::new_node(starvizion_youtube::description());
+        youtube.switch("superchat.showing", true);
+        let formula = "YouTubeSuperchatShowing ? 100 : 0";
+        let (youtube, layer) = dot_moved_by(&mut bench, youtube, formula);
+        bench.layers(vec![layer]);
+        let wires = bench.vizlet.graph.wires().iter();
+        let mut into = wires.filter(|wire| wire.to.port == Port::Plugin);
+        let node = into.next().unwrap().to.node;
+        let mut on = None;
+        bench.edit_synapse(node, |synapse| {
+            on = Some(synapse.add_input("YouTubeSuperchatShowing", ValueType::Boolean));
+        });
+        let from = trigger(&bench, youtube, "superchat.showing");
+        bench.wire((from.node, from.port), (node, Port::Pin(on.unwrap())));
+        bench.runtime.library_changed();
+        bench.frame();
+        assert_eq!(bench.problems(), [], "no name twice");
+        assert_eq!(bench.dot().x, 150.0);
+        bench.super_chat();
+        bench.frame();
+        assert_eq!(bench.dot().x, 250.0, "the formula typed before still works");
+    }
+
+    #[test]
+    fn a_trigger_of_a_plugin_that_is_not_there_is_off() {
+        let mut bench = Bench::new();
+        let mut gone = PluginNode::new("gone", "Gone");
+        gone.add_trigger("raid.showing");
+        let gone = bench.add(NodeKind::Plugin(gone));
+        let mut synapse = changer("Raid");
+        let on = synapse.add_input("GoneRaidShowing", ValueType::Boolean);
+        let formula = "GoneRaidShowing ? 100 : 0";
+        synapse.slots.set_formula("PositionX", Some(formula));
+        let dot = bench.circle(10.0);
+        let node = bench.synapse(&synapse);
+        bench.wire((dot, Port::Fixed), (node, Port::Pin(synapse.objects()[0])));
+        let from = trigger(&bench, gone, "raid.showing");
+        bench.wire((from.node, from.port), (node, Port::Pin(on)));
+        let layer = bench.neuronode(true);
+        bench.draw(node, layer);
+        bench.layers(vec![layer]);
+        bench.frame();
+        assert_eq!(bench.dot().x, 150.0);
+        assert_eq!(bench.problems(), []);
+        assert_eq!(bench.frame(), 0);
     }
 
     #[test]

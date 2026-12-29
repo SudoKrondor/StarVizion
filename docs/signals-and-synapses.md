@@ -326,6 +326,8 @@ no input pins. A Synapse is where it is moved and changed:
 - **WHEN PRESSED** (*Refactor slice 39b, [D99](DECISIONS.md#d99-when-pressed-one-button-and-what-the-drawing-does)*): one button for the whole Synapse, and what the drawing does
   while it is pressed: Fill in, Change colour, Light up, Brighten, Grow, Appear. Each fills its rows with formulas that read the button by name, such as
   `OuterGlow = Fire ? 1 : glia.OuterGlow`, and switches on what it needs In Synapse. A row with something of the user's on it is left alone.
+- **Triggers** (*Refactor slice 43a, [D104](DECISIONS.md#d104-triggers-sound-and-a-plugin-that-reacts-to-an-event)*): an event's `showing` has a piece on the Plugin node that goes wherever a button goes. On WHEN PRESSED the
+  drawing appears for the seconds set on the node, with no formula typed: `Visible = YouTubeSuperchatShowing`. The plugin need not be plugged into the Synapse.
 - **Many buttons, one look** (*Refactor slice 40a, [D100](DECISIONS.md#d100-one-look-for-many-buttons)*): with several buttons on WHEN PRESSED, the Synapse draws its top Engram once for each, in a ring at
   first, or in a row, a column or a grid. The effects read `Pressed`, the button of the copy being drawn: `OuterGlow = Pressed ? 1 : glia.OuterGlow`. StarVizion writes the Multiplier box for it, with
   `Pressed = pick(copy, Button1, Button2, ...)`.

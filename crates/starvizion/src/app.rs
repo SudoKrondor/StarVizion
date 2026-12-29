@@ -46,7 +46,7 @@ use crate::off_screen::{OffScreen, OffScreenLink};
 use crate::output_log::OutputLog;
 use crate::own_window::{MonitorsLink, OwnWindowsLink};
 use crate::per_second::PerSecond;
-use crate::plugins::{Control, Plugin, Plugins};
+use crate::plugins::{self, Control, Plugin, Plugins};
 use crate::problems::{self, InGraph};
 use crate::runtime::{Problem, Runtime};
 use crate::settings_dialog::SettingsDialog;
@@ -882,6 +882,7 @@ impl StarVizionApp {
         }
         let loaded: Vec<VizletId> = self.loaded_vizlets().collect();
         self.refresh_device_nodes(&loaded);
+        self.refresh_plugin_nodes(&loaded);
         let mut changed = Vec::new();
         for &id in &loaded {
             let Some(vizlet) = self.library.vizlet(id) else {
@@ -923,6 +924,22 @@ impl StarVizionApp {
                 on_graph: &on_graph,
             };
             if let Some(graph) = devices.refreshed(&vizlet.graph) {
+                vizlet.graph = graph;
+                self.vizlet_changed(vizlet, By::Itself);
+            }
+        }
+    }
+
+    /// Gives the plugins' nodes of the loaded Vizlets a piece for each trigger they have none for (D104).
+    fn refresh_plugin_nodes(&mut self, loaded: &[VizletId]) {
+        for &id in loaded {
+            let Some(vizlet) = self.library.vizlet(id) else {
+                continue;
+            };
+            let youtube = self.youtube.plugin();
+            let list: [&dyn Plugin; 1] = [&youtube];
+            if let Some(graph) = plugins::with_triggers(&vizlet.graph, Plugins::new(&list)) {
+                let mut vizlet = vizlet.clone();
                 vizlet.graph = graph;
                 self.vizlet_changed(vizlet, By::Itself);
             }
@@ -2106,6 +2123,35 @@ mod tests {
             bench.press(Modifiers::COMMAND, Key::Y);
         }
         assert_eq!(graph(&bench), opened);
+    }
+
+    #[test]
+    fn a_plugin_node_made_before_triggers_gets_their_pieces_and_undo_goes_on() {
+        let mut bench = Bench::new("old-plugin-node");
+        let id = bench.vizlet();
+        let mut vizlet = bench.app.library.vizlet(id).unwrap().clone();
+        let old = starvizion_model::PluginNode::new("youtube", "YouTube");
+        let at = GraphPosition { x: 0.0, y: 0.0 };
+        let kind = NodeKind::Plugin(old);
+        let node = vizlet.graph.add_node(kind, at, &bench.app.library).unwrap();
+        bench.app.gestures.single();
+        bench.app.vizlet_changed(vizlet, By::User);
+        bench.frame(Vec::new());
+        bench.frame(Vec::new());
+        let triggers = |bench: &Bench| {
+            let graph = &bench.app.library.vizlet(id).unwrap().graph;
+            match graph.node(node).map(|node| &node.kind) {
+                Some(NodeKind::Plugin(plugin)) => Some(plugin.triggers().count()),
+                _ => None,
+            }
+        };
+        assert_eq!(triggers(&bench), Some(3));
+
+        bench.undo();
+        assert_eq!(triggers(&bench), None, "one step, with the node");
+        bench.press(Modifiers::COMMAND, Key::Y);
+        bench.frame(Vec::new());
+        assert_eq!(triggers(&bench), Some(3));
     }
 
     #[test]

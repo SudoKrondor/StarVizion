@@ -7,9 +7,8 @@ use std::collections::BTreeMap;
 
 use eframe::egui::{Button, RichText, ScrollArea, Slider, Ui};
 use starvizion_input::SignalValue;
-use starvizion_model::{
-    DeviceIdentity, Endpoint, Graph, Library, NodeId, NodeKind, Port, Signal, VizletId,
-};
+use starvizion_model::{Endpoint, Graph, Library, NodeId, NodeKind, Port, Signal, VizletId};
+use starvizion_starcalc::Value;
 
 use super::synapse_at;
 use super::synapse_preview::Preview;
@@ -55,16 +54,23 @@ impl TryIt {
         })
     }
 
-    /// Whether the button `signal` is pressed, or held here, on a graph with the devices `on_graph`.
+    /// Whether the button from `from` on `graph` is pressed, or held here, or the trigger from there is on.
     pub fn is_pressed(
         &self,
-        signal: &Signal,
-        on_graph: &[DeviceIdentity],
-        table: &SignalTable,
+        (graph, from): (&Graph, Endpoint),
+        (table, plugins): (&SignalTable, Plugins),
     ) -> bool {
-        let port = devices::port_of(&signal.device, on_graph);
+        if let Some((node, item)) = graph.trigger_at(from) {
+            return self.read(table, plugins, |readings| {
+                readings.plugins.value(node, item) == Some(Value::Boolean(true))
+            });
+        }
+        let Some(signal) = graph.signal_at(from) else {
+            return false;
+        };
+        let port = devices::port_of(&signal.device, &graph.device_identities());
         let real = table.value((&signal.device, port), signal.kind, signal.number);
-        self.signals.value(signal).or(real) == Some(SignalValue::Button(true))
+        self.signals.value(&signal).or(real) == Some(SignalValue::Button(true))
     }
 
     /// TRY IT, for the Synapse at `node`; nothing while it has nothing to try.
@@ -212,20 +218,26 @@ fn signals_on(graph: &Graph, node: NodeId, library: &Library) -> Vec<(String, Si
     signals
 }
 
-/// The plugins plugged into the Synapse at `node` that have something to try.
+/// The plugins plugged into the Synapse at `node`, or with a trigger on it, that have something to try, each once.
 fn tried_plugins<'a>(graph: &Graph, node: NodeId, plugins: Plugins<'a>) -> Vec<&'a dyn Plugin> {
-    let on = graph.plugins_on(node);
-    let on = on.filter_map(|node| match &graph.node(node)?.kind {
-        NodeKind::Plugin(plugin) => plugins.get(&plugin.plugin),
-        _ => None,
-    });
+    let into = graph.wires().iter().filter(|wire| wire.to.node == node);
+    let triggers = into.filter(|wire| graph.trigger_at(wire.from).is_some());
+    let on = (graph.plugins_on(node)).chain(triggers.map(|wire| wire.from.node));
+    let mut ids: Vec<&str> = Vec::new();
+    for node in on {
+        if let Some(NodeKind::Plugin(plugin)) = graph.node(node).map(|node| &node.kind)
+            && !ids.contains(&plugin.plugin.as_str())
+        {
+            ids.push(&plugin.plugin);
+        }
+    }
+    let on = ids.into_iter().filter_map(|id| plugins.get(id));
     on.filter(|plugin| plugin.trial().is_some()).collect()
 }
 
 #[cfg(test)]
 mod tests {
     use starvizion_model::PluginNode;
-    use starvizion_starcalc::Value;
 
     use super::*;
     use crate::youtube_chat::YouTubeChat;
@@ -256,5 +268,45 @@ mod tests {
 
         tried.plugins.clear();
         assert_eq!(previewed(&tried), 0.0);
+    }
+
+    #[test]
+    fn a_plugin_with_only_a_trigger_on_the_synapse_is_tried_and_lights_its_lamp() {
+        let real = YouTubeChat::for_tests();
+        let youtube = real.plugin();
+        let list: [&dyn Plugin; 1] = [&youtube];
+        let plugins = Plugins::new(&list);
+        let (mut graph, mut library) = (Graph::default(), Library::default());
+        let mut synapse = starvizion_model::Synapse::new("Alert");
+        let on = synapse.add_input("On", starvizion_model::ValueType::Boolean);
+        let mut add = |kind, library: &Library| {
+            let at = starvizion_model::GraphPosition::default();
+            graph.add_node(kind, at, library).unwrap()
+        };
+        let node = NodeKind::Synapse(synapse.id());
+        library.insert_synapse(synapse);
+        let node = add(node, &library);
+        let chat = crate::plugins::new_node(starvizion_youtube::description());
+        let mut triggers = chat.triggers();
+        let (id, _) = triggers.find(|(_, of)| *of == "superchat.showing").unwrap();
+        let from = Endpoint {
+            node: add(NodeKind::Plugin(chat.clone()), &library),
+            port: Port::Trigger(id),
+        };
+        assert!(tried_plugins(&graph, node, plugins).is_empty());
+        let port = Port::Pin(on);
+        graph
+            .connect(from, Endpoint { node, port }, &library)
+            .unwrap();
+        assert_eq!(tried_plugins(&graph, node, plugins).len(), 1);
+
+        let table = SignalTable::default();
+        let mut tried = TryIt::default();
+        let is_lit = |tried: &TryIt| tried.is_pressed((&graph, from), (&table, plugins));
+        assert!(!is_lit(&tried));
+        let mut trial = youtube.trial().unwrap();
+        trial.try_event("superchat");
+        tried.plugins.insert("youtube".to_owned(), trial);
+        assert!(is_lit(&tried));
     }
 }

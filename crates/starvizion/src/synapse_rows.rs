@@ -28,11 +28,9 @@ use crate::button_values::ButtonValues;
 use crate::number_box::Numbers;
 use crate::signal_reach::{self, Amount, Reach};
 use crate::starcalc_area::{self, Piece};
-use crate::synapse_check::{
-    PluggedNodes, PluginInput, engram_fields, engram_takes, filled_slots, suggest_name,
-};
+use crate::synapse_check::{PluggedNodes, PluginInput, engram_fields, engram_takes, filled_slots};
 use crate::when_pressed::{self, WHEN_PRESSED};
-use crate::{engram_rows, glia_rows, kinesis_rows, multiplier, pin_names};
+use crate::{engram_rows, glia_rows, kinesis_rows, multiplier, pin_names, plugins};
 
 /// The colour a Signal on a colour row goes to until another is picked.
 const FIRST_PICKED: Rgba = Rgba::opaque(0xFF, 0x00, 0x00);
@@ -799,7 +797,8 @@ pub fn where_it_goes(piece: PinType) -> &'static str {
         PinType::Kinesis => "a Kinesis goes on \"drop here to attach\"",
         PinType::Glia => "a Glia goes on \"drop here to attach\"",
         PinType::Plugin => {
-            "a plugin goes on a Synapse's \"drop here to attach\"; its items are read by name"
+            "a plugin goes on a Synapse's \"drop here to attach\"; its items are read by name, and the piece on a \
+             Showing goes wherever a button goes"
         }
         PinType::Value(_) => "a Signal or a value goes onto the row it should drive",
     }
@@ -858,7 +857,7 @@ pub fn plug_row(
     let input = match sourceless {
         Some(input) => input,
         None => {
-            let name = suggest_name(label, &synapse);
+            let name = plugins::input_name(graph, (node, &synapse), from, label);
             if row.takes_a_first() {
                 let target = (field, row.value_type);
                 let Some(formula) = auto_formula(target, (piece, &name), false, Picked::on(&row))

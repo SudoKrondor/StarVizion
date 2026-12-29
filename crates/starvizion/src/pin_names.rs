@@ -1,5 +1,5 @@
 //! A wired input is named by what feeds it (D43): a Signal by the user's name for
-//! it, a data source's field by the field (D53). When the source is renamed or replaced, the input and every
+//! it, a plugin's trigger by the plugin and its item (D104). When the source is renamed or replaced, the input and every
 //! formula of its Synapse that reads it follow. Run on the Vizlets that are loaded (a window or
 //! a tab open), so other files are never rewritten for a rename.
 
@@ -13,6 +13,7 @@ use starvizion_model::{
 use starvizion_starcalc::{self as starcalc, Context, FieldOwner};
 
 use crate::devices::{Devices, piece_name};
+use crate::plugins;
 use crate::synapse_check::{formula_name, numbered_name};
 
 /// The name a source gives an input, plainly and with something in front for a clash.
@@ -20,8 +21,10 @@ use crate::synapse_check::{formula_name, numbered_name};
 struct Wanted {
     pin: PinId,
     plain: String,
-    /// With the device in front for a Signal (`LeftStick_Trigger`), the source for a field.
+    /// With the device in front for a Signal (`LeftStick_Trigger`); the same again for a trigger.
     prefixed: String,
+    /// The number its name starts at: 2 where the plain name is taken by an item read by name.
+    first: u32,
 }
 
 /// The Synapses of `vizlet` whose inputs are not named after their sources, renamed, with their
@@ -65,6 +68,14 @@ fn wanted_names(graph: &Graph, node: NodeId, synapse: &Synapse, devices: Devices
                 let old = graph.old_signal(wire.from);
                 old.map(|(device, signal)| old_names(device, signal))
             }
+            (NodeKind::Plugin(_), Port::Trigger(_)) => {
+                let trigger = graph.trigger_at(wire.from);
+                trigger.map(|(plugin, item)| {
+                    // WHY: the plugin's name is in it already, so there is nothing to put in front.
+                    let name = plugins::item_name(&plugin.name, item);
+                    (name.clone(), name)
+                })
+            }
             _ => None,
         };
         if let Some((plain, prefixed)) = source {
@@ -72,6 +83,7 @@ fn wanted_names(graph: &Graph, node: NodeId, synapse: &Synapse, devices: Devices
                 pin: input.id(),
                 plain,
                 prefixed,
+                first: plugins::first_number(graph, node, wire.from),
             });
         }
     }
@@ -174,7 +186,7 @@ fn name_changes(synapse: &Synapse, wanted: &[Wanted]) -> Vec<NameChange> {
             .count()
             > 1;
         let base = if clashes { &want.prefixed } else { &want.plain };
-        let name = (1..)
+        let name = (want.first..)
             .map(|number| numbered_name(base, number))
             .find(|name| !taken.contains(name) && is_allowed(name))
             .expect("some number is free");
@@ -590,5 +602,73 @@ mod tests {
     fn a_word_starcalc_keeps_is_not_allowed() {
         assert!(!is_allowed("time"));
         assert!(is_allowed("Time"));
+    }
+
+    /// A YouTube node with its Super Chat's trigger, and that trigger.
+    fn youtube(bench: &mut Bench, is_read_by_name: bool) -> (NodeId, Port) {
+        let mut node = starvizion_model::PluginNode::new("youtube", "YouTube");
+        node.switch("superchat.showing", is_read_by_name);
+        node.add_trigger("superchat.showing");
+        let (id, _) = node.triggers().next().unwrap();
+        (bench.add(NodeKind::Plugin(node)), Port::Trigger(id))
+    }
+
+    /// Plugs the plugin at `node` into the Synapse at `synapse`, which then reads its items by name.
+    fn attach(bench: &mut Bench, node: NodeId, synapse: NodeId) {
+        let end = |node, port| Endpoint { node, port };
+        let (from, to) = (end(node, Port::Fixed), end(synapse, Port::Plugin));
+        let graph = &mut bench.vizlet.graph;
+        graph.connect(from, to, &bench.library).unwrap();
+    }
+
+    #[test]
+    fn a_trigger_is_named_by_its_plugin_and_shares_the_name_with_its_own_item() {
+        let mut bench = Bench::new();
+        let mut synapse = Synapse::new("Alert");
+        let on = synapse.add_input("On", ValueType::Boolean);
+        synapse.slots.set_formula("Visible", Some("On"));
+        let node = bench.synapse(&synapse);
+        let trigger = youtube(&mut bench, true);
+        bench.wire(trigger, (node, on));
+        attach(&mut bench, trigger.0, node);
+
+        assert_eq!(bench.sync(), 1);
+        let named = bench.current(&synapse);
+        assert_eq!(input_names(&named), ["YouTubeSuperchatShowing"]);
+        let formula = named.slots.formula("Visible");
+        assert_eq!(formula, Some("YouTubeSuperchatShowing"));
+        assert_eq!(bench.sync(), 0);
+    }
+
+    #[test]
+    fn a_trigger_of_another_youtube_leaves_the_name_to_the_one_read_by_name() {
+        use crate::synapse_rows::plug_row;
+        let mut bench = Bench::new();
+        let mut synapse = Synapse::new("Alert");
+        let object = synapse.add_object();
+        let typed = "YouTubeSuperchatShowing ? 1 : 0";
+        synapse.slots.set_formula("PositionX", Some(typed));
+        let node = bench.synapse(&synapse);
+        let mut circle = starvizion_model::Engram::new(
+            "Circle",
+            starvizion_model::Preset::named("Circle").unwrap(),
+            starvizion_model::Look::solid(starvizion_model::Rgba::WHITE),
+        );
+        circle.set_in_synapse(starvizion_model::FIELD_FILL, true);
+        bench.library.insert_engram(circle.clone());
+        let circle = bench.add(NodeKind::Engram(circle.id()));
+        bench.wire((circle, Port::Fixed), (node, object));
+        let (by_name, _) = youtube(&mut bench, true);
+        attach(&mut bench, by_name, node);
+        let (other, port) = youtube(&mut bench, false);
+
+        let from = Endpoint { node: other, port };
+        let on_row = (node, starvizion_model::FIELD_FILL);
+        let (graph, library) = (&mut bench.vizlet.graph, &mut bench.library);
+        plug_row(graph, library, on_row, from, "YouTubeSuperchatShowing").unwrap();
+        assert_eq!(bench.sync(), 0, "it had the right name from the start");
+        let named = bench.current(&synapse);
+        assert_eq!(input_names(&named), ["YouTubeSuperchatShowing_2"]);
+        assert_eq!(named.slots.formula("PositionX"), Some(typed));
     }
 }

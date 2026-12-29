@@ -10,8 +10,8 @@ use eframe::egui::{
     pos2, vec2,
 };
 use starvizion_model::{
-    DeviceIdentity, Endpoint, Engram, FIELD_POSITION_X, FIELD_POSITION_Y, FIELD_ROTATION, Library,
-    NodeId, Port, Signal, Synapse, Units, WindowSize,
+    Endpoint, Engram, FIELD_POSITION_X, FIELD_POSITION_Y, FIELD_ROTATION, Graph, Library, NodeId,
+    Port, Synapse, Units, WindowSize,
 };
 
 use super::device_node::{LAMP, paint_dot};
@@ -76,26 +76,28 @@ pub fn kind_id(editor: Id, kind: Kind) -> Id {
     editor.with(("arrange", kind))
 }
 
+/// Whether the button or the trigger from this output of the graph is pressed now.
+pub(super) type IsPressed<'a> = &'a dyn Fn(&Graph, Endpoint) -> bool;
+
 impl<'a> View<'a> {
-    /// Of the Synapse at `node`; `None` if it draws no copy for each button. `is_pressed` says so of a device's
-    /// button, on a graph with these devices.
+    /// Of the Synapse at `node`; `None` if it draws no copy for each button. `is_pressed` says so of
+    /// the button or the trigger from an output of its graph.
     pub(super) fn of(
         (document, node): (&Document, NodeId),
         library: &'a Library,
-        is_pressed: &dyn Fn(&Signal, &[DeviceIdentity]) -> bool,
+        is_pressed: IsPressed,
     ) -> Option<View<'a>> {
         let (graph, size) = (&document.vizlet.graph, document.vizlet.window.size);
         let synapse = synapse_at(graph, library, node)?;
         let inputs: Vec<_> = when_pressed::buttons_on(synapse).collect();
         let names: Vec<&str> = inputs.iter().map(|input| input.name.as_str()).collect();
         let buttons = each_button::read(synapse, &names, size)?;
-        let on_graph = graph.device_identities();
         let pressed = buttons.copies.iter().map(|copy| {
             let input = inputs.iter().find(|input| input.name == copy.button)?;
             let port = Port::Pin(input.id());
             let to = Endpoint { node, port };
             let wire = graph.wires().iter().find(|wire| wire.to == to)?;
-            Some(is_pressed(&graph.signal_at(wire.from)?, &on_graph))
+            Some(is_pressed(graph, wire.from))
         });
         let pressed = pressed.map(|pressed| pressed == Some(true)).collect();
         let engrams = multiplier::straight_engrams(graph, node, library);
@@ -864,7 +866,10 @@ pub(super) mod tests {
     fn the_lamp_of_a_pressed_button_is_lit() {
         let mut tab = Tab::new();
         let document = &tab.pressing.bench.document;
-        let pressed = |signal: &Signal, _: &[DeviceIdentity]| signal.number.get() == 3;
+        let pressed = |graph: &Graph, from: Endpoint| {
+            let signal = graph.signal_at(from);
+            signal.is_some_and(|signal| signal.number.get() == 3)
+        };
         let on = (document, tab.pressing.synapse);
         let view = View::of(on, &tab.pressing.bench.library, &pressed).unwrap();
         let lit: Vec<usize> = (0..12).filter(|&at| view.pressed[at]).collect();

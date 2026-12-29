@@ -313,7 +313,9 @@ Nodes are wired left to right: **Device → Sensory Synapse** (or a **Motor Syna
   membership has its turn while others wait ([D94](DECISIONS.md#d94-super-chats-and-memberships-take-turns-and-super-chats-are-in-the-chat-history)). The piece goes only into a
   Synapse's "drop here to attach"; each plugin plugged in has a notch above it,
   with ×, and another plugin dropped on a notch joins it. A second node of the same plugin on one Synapse is refused.
-  The Synapse's formulas read the items switched on by name, such as `YouTubeChatAuthor`; they are not wired onto rows.
+  The Synapse's formulas read the items switched on by name, such as `YouTubeChatAuthor`; they are not wired onto rows, but for a trigger.
+  **A trigger** (*Refactor slice 43a, [D104](DECISIONS.md#d104-triggers-sound-and-a-plugin-that-reacts-to-an-event)*) is a Showing: at the right end of its row is a small piece with a button's nib and no name,
+  dragged onto WHEN PRESSED or a row as a button is. While its group is folded, its wires start at the group's line. On a narrow node the values get less room.
   A node of a plugin StarVizion does not have says it is not installed and keeps its switches.
 - **Pulling off.** Dragging a plugged piece's name off its slot pulls it off and leaves the slot empty, read as its
   default; let go on another slot or socket, it plugs in there. Right-clicking a slot also takes its piece off. × on a
@@ -446,7 +448,7 @@ The text below describes what slice 3 built; where it differs, the list above ho
   pixels a box for how far the Signal goes (*[D95](DECISIONS.md#d95-a-signal-on-a-row-in-degrees-or-pixels-works-without-a-formula)*), which a node
   too narrow for it leaves out.
 - **WHEN PRESSED** (*Refactor slice 39b, [D99](DECISIONS.md#d99-when-pressed-one-button-and-what-the-drawing-does)*): a group at the top that folds, there once an Engram is plugged in. Its row
-  says "drop a button here". With a button on it there are two small pictures, Released and Pressed, and six buttons, lit while on: Fill in, Change colour, Light up,
+  says "drop a button here", which a plugin's trigger is too (*slice 43a, D104*): Appear goes on with it first. With a button on it there are two small pictures, Released and Pressed, and six buttons, lit while on: Fill in, Change colour, Light up,
   Brighten, Grow, Appear. A grey one says why when pointed at. A row an effect fills says "when pressed" in place of a Signal, and has its Released and Pressed
   boxes. A button let go on the node beside the rows goes here too, and opens the group; an axis is refused. Folded, the title names the button.
   "Filled only" hides the group while it has no button.
@@ -495,7 +497,7 @@ The text below describes what slice 3 built; where it differs, the list above ho
   Synapse leave it folded. Switched off there is only the title, without an arrow.
 - **Under the box:** the notches of the Engrams and drawings, the Kinesis, the Glia and the plugins, each with a ×, and under
   them the drop zone, "drop here to attach" (*slice 41, D102*). An Engram, another Synapse's drawing, a Kinesis, a Glia or a
-  plugin let go anywhere on it, by its name or as a wire, or a plugin's icon, joins the list in its place. A second Kinesis or Glia asks. A button goes onto WHEN PRESSED,
+  plugin let go anywhere on it, by its name or as a wire, or a plugin's icon, joins the list in its place. A second Kinesis or Glia asks. A button or a trigger goes onto WHEN PRESSED,
   and an axis is refused, saying where it goes. A card from the Library becomes a node on the graph, not attached.
 
 ### A Kinesis's Node

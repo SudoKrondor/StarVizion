@@ -283,6 +283,10 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/render/src/gradient.rs`, `layer.rs` | `Gradient::over`: a box of the window it lies over; `apply_to_words_in_window`; `Placed::in_window`: where a letter ends up | 17d |
 | `crates/starvizion/src/vizlet_picture.rs`, `glia_rows.rs` | `Colouring`: what a Glia lays over a drawing's colours, with the window's size; the buttons of Stretch over | 17d |
 | `crates/starvizion/src/graph_editor/duplicate.rs`, `graph_editor.rs`, `app/user_library.rs` | Save to Library in a node's menu; `take_save_asked`; `say_done`: a line above the graph for what went well, without the ⚠ | 42a |
+| `crates/model/src/plugin_node.rs`, `graph.rs`, `database/upgrades/0032__plugin_triggers.sql` | `TriggerId`, `PluginNode::triggers`: the items with a piece of their own; `Port::Trigger`, `Graph::trigger_at` | 43a |
+| `crates/starvizion/src/plugins.rs`, `app.rs` | `triggers`: which items of a description are; `with_triggers`: pieces for those a node lacks; `read_by` without the ones wired in, `switched_on` with them; `first_number`, `input_name`: the name of a trigger's input | 43a |
+| `crates/starvizion/src/graph_editor/plugin_node.rs`, `graph_view.rs` | `trigger_pieces`, `TriggerPlace`: the piece at the end of a Showing's row, and where its wire starts without one; `plugin_pins` | 43a |
+| `crates/starvizion/src/signal_table.rs`, `graph_editor/try_it.rs`, `buttons_tab.rs` | `TriedSignals::hold_trigger`; `is_pressed` of a button or a trigger; `IsPressed` | 43a |
 
 ## Open questions
 
@@ -290,7 +294,7 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 
 **On copying a node to another Vizlet (slice 42b):** one question for Alan, in [Questions-for-Alan-42.md](../decisions/Questions-for-Alan-42.md): what comes along that was not selected.
 
-None on triggers (slice 43): Krondor answered the three on 2026-12-29 ([D104](../DECISIONS.md#d104-triggers-sound-and-a-plugin-that-reacts-to-an-event)). Sound (44) starts with a plan for Krondor.
+None on triggers (slices 43a and 43b) any more: Krondor answered them on 2026-12-29 ([D104](../DECISIONS.md#d104-triggers-sound-and-a-plugin-that-reacts-to-an-event), [D94](../DECISIONS.md#d94-super-chats-and-memberships-take-turns-and-super-chats-are-in-the-chat-history)). Sound (44) starts with a plan for Krondor.
 
 None on `spin()` (slice 22c) any more: it is built. Alan answered the three on 2026-12-29, and Krondor what `deadzone()` gives at full stick ([D93](../DECISIONS.md#d93-spin-adds-up-over-time)).
 
@@ -321,7 +325,7 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 | 11 | 20 Copies | 23f Width and Height lock, then 24 Grids | 17a to 17c Gradient |
 | 12 | 14 Plugin items | 25a Synapse editor: tab, live values, preview | 18a, 18b, 18d, 18e, then 18c Glow and blur |
 | 13 | 21 Chat history | 25b Synapse editor: StarCalc, then 25c: All formulas, Try it, then 22c `spin()`, then 26c New Vizlets easy to find | 19 Blend modes and the rest |
-| 13a | 38 Duplicate a node, then 39a Released and Pressed, then 39b When pressed, then 40a One look for many buttons, then 40b Each button its own place and shape, then 41 One drop zone, and Copies that fold, then 17d Gradient over the Vizlet, then 42a Save to Library in the node's menu, then 43 Triggers, then 44 Sound; 42b Copy to another Vizlet once Alan has answered | | |
+| 13a | 38 Duplicate a node, then 39a Released and Pressed, then 39b When pressed, then 40a One look for many buttons, then 40b Each button its own place and shape, then 41 One drop zone, and Copies that fold, then 17d Gradient over the Vizlet, then 42a Save to Library in the node's menu, then 43a Triggers, then 43b A trigger only for some Super Chats, then 44 Sound; 42b Copy to another Vizlet once Alan has answered | | |
 | 14 | 34 Cortexes in the graph | 29 Templates | 37 Backups |
 | 15 | 35 Cortexes in the Library | 30 New from template | 32 Twitch |
 | 16 | 31 HoloFrames | 36 Export and import | |
@@ -342,6 +346,24 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-29, slice 43 split into 43a and 43b (Krondor), and 43a built. Krondor approved the sources. fmt, clippy and all tests pass, but for those that need a graphics card or measure, which were not run: nothing they
+  draw was changed. **Nobody has seen or used it in the app yet.**
+  - **Tell Alan before he starts this build:** the database is upgraded (`0032__plugin_triggers.sql`), and an older build cannot open it after that. Plugin nodes made before get their pieces when their Vizlet is open.
+  - Decided: "How a trigger is built" under [D104](../DECISIONS.md#d104-triggers-sound-and-a-plugin-that-reacts-to-an-event). The plan's 1.4, `ui-layout.md`, `signals-and-synapses.md` and `plugin-development.md` follow it. No new
+    dependency; StarCalc, `crates/youtube` and `starvizion-provider-api` are not changed.
+  - Appear goes on first with a trigger (Krondor confirmed it on 2026-12-29).
+  - "Done when", by tests, but not in the app: a Super Chat on WHEN PRESSED appears, lights up and grows for its 3 seconds and goes by itself, with the plugin not plugged in (`runtime.rs`); its piece dragged from the node onto the
+    Synapse, with the two pictures (`when_pressed_box.rs`); Try Super Chat reaches it in Try it (`try_it.rs`).
+  - "Must keep working": the tests on items read by name, the plugin's own piece, WHEN PRESSED with buttons and an idle stream pass as they were. New: after a trigger goes off nothing runs any more; a formula
+    typed with the item's name gives the same once the piece is wired too (`runtime.rs`); a second YouTube's trigger leaves that name alone (`pin_names.rs`).
+  - **Found and fixed while building:** on a narrow Plugin node the rows already ran past its edge with 600 seconds set, and the piece would have lain on the switch. The values now get less room there, and the narrowest is 250 wide, not 230.
+  - Tests changed: two helpers, for what they call: `seen_of` (`when_pressed_box.rs`) hands over the wire's start and not its Signal, and the lamp's test (`buttons_tab.rs`) is asked for an output of the graph. `BEFORE_PLUGINS`
+    in `tests/database.rs` takes the new table back too, and `youtube_node` there has two triggers. No test was removed.
+  - **For later slices:** Twitch's events (32) get their pieces by being a Showing in its description. `Graph::trigger_at` is to a trigger what `signal_at` is to a Signal: what looks at one mostly has to look at the other.
+  - **Next is 43b,** whose questions Krondor answered on 2026-12-29. It also takes Super Chats out of the chat history.
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan), neither done yet: how the small piece looks at the end of a row, on a node of the usual size and on a narrow one; dragging it, and a wire from its nib, onto WHEN PRESSED and
+    onto a row; its group folded; Try Super Chat from Input sources with the Vizlet on, and in Try it; the seconds changed while it shows.
 
 - 2026-12-29, slice 42 split into 42a and 42b (Krondor), and 42a built. Krondor approved the sources and three picks. fmt, clippy and all tests pass, but for those that need a graphics card, which were not
   run: nothing they draw was changed. **Nobody has used it in the app yet.**
@@ -3019,16 +3041,17 @@ No new dependency, no change to `starvizion-provider-api`.
 
 **Depends on:** 42a.
 
-#### 43. Triggers: stream events that start something: **next**
+#### 43a. Triggers: stream events that start something: **built** 2026-12-29, to be checked by hand
 
-*Asked for by Krondor, 2026-12-29: follows, subscriptions, raids, Super Chats and the like should work as a button does and start an animation, such as a dancing hamster. Their example: a Twitch raid happens, and something the user made shows on the screen. D83 left this for later.*
+*Asked for by Krondor, 2026-12-29: follows, subscriptions, raids, Super Chats and the like should work as a button does and start an animation, such as a dancing hamster. Their example: a Twitch raid happens, and something the user made shows on the screen. D83 left this for later. Split in two on 2026-12-29 (Krondor): 43b picks by how much was given.*
 
-**Today:** half of it is there. A Super Chat, a membership and a chat line each have a Showing, which is on for the seconds set on the node, "like a held button" (D53), and an Age that counts from when it began. But a plugin's items are only read by name in formulas (D83): `Visible = YouTubeSuperchatShowing` works when typed, and Showing cannot be dropped on a row or on WHEN PRESSED as a button can.
+**Before:** a Super Chat, a membership and a chat line each had a Showing, "like a held button" (D53), but it was only read by name in formulas (D83).
 **Produces,** the first as Krondor answered, the rest **(ours)**:
 - **A trigger is a Showing,** not a new kind of value. The Plugin node has a piece for each, which goes wherever a button goes: on a row with its Released and Pressed values, and on WHEN PRESSED.
 - **The Try buttons** of the plugin's connection start it, so it can be built without a stream.
 - Events that arrive together take turns, as Super Chats do (D94).
 
+How it works is under "How a trigger is built" in [D104](../DECISIONS.md#d104-triggers-sound-and-a-plugin-that-reacts-to-an-event).
 **Removes or replaces:** "A plugin's items are not wired onto a Synapse's rows" (D83, chosen for the plan), for the triggers only.
 **Must keep working:** The items read by name. The plugin's one piece into the Synapse. WHEN PRESSED with buttons. An idle stream costs nothing. `starvizion-provider-api` changes only compatibly.
 **Done when:** Super Chat dropped on WHEN PRESSED makes a drawing appear, light up and grow for its seconds from "Try Super Chat", with no formula typed, and it goes back by itself.
@@ -3040,12 +3063,29 @@ No new dependency, no change to `starvizion-provider-api`.
 2. **A trigger is on for the seconds set on the Plugin node,** probably. Krondor wants to use it before that is final.
 3. **Before the templates** (29), probably.
 
-**For the plan of this slice:** by how much was given. `superchat.tier` is a number and can be compared in a formula today; `superchat.amount` is only text, as YouTube writes it. YouTube also sends it as a number (`amount_micros` in `stream_list.proto`), which could become an item. The tier compares across currencies, and the number does not. The plan says how a user picks a threshold without a formula, and shows it to Krondor.
 **Depends on:** 14, 39b, 41.
+
+#### 43b. A trigger only for some Super Chats: **next**
+
+**Today:** `superchat.tier` is a number and can be compared in a formula: `YouTubeSuperchatShowing && YouTubeSuperchatTier >= 4`. Nothing does it without typing.
+**Produces:** picking on the Plugin node which tiers start the Super Chat's trigger, without a formula. One Plugin node for each pick gives a big one another drawing than a small one. And `chat.history` holds chat lines only.
+**Removes or replaces:** The Super Chats in `chat.history` (D94), with the tests that expect them there.
+**Must keep working:** 43a. The items read by name. Super Chats that take turns (D94). `starvizion-provider-api` changes only compatibly.
+**Done when:** with only the high tiers picked, a small Super Chat starts nothing and a large one does, with no formula typed; and a Super Chat is not in the chat history, while its own items, its turn and its trigger work as before.
+
+**Answered by Krondor, 2026-12-29** ([D104](../DECISIONS.md#d104-triggers-sound-and-a-plugin-that-reacts-to-an-event))
+
+1. **The tiers are picked with seven small squares** in their colours under the Super Chat's Showing, all on at first, each clicked on or off.
+2. **A Super Chat of a tier that is off still takes its turn,** so the author, the message and the count go on as today, and only the trigger stays off.
+3. **Super Chats leave the chat history,** for everyone and without a switch ([D94](../DECISIONS.md#d94-super-chats-and-memberships-take-turns-and-super-chats-are-in-the-chat-history)). Chat can fly by fast while Super Chats queue, and the two are usually shown apart, perhaps as two Vizlets.
+
+**Found for its plan:** `amount_micros` in `stream_list.proto` is the amount as a number, but the tier compares across currencies and that does not, so it is left out. What can be picked belongs in the description, as an optional addition to
+`Item` in `starvizion-provider-api`, so that Twitch can use it for bits; the pick itself goes on `PluginNode`, with one more upgrade of the database. The tiers' colours are `TIER_COLOURS` in `crates/youtube/src/feed.rs`. A Super Chat goes into the history in `ChatFeed::receive` there; the hint of `chat.history` in `description.rs` and the table in `signals-and-synapses.md` may say so too.
+**Depends on:** 43a.
 
 #### 44. Sound: todo, starts with a plan for Krondor
 
-*Asked for by Krondor, 2026-12-29 ([D104](../DECISIONS.md#d104-triggers-sound-and-a-plugin-that-reacts-to-an-event)): "we also do not have audio playback. We should." Its place, after 43 and before the templates, is **(ours)**, so that an alert in a template can have a sound.*
+*Asked for by Krondor, 2026-12-29 ([D104](../DECISIONS.md#d104-triggers-sound-and-a-plugin-that-reacts-to-an-event)): "we also do not have audio playback. We should." Its place, after 43b and before the templates, is **(ours)**, so that an alert in a template can have a sound.*
 
 **Today:** StarVizion plays nothing. SDL3 is built without its audio (`no-sdl-audio` in `Cargo.toml`).
 **Produces:** a sound file of the user's that plays when a trigger or a button goes on. How it looks on the graph is open; D53 thought of a node that an on/off value fires.
@@ -3053,7 +3093,7 @@ No new dependency, no change to `starvizion-provider-api`.
 **Must keep working:** The Vizlet windows and the VR overlay run as smoothly while a sound loads and plays. An idle StarVizion costs nothing. Linux and Windows.
 **Done when:** "Try Super Chat" plays a sound together with the drawing it starts; a second one while it plays does what the plan says; a missing file is a Problem and not a crash; and it can be heard in a stream made with OBS on both systems.
 **The plan settles, with Krondor:** the node; the kinds of file, the volume, and a way to silence everything; the output device; what happens when events overlap; where the file is kept, so that it goes along with export (36) and backups (37); how OBS gets the sound, as it captures a Vizlet's window as a picture only; and which crate plays it, a new dependency.
-**Depends on:** 43.
+**Depends on:** 43a.
 
 ### Stage D. Library and start screen
 
@@ -3111,7 +3151,7 @@ and Alan, 2026-12-26, D84), in round 16 **(ours)**: the talk with Alan comes fir
 **Depends on:** 13, 29, and a decision on whether Twitch is built in. It is Krondor's to build (Alan). It starts by checking what Twitch offers now, and Alan agrees the list. No other slice waits for it.
 
 *Krondor, 2026-12-26 (D83):* Twitch gets a plugin with its data like YouTube's, and Frameshift Command is left alone for now.
-Triggers for Twitch's events, such as raids, subs, follows and bits, are talked about later (*2026-12-29: slice 43*). The plugin says it can be used once,
+Triggers for Twitch's events, such as raids, subs, follows and bits, are talked about later (*2026-12-29: slice 43a, whose pieces they get by being a Showing*). The plugin says it can be used once,
 and its names in formulas start with `Twitch`. *Krondor, 2026-12-26 (D84):* it is in 0.5, built in as YouTube is, which settles
 "whether Twitch is built in" above. It goes in round 15 **(ours)**, after slice 29 that it needs.
 

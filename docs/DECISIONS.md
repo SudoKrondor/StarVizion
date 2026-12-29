@@ -2603,6 +2603,7 @@ are in [Plugin-Answers-2026-12-26.md](decisions/Plugin-Answers-2026-12-26.md).*
   as a ready-made drawing for a Vizlet, so a user does not have to arrange every item. Both are for the talk.
 - **A plugin's items are read by name, and are not wired onto a Synapse's rows.** The Plugin node has one piece, which goes
   only into the Synapse's "drop a Plugin here" (*"drop here to attach" since [D102](#d102-the-synapse-node-one-drop-zone-and-copies-that-fold)*). A plugin let go anywhere else is refused, saying where it goes.
+  *Since Refactor slice 43a (2026-12-29) each Showing also has a piece of its own, which goes wherever a button goes ([D104](#d104-triggers-sound-and-a-plugin-that-reacts-to-an-event)).*
 - **What the description says about a streaming plugin's connection** (its boxes, Try buttons and forms) **moves to
   slice 13b**, which builds that part. The connection stays under the YouTube icon in Input sources until then.
 - A plugin's colour on the graph is the mockup's orange; its piece has the two prongs of a plug.
@@ -3086,6 +3087,8 @@ time is a large number by then.
   **Memberships do the same,** in a line of their own, with `membership.waiting`.
 - **Super Chats are in the history too,** from when they arrive and without waiting for their turn: `NightOwl ($5.00): Fly safe!`, or only
   `NightOwl ($5.00)` for a Super Sticker. Memberships are not.
+  *Changed by Krondor, 2026-12-29: Super Chats leave the history, for everyone and without a switch. Chat can fly by fast while Super Chats
+  queue, and the two are usually shown apart, perhaps as two Vizlets. To be built in Refactor slice 43b; until then they are in it.*
 - **`superchat.colour` is the colour of the Super Chat's tier,** for a formula such as `Colour = YouTubeSuperchatColour`. A ready-made card can
   come with the templates (Refactor slice 29).
 
@@ -3461,7 +3464,7 @@ kept:* at 13 places of the stick, every colour was within 2 of 255 of a fixed gr
 
 ## D104. Triggers, sound, and a plugin that reacts to an event
 
-*Krondor, 2026-12-29, in [Requests-2026-12-29.md](decisions/Requests-2026-12-29.md). To be built in Refactor slices 43 and 44.*
+*Krondor, 2026-12-29, in [Requests-2026-12-29.md](decisions/Requests-2026-12-29.md). To be built in Refactor slices 43a, 43b and 44.*
 
 **Decided**
 
@@ -3477,7 +3480,25 @@ in the contract so far. It is an open question in [plugin-development.md](plugin
 **Ours, for Krondor and Alan to change**
 
 - A trigger is the Showing an event has already (D53), with a piece that goes wherever a button goes. There is no new kind of value.
-- The simple case needs no plugin: what is shown can depend on the Super Chat's tier in a Synapse, which slice 43 makes easy to set.
+- The simple case needs no plugin: what is shown can depend on the Super Chat's tier in a Synapse, which slice 43b makes easy to set.
 - Sound is a slice of its own, 44, after the triggers and in 0.5 (D84).
 
-**Changes, once built:** that a plugin's items are not wired onto rows (D83), for triggers; and that sounds are out of scope for 0.5 (the plan, 2.6).
+**Changes:** that a plugin's items are not wired onto rows (D83), for triggers, since slice 43a; and, once 44 is built, that sounds are out of scope for 0.5 (the plan, 2.6).
+
+**How a trigger is built** (*2026-12-29, Refactor slice 43a. Krondor approved the sources, and that picking by a Super Chat's tier is a slice of its own, 43b; the rest is ours, for Krondor and Alan to change*)
+
+- **Every Showing of a plugin's description is a trigger,** and has a piece at the right end of its row on the Plugin node: a small box with a button's nib, without a name, as the row has it. Nothing in it is
+  YouTube's, so Twitch gets the same, and `starvizion-provider-api` is not changed. While its group is folded, its wires start at the group's line.
+- **It goes wherever a button goes:** on a row with Released and Pressed (D98), on WHEN PRESSED (D99), and beside other buttons there, each with a copy of its own (D100). The plugin need not be plugged into the
+  Synapse for it.
+- **On WHEN PRESSED, Appear goes on first,** where a button gets Fill in or Light up: what an event starts is not there before it. *Confirmed by Krondor, 2026-12-29.*
+- **Its name in formulas is the item's,** `YouTubeSuperchatShowing`. With the plugin plugged in as well, the piece and the item read by name are one, so what was typed before goes on working. Where the Synapse
+  reads that item from another node of the plugin, the piece is `YouTubeSuperchatShowing_2`.
+- **A wire keeps the item, not its place in the description.** The node has a list of its triggers, and a wire the place in that list, which never changes. A node gets a piece for an item that a newer plugin
+  brings once its Vizlet is open. A plugin that is not installed keeps its wires, and its triggers are off.
+- **The pictures of WHEN PRESSED** show it off and on, as a button up and pressed. Try it has the plugin's Try buttons as soon as one of its triggers is on the Synapse.
+
+**Picking by a Super Chat's tier** (*Krondor, 2026-12-29; to be built in Refactor slice 43b*)
+
+- **Seven small squares in the tiers' colours** under the Super Chat's Showing on the Plugin node, all on at first, each clicked on or off.
+- **A Super Chat of a tier that is off still takes its turn** (D94): only the trigger stays off.

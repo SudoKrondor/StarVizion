@@ -657,6 +657,40 @@ fn a_synapse_takes_several_plugins_but_not_two_of_one() {
 }
 
 #[test]
+fn a_trigger_goes_where_a_button_goes_and_needs_no_plugin_on_the_synapse() {
+    let mut bench = Bench::new();
+    let mut plugin = PluginNode::new("youtube", "YouTube");
+    plugin.add_trigger("superchat.showing");
+    let (id, _) = plugin.triggers().next().unwrap();
+    let youtube = bench.add(NodeKind::Plugin(plugin));
+    // WHY: the same trigger of a node that has none, such as one made before there were triggers.
+    let without = bench.add(NodeKind::Plugin(PluginNode::new("youtube", "YouTube")));
+    let mut alert = Synapse::new("Alert");
+    let on = alert.add_input("On", ValueType::Boolean);
+    let width = alert.add_input("Width", ValueType::Number);
+    let node = bench.synapse(alert);
+    let trigger = |node| Endpoint {
+        node,
+        port: Port::Trigger(id),
+    };
+
+    bench.connect(trigger(youtube), pin(node, on)).unwrap();
+    assert_eq!(bench.graph.plugins_on(node).count(), 0);
+    let (_, item) = bench.graph.trigger_at(trigger(youtube)).unwrap();
+    assert_eq!(item, "superchat.showing");
+
+    let refused = bench.connect(trigger(youtube), pin(node, width));
+    assert!(
+        matches!(refused, Err(GraphError::TypeMismatch { .. })),
+        "{refused:?}"
+    );
+    let refused = bench.connect(trigger(youtube), plugin_socket(node));
+    assert!(refused.is_err(), "{refused:?}");
+    assert_eq!(bench.graph.trigger_at(trigger(without)), None);
+    assert!(bench.connect(trigger(without), pin(node, on)).is_err());
+}
+
+#[test]
 fn a_plugins_switches_are_changed_on_its_node_in_the_graph() {
     let mut bench = Bench::new();
     let youtube = bench.add(NodeKind::Plugin(PluginNode::new("youtube", "YouTube")));

@@ -64,7 +64,8 @@ pub enum InputSource {
     Signal(Signal, OnPort),
     /// An old Signal still to match: 0 or off (D65).
     AtRest,
-    /// An item of the plugin at a node plugged into the Synapse (D83).
+    /// An item of a plugin's node: read by name, as the node is plugged into the Synapse (D83), or a trigger wired
+    /// in (D104).
     Plugin { node: PluginNode, item: String },
 }
 
@@ -758,7 +759,11 @@ impl Input {
     fn refresh(&mut self, readings: Readings) -> bool {
         let value = match &self.source {
             InputSource::Default | InputSource::AtRest => None,
-            InputSource::Plugin { node, item } => readings.plugins.value(node, item),
+            InputSource::Plugin { node, item } => {
+                let tried = readings.tried.and_then(|tried| tried.trigger(node, item));
+                let real = || readings.plugins.value(node, item);
+                tried.map(Value::Boolean).or_else(real)
+            }
             InputSource::Signal(signal, port) => {
                 let device = (&signal.device, *port);
                 let tried = readings.tried.and_then(|tried| tried.value(signal));

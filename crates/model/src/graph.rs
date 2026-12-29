@@ -16,6 +16,7 @@ use std::num::NonZeroU16;
 
 use serde::{Deserialize, Serialize};
 
+use crate::plugin_node::TriggerId;
 use crate::{
     DeviceIdentity, DeviceNode, EngramId, GLIA_GROUPS, GliaId, KinesisId, Library, NeuroNodeId,
     OldSignalId, PinId, PluginNode, Replacement, Signal, SignalKind, SynapseId, SynapsePin,
@@ -191,6 +192,8 @@ pub enum Port {
     Signal(SignalKind, NonZeroU16),
     /// A Signal of a device another one took the place of, an output (D65).
     Old(OldSignalId),
+    /// A trigger of a plugin, an output that is on or off as a button's (D104).
+    Trigger(TriggerId),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -742,6 +745,15 @@ impl Graph {
         })
     }
 
+    /// The trigger the output `end` is, as its plugin's node and the item there; `None` for any other output.
+    pub fn trigger_at(&self, end: Endpoint) -> Option<(&PluginNode, &str)> {
+        let (NodeKind::Plugin(plugin), Port::Trigger(id)) = (&self.node(end.node)?.kind, end.port)
+        else {
+            return None;
+        };
+        Some((plugin, plugin.trigger_item(id)?))
+    }
+
     /// The Signals of the device at `node` that have a wire: the axes, then the buttons, by
     /// number.
     pub fn signals_in_use(&self, node: NodeId) -> Vec<(SignalKind, NonZeroU16)> {
@@ -811,10 +823,13 @@ impl Graph {
         }
     }
 
-    /// How an output is named in a message: a device's Signal as "Axis 3 of Left stick", any other
-    /// as its node.
+    /// How an output is named in a message: a device's Signal as "Axis 3 of Left stick", a trigger as
+    /// "superchat.showing of YouTube", any other as its node.
     fn output_label(&self, end: Endpoint, library: &Library) -> String {
         let node = self.label(end.node, library);
+        if let Some((_, item)) = self.trigger_at(end) {
+            return format!("{item} of {node}");
+        }
         match self.current(end).port {
             Port::Signal(SignalKind::Axis, number) => format!("Axis {number} of {node}"),
             Port::Signal(SignalKind::Button, number) => format!("Button {number} of {node}"),
@@ -839,6 +854,10 @@ impl Graph {
                 (self.old_signal(end)).map(|(_, signal)| value_of(signal.kind))
             }
             (NodeKind::Plugin(_), Port::Fixed) => Some(PinType::Plugin),
+            // WHY: also while the plugin is not installed, so its wires stay until it is.
+            (NodeKind::Plugin(_), Port::Trigger(_)) => {
+                (self.trigger_at(end)).map(|_| PinType::Value(ValueType::Boolean))
+            }
             (NodeKind::Engram(_), Port::Fixed) => Some(PinType::Object),
             (NodeKind::Kinesis(_), Port::Fixed) => Some(PinType::Kinesis),
             (NodeKind::Glia(_), Port::Fixed) => Some(PinType::Glia),
@@ -853,7 +872,8 @@ impl Graph {
                     | Port::Plugin
                     | Port::Pin(_)
                     | Port::Signal(..)
-                    | Port::Old(_) => None,
+                    | Port::Old(_)
+                    | Port::Trigger(_) => None,
                 }
             }
             _ => None,

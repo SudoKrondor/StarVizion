@@ -175,7 +175,9 @@ pub(super) fn header_piece(shown: &GraphNode, collapsed: bool) -> Option<usize> 
             .iter()
             .position(|pin| pin.role == PinRole::Port(starvizion_model::Port::Fixed));
     }
-    let one = shown.outputs.len() == 1 && shown.kind != Kind::Device;
+    // WHY: a plugin's own piece comes before those of its triggers.
+    let one =
+        shown.kind == Kind::Plugin || (shown.outputs.len() == 1 && shown.kind != Kind::Device);
     (collapsed && one).then_some(0)
 }
 

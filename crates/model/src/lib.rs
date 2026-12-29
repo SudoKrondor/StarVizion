@@ -86,7 +86,7 @@ pub use library::{Item, Library, VizletSummary, WholeVizlet};
 pub use name::{NameError, checked_name, free_name};
 pub use naming::{DeviceIcon, DeviceNaming, SignalNaming};
 pub use neuronode::NeuroNode;
-pub use plugin_node::PluginNode;
+pub use plugin_node::{PluginNode, TriggerId};
 pub use point::{Coordinate, Join, Point, Renumbered, path_point, point_of_coordinate};
 pub use preset::{CUSTOM_PRESET, PRESETS, Preset};
 pub use replacement::{FormerDevice, OldSignal, OldSignalId, Replacement, ReplacementId};

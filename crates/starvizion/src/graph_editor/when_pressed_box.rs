@@ -13,7 +13,7 @@ use egui_snarl::{InPinId, NodeId as SnarlId, Snarl};
 use starvizion_input::SignalValue;
 use starvizion_model::{
     Endpoint, Engram, FIELD_OUTLINE_ON, FIELD_ROTATION, FIELD_VISIBLE, Graph, GraphPosition, Item,
-    Library, NodeId, NodeKind, Port, Section, Signal, SignalKind, Vizlet, button_group,
+    Library, NodeId, NodeKind, Port, Section, SignalKind, Vizlet, button_group,
 };
 
 use super::engram_editor::{Fitted, MOST_ENLARGED};
@@ -125,11 +125,11 @@ impl Pictures {
 }
 
 impl Seen {
-    /// What the Synapse at `node` of `vizlet` gives for its `button`, which formulas call `name`. Every other Signal
-    /// is at rest, so a stick being moved changes nothing here. `None` if nothing is drawn either way.
+    /// What the Synapse at `node` of `vizlet` gives for the button or the trigger from `button`, which formulas call
+    /// `name`. Every other one, and every axis, is at rest, so a stick being moved changes nothing here. `None` if nothing is drawn either way.
     fn of(
         (vizlet, node): (&Vizlet, NodeId),
-        (button, name): (&Signal, &str),
+        (button, name): (Endpoint, &str),
         library: &Library,
         readings: Readings,
     ) -> Option<Seen> {
@@ -144,16 +144,10 @@ impl Seen {
         let library = one.as_ref().unwrap_or(library);
         let mut tried = TriedSignals::default();
         for wire in vizlet.graph.wires() {
-            if let Some(signal) = vizlet.graph.signal_at(wire.from) {
-                let at_rest = match signal.kind {
-                    SignalKind::Axis => SignalValue::Axis(0.0),
-                    SignalKind::Button => SignalValue::Button(false),
-                };
-                tried.hold(signal, at_rest);
-            }
+            hold(&mut tried, &vizlet.graph, wire.from, false);
         }
         let mut look = |is_pressed| {
-            tried.hold(button.clone(), SignalValue::Button(is_pressed));
+            hold(&mut tried, &vizlet.graph, button, is_pressed);
             let readings = Readings {
                 tried: Some(&tried),
                 ..readings
@@ -179,6 +173,19 @@ impl Seen {
             pictures: [released.0, pressed.0],
             around: around.expand(more),
         })
+    }
+}
+
+/// Holds the button or the trigger from `from` in `tried`, pressed or up; an axis in its middle.
+fn hold(tried: &mut TriedSignals, graph: &Graph, from: Endpoint, is_pressed: bool) {
+    if let Some(signal) = graph.signal_at(from) {
+        let value = match signal.kind {
+            SignalKind::Axis => SignalValue::Axis(0.0),
+            SignalKind::Button => SignalValue::Button(is_pressed),
+        };
+        tried.hold(signal, value);
+    } else if let Some((plugin, item)) = graph.trigger_at(from) {
+        tried.hold_trigger(plugin, item, is_pressed);
     }
 }
 
@@ -273,7 +280,8 @@ impl Viewer<'_> {
                 let mut line = self.row_line(ui, snarl, pin, None, ROW_HEIGHT);
                 let words = RichText::new("drop a button here").small().italics().weak();
                 line.add(egui::Label::new(words).truncate()).on_hover_text(
-                    "A button of a stick or a pad, or all of its BUTTONS: then pick what they do",
+                    "A button of a stick or a pad, or all of its BUTTONS, or the piece on a plugin's Showing: \
+                     then pick what they do",
                 );
                 return;
             }
@@ -350,7 +358,10 @@ impl Viewer<'_> {
     /// Released and Pressed, side by side in one scale. They are worked out only while they are in view, and
     /// again only when something in the library changed.
     fn two_pictures(&mut self, ui: &mut Ui, model: NodeId, button: &Plugged) {
-        let Some(signal) = button.from.and_then(|from| self.graph.signal_at(from)) else {
+        let is_there = |from: &Endpoint| {
+            self.graph.signal_at(*from).is_some() || self.graph.trigger_at(*from).is_some()
+        };
+        let Some(from) = button.from.filter(is_there) else {
             return;
         };
         let (rect, _) =
@@ -371,12 +382,7 @@ impl Viewer<'_> {
             vizlet.window = window.clone();
             // WHY: a capture window's solid colour is for OBS to take out.
             vizlet.window.capture_window = false;
-            Seen::of(
-                (&vizlet, model),
-                (&signal, &button.label),
-                library,
-                readings,
-            )
+            Seen::of((&vizlet, model), (from, &button.label), library, readings)
         };
         let revision = self.runtime.revision();
         let pair = self.synapse_ui.pictures.pair((graph, model), revision, see);
@@ -669,14 +675,14 @@ fn view_of(around: Rect, into: Rect) -> off_screen::View {
 pub(super) mod tests {
     use std::time::Instant;
 
-    use eframe::egui::{Color32, Pos2};
+    use eframe::egui::{Color32, Event, Pos2};
     use starvizion_model::{NodeKind, RowsView, Synapse, ValueType};
 
     use super::super::synapse_node::SynapseUi;
-    use super::super::tests::Bench;
+    use super::super::tests::{Bench, node_rect, out_pin};
     use super::super::{DraggedPiece, NameField, add_pin};
     use super::*;
-    use crate::graph_view::{Nib, Piece, Source};
+    use crate::graph_view::{Kind, Nib, Piece, Source};
     use crate::off_screen::tests::{Asked, stand_in};
     use crate::synapse_rows::synapse_at;
 
@@ -825,14 +831,13 @@ pub(super) mod tests {
             let to = Port::Pin(button.id());
             let mut wires = vizlet.graph.wires().iter();
             let wire = wires.find(|wire| wire.to.port == to).unwrap();
-            let signal = vizlet.graph.signal_at(wire.from).unwrap();
             let readings = Readings {
                 signals: &self.bench.table,
                 plugins: crate::plugins::Plugins::none(),
                 tried: None,
             };
             let on = (&vizlet, self.synapse);
-            let button = (&signal, button.name.as_str());
+            let button = (wire.from, button.name.as_str());
             Seen::of(on, button, &self.bench.library, readings).unwrap()
         }
     }
@@ -1036,6 +1041,141 @@ pub(super) mod tests {
         for (picture, is_filled) in seen.pictures.iter().zip([false, true]) {
             assert_eq!(picture.layers.len(), 1);
             assert_eq!(picture.layers[0].filled, is_filled);
+        }
+    }
+
+    /// `pressing` with a YouTube node beside the Synapse, which has a Glia and a Kinesis to light up and grow with.
+    fn with_youtube(pressing: &mut Pressing) -> NodeId {
+        let youtube = crate::plugins::new_node(starvizion_youtube::description());
+        let at = GraphPosition {
+            x: -500.0,
+            y: -300.0,
+        };
+        let graph = &mut pressing.bench.document.vizlet.graph;
+        let kind = NodeKind::Plugin(youtube);
+        let node = graph.add_node(kind, at, &pressing.bench.library).unwrap();
+        pressing.settle();
+        node
+    }
+
+    /// The output that is the trigger `item` of the plugin's node at `node`.
+    fn trigger_pin(pressing: &Pressing, node: NodeId, item: &str) -> egui_snarl::OutPinId {
+        let bench = &pressing.bench;
+        let graph = &bench.document.vizlet.graph;
+        let NodeKind::Plugin(plugin) = &graph.node(node).unwrap().kind else {
+            panic!("not a Plugin node");
+        };
+        let (id, _) = plugin.triggers().find(|(_, of)| *of == item).unwrap();
+        let own = out_pin(bench, Source::Node(node), 0);
+        let outputs = &bench.document.snarl[own.node].outputs;
+        let role = PinRole::Port(Port::Trigger(id));
+        let output = outputs.iter().position(|pin| pin.role == role).unwrap();
+        egui_snarl::OutPinId { output, ..own }
+    }
+
+    #[test]
+    fn a_super_chat_dragged_onto_when_pressed_appears_and_needs_no_plugin_there() {
+        let mut pressing = Pressing::new();
+        let youtube = with_youtube(&mut pressing);
+        let pin = trigger_pin(&pressing, youtube, "superchat.showing");
+        let from = pressing
+            .bench
+            .piece_rect(NameField::Piece(pin))
+            .left_center()
+            + vec2(6.0, 0.0);
+        let to = pressing.title();
+        let button = |pos, pressed| Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        pressing.bench.frame(vec![Event::PointerMoved(from)]);
+        pressing.bench.frame(vec![button(from, true)]);
+        for step in 1..=4 {
+            let at = from + (to - from) * step as f32 / 4.0;
+            pressing.bench.frame(vec![Event::PointerMoved(at)]);
+        }
+        let edits = pressing.bench.frame(vec![button(to, false)]);
+        assert_eq!(edits.refused, None);
+        pressing.settle();
+
+        assert_eq!(pressing.names(), ["YouTubeSuperchatShowing"]);
+        let visible = pressing.formula(FIELD_VISIBLE);
+        assert_eq!(visible.as_deref(), Some("YouTubeSuperchatShowing"));
+        assert_eq!(pressing.formula("Fill"), None);
+        let graph = &pressing.bench.document.vizlet.graph;
+        assert_eq!(graph.plugins_on(pressing.synapse).count(), 0);
+        let seen = pressing.seen();
+        assert!(seen.pictures[0].layers.is_empty(), "nothing before it");
+        assert_eq!(seen.pictures[1].layers.len(), 1);
+        assert_eq!(pressing.bench.document.snarl.wires().count(), 2);
+    }
+
+    #[test]
+    fn a_folded_groups_trigger_keeps_its_wire_at_the_groups_line() {
+        let mut pressing = Pressing::new();
+        let youtube = with_youtube(&mut pressing);
+        let pin = trigger_pin(&pressing, youtube, "superchat.showing");
+        let dragged = DraggedPiece {
+            piece: crate::graph_view::piece(&pressing.bench.document.snarl, pin).unwrap(),
+            label: "YouTubeSuperchatShowing".to_owned(),
+            nib: Nib::Value(ValueType::Boolean),
+        };
+        let title = pressing.title();
+        assert_eq!(pressing.bench.drop_at(dragged, title).refused, None);
+        pressing.settle();
+        let field = NameField::Piece(pin);
+        let piece = Id::unique(("piece", pressing.bench.document.vizlet.id(), field));
+        assert!(pressing.bench.context.read_response(piece).is_some());
+
+        let graph = &mut pressing.bench.document.vizlet.graph;
+        graph.plugin_mut(youtube).unwrap().toggle_group("superchat");
+        pressing.settle();
+        assert!(pressing.bench.context.read_response(piece).is_none());
+        let snarl = &pressing.bench.document.snarl;
+        assert!(snarl.wires().any(|(from, _)| from == pin), "still drawn");
+        assert_eq!(pressing.names(), ["YouTubeSuperchatShowing"]);
+    }
+
+    #[test]
+    fn a_triggers_piece_fits_beside_the_rows_of_the_narrowest_plugin_node() {
+        let mut pressing = Pressing::new();
+        let youtube = with_youtube(&mut pressing);
+        let graph = &mut pressing.bench.document.vizlet.graph;
+        let plugin = graph.plugin_mut(youtube).unwrap();
+        for item in ["chat.showing", "superchat.showing", "membership.showing"] {
+            // WHY: the widest there is.
+            plugin.set_number(item, NonZeroU16::new(600).unwrap());
+        }
+        for group in ["chat", "superchat", "membership"] {
+            if plugin.is_folded(group) {
+                plugin.toggle_group(group);
+            }
+        }
+        let narrowest = super::super::node_resize::smallest_width(Kind::Plugin, false);
+        for width in [None, Some(narrowest)] {
+            pressing.bench.set_width(youtube, width);
+            pressing.settle();
+            let frame = node_rect(
+                &pressing.bench.context,
+                &pressing.bench.document,
+                Source::Node(youtube),
+            );
+            for group in ["chat", "superchat", "membership"] {
+                let item = format!("{group}.showing");
+                let pin = trigger_pin(&pressing, youtube, &item);
+                let piece = pressing.bench.piece_rect(NameField::Piece(pin));
+                let vizlet = pressing.bench.document.vizlet.id();
+                let switch = super::super::plugin_node::switch_id(vizlet, youtube, group, &item);
+                let switch = pressing.bench.context.read_response(switch).unwrap().rect;
+                let switch = pressing.bench.document.view.to_screen() * switch;
+                assert!(
+                    switch.right() <= piece.left(),
+                    "{item} at {width:?}: {switch:?} and {piece:?}"
+                );
+                assert!(piece.right() <= frame.right(), "{item} at {width:?}");
+            }
         }
     }
 

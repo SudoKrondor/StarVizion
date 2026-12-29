@@ -555,13 +555,18 @@ pub fn formula_name(text: &str) -> String {
 /// A name for a new input or Variable called `text`: [`formula_name`], `In` if that is empty, as
 /// [`numbered_name`] makes it (`_2` and on) if the Synapse already uses the name.
 pub fn suggest_name(text: &str, synapse: &Synapse) -> String {
+    suggest_name_from(1, text, synapse)
+}
+
+/// As [`suggest_name`], with `first` as the first number tried ([`numbered_name`]).
+pub fn suggest_name_from(first: u32, text: &str, synapse: &Synapse) -> String {
     let base = formula_name(text);
     let base = if base.is_empty() {
         "In".to_owned()
     } else {
         base
     };
-    (1..)
+    (first..)
         .map(|number| numbered_name(&base, number))
         .find(|name| is_free(name, synapse))
         .expect("an unbounded range always yields a free name")

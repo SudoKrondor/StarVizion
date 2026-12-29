@@ -12,8 +12,7 @@ use eframe::egui::{
 };
 use egui_snarl::{InPinId, NodeId as SnarlId, Snarl};
 use starvizion_model::{
-    DeviceIdentity, Endpoint, EngramId, FIELD_CANVAS, Graph, Library, NodeId, NodeKind, PinId,
-    Port, Signal, SynapseId,
+    Endpoint, EngramId, FIELD_CANVAS, Graph, Library, NodeId, NodeKind, PinId, Port, SynapseId,
 };
 use starvizion_starcalc::{Color, Value};
 
@@ -105,8 +104,8 @@ impl SynapseEditor {
             });
         let typed = egui::CentralPanel::default().show(ui, |ui| {
             let run = (plugins, self.preview.runtime(), runtime.revision());
-            let is_pressed = |signal: &Signal, on_graph: &[DeviceIdentity]| {
-                (self.try_it).is_pressed(signal, on_graph, devices.table)
+            let is_pressed = |graph: &Graph, from: Endpoint| {
+                (self.try_it).is_pressed((graph, from), (devices.table, plugins))
             };
             let on = (&mut *document, node);
             let (typed, asked) = (self.starcalc).show(ui, id, on, library, run, &is_pressed);

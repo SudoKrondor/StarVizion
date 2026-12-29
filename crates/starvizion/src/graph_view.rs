@@ -24,15 +24,15 @@ use eframe::egui::pos2;
 use egui_snarl::{InPinId, NodeId as SnarlId, OutPinId, Snarl};
 use starvizion_model::{
     Analysis, DeviceNode, Endpoint, Engram, Graph, GraphError, GraphPosition, GraphSize, Library,
-    NeuroNodeMode, Node, NodeId, NodeKind, PinId, PinType, Port, RowsView, Shape, SignalKind,
-    ValueType, Vizlet, Wire,
+    NeuroNodeMode, Node, NodeId, NodeKind, PinId, PinType, PluginNode, Port, RowsView, Shape,
+    SignalKind, ValueType, Vizlet, Wire,
 };
 use starvizion_starcalc::VizletSize;
 
 use crate::devices::{self, Devices, Presence};
 use crate::engram_formulas;
 use crate::many_buttons::{self, Arranged};
-
+use crate::plugins;
 use crate::synapse_rows::{self, PropertyRow, SizeRow};
 use crate::when_pressed::{self, Effect};
 
@@ -708,10 +708,7 @@ fn describe(
             badge: None,
             summary: None,
             inputs: Vec::new(),
-            outputs: vec![GraphPin {
-                name_of: None,
-                ..fixed(&plugin.name, Nib::Plugin, NameOf::Item(node.id))
-            }],
+            outputs: plugin_pins(plugin),
             mark: None,
             synapse: None,
             size: node.size,
@@ -857,6 +854,25 @@ fn device_pins(node: &Node, device: &DeviceNode, graph: &Graph, devices: Devices
         .chain(pieces)
         .chain(waiting)
         .collect()
+}
+
+/// A plugin's pins: its own, which draws its node, then one for each of its triggers (D104).
+fn plugin_pins(plugin: &PluginNode) -> Vec<GraphPin> {
+    // WHY: a plugin is named by its description; there is nothing to rename.
+    let pin = |label: String, nib, port| GraphPin {
+        label,
+        nib,
+        role: PinRole::Port(port),
+        socket: false,
+        name_of: None,
+        row: None,
+    };
+    let own = pin(plugin.name.clone(), Nib::Plugin, Port::Fixed);
+    let triggers = plugin.triggers().map(|(id, item)| {
+        let name = plugins::item_name(&plugin.name, item);
+        pin(name, signal_nib(SignalKind::Button), Port::Trigger(id))
+    });
+    [own].into_iter().chain(triggers).collect()
 }
 
 /// The piece of a device's Signal.
@@ -1123,7 +1139,8 @@ fn name_of_output(graph: &Graph, from: Endpoint) -> Option<NameOf> {
             | Port::Plugin
             | Port::Pin(_)
             | Port::Signal(..)
-            | Port::Old(_),
+            | Port::Old(_)
+            | Port::Trigger(_),
         ) => None,
     }
 }

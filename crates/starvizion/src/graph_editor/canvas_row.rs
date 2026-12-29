@@ -58,9 +58,9 @@ impl Viewer<'_> {
         if names.is_empty() {
             return;
         }
-        let items: Vec<(ReadItem, String)> = plugins::read_by(self.graph, model, self.plugins)
+        let items: Vec<(ReadItem, String)> = plugins::switched_on(self.graph, model, self.plugins)
             .into_iter()
-            .filter_map(|read| {
+            .filter_map(|(_, read)| {
                 let formula = synapse_rows::item_formula(&read.input)?;
                 Some((read, formula))
             })

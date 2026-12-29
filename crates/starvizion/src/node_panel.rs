@@ -134,7 +134,7 @@ pub fn plugin(ui: &mut Ui, node: &mut PluginNode, plugin: Option<&dyn Plugin>, p
         ("Version", description.version.clone()),
     ];
     section(ui, "PLUGIN", |ui| read_only_rows(ui, "plugin_node", &rows));
-    plugin_node::groups(ui, place, plugin, node);
+    plugin_node::groups(ui, place, plugin, node, 0.0);
 }
 
 /// A Synapse: its name, its Variables and, when it takes an Engram, what it changes.

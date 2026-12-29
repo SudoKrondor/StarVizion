@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::num::NonZeroU16;
 
 use starvizion_input::{DeviceInfo, DeviceKey, InputEvent, SignalKind, SignalValue};
-use starvizion_model::{DeviceIdentity, Signal};
+use starvizion_model::{DeviceIdentity, PluginNode, Signal};
 
 /// One device. It stays when the device is unplugged, so a replugged device comes back to it.
 #[derive(Debug, Clone, PartialEq)]
@@ -161,27 +161,49 @@ impl SignalTable {
     }
 }
 
-/// The Signals held at a value in Try it, in one Synapse's editor (Refactor 25c). Its preview reads
-/// them before the devices' own, which are left as they are.
+/// The Signals held at a value in Try it, in one Synapse's editor (Refactor 25c), and the Signals and triggers held
+/// for the pictures of WHEN PRESSED. What is previewed reads them before the devices' and the plugins' own, which are
+/// left as they are.
 #[derive(Debug, Default)]
-pub struct TriedSignals(HashMap<Signal, SignalValue>);
+pub struct TriedSignals {
+    signals: HashMap<Signal, SignalValue>,
+    /// Each trigger held, by its plugin's node and its item (D104). A handful at most.
+    triggers: Vec<(PluginNode, String, bool)>,
+}
 
 impl TriedSignals {
     pub fn hold(&mut self, signal: Signal, value: SignalValue) {
-        self.0.insert(signal, value);
+        self.signals.insert(signal, value);
+    }
+
+    /// Holds the trigger `item` of the plugin's `node` on or off.
+    pub fn hold_trigger(&mut self, node: &PluginNode, item: &str, on: bool) {
+        let mut held = self.triggers.iter_mut();
+        match held.find(|(of, held, _)| held == item && of == node) {
+            Some((_, _, held)) => *held = on,
+            None => self.triggers.push((node.clone(), item.to_owned(), on)),
+        }
+    }
+
+    /// Whether the trigger `item` of the plugin's `node` is held on, or off; `None` if it is not held.
+    pub fn trigger(&self, node: &PluginNode, item: &str) -> Option<bool> {
+        let mut held = self.triggers.iter();
+        let (_, _, on) = held.find(|(of, held, _)| held == item && of == node)?;
+        Some(*on)
     }
 
     pub fn value(&self, signal: &Signal) -> Option<SignalValue> {
-        self.0.get(signal).copied()
+        self.signals.get(signal).copied()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.signals.is_empty() && self.triggers.is_empty()
     }
 
     /// Lets every Signal be what its device says again.
     pub fn let_go(&mut self) {
-        self.0.clear();
+        self.signals.clear();
+        self.triggers.clear();
     }
 }
 

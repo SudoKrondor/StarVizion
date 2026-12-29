@@ -1618,6 +1618,20 @@ fn paint_dragged(context: &egui::Context) {
     }
 }
 
+/// Hands the piece `pin` to the pointer, which drags it.
+fn take_piece(context: &egui::Context, snarl: &Snarl<GraphNode>, pin: OutPinId) {
+    let Some(piece) = graph_view::piece(snarl, pin) else {
+        return;
+    };
+    let shown = &snarl[pin.node].outputs[pin.output];
+    let dragged = DraggedPiece {
+        piece,
+        label: shown.label.clone(),
+        nib: shown.nib,
+    };
+    egui::DragAndDrop::set_payload(context, dragged);
+}
+
 /// Said when a Signal is let go on the graph beside its editor.
 const SIGNAL_GOES_ON_A_ROW: &str = "a Signal goes onto a row of a Synapse";
 
@@ -3001,17 +3015,8 @@ impl Viewer<'_> {
             self.start_naming(field, of);
             return look;
         }
-        if body.drag_started()
-            && let Some(piece) = graph_view::piece(snarl, pin)
-        {
-            egui::DragAndDrop::set_payload(
-                ui.ctx(),
-                DraggedPiece {
-                    piece,
-                    label: graph_pin.label.clone(),
-                    nib: graph_pin.nib,
-                },
-            );
+        if body.drag_started() {
+            take_piece(ui.ctx(), snarl, pin);
         }
         look
     }
@@ -3056,7 +3061,7 @@ impl Viewer<'_> {
             return self.glia_body(ui, snarl, pin.id);
         }
         if node.kind == Kind::Plugin {
-            return self.plugin_body(ui, snarl, pin.id);
+            return self.plugin_piece(ui, snarl, pin.id);
         }
         let most = self.piece_width(ui, node, &node.outputs[pin.id.output].label);
         self.output_piece(ui, snarl, pin.id, most)
@@ -3226,11 +3231,11 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
     ) -> bool {
         // WHY: a collapsed node draws none of its pins, which would each add the space too.
         snarl[node].synapse.is_some()
-            || snarl[node].kind == Kind::Device
+            || matches!(snarl[node].kind, Kind::Device | Kind::Plugin)
             || self.is_collapsed(&snarl[node])
     }
 
-    /// A Synapse's node and a device's are drawn by one pin each, and their other pins take no
+    /// A Synapse's node, a device's and a plugin's are drawn by one pin each, and their other pins take no
     /// room: no space between pins, or each would add some under them.
     fn apply_node_style(
         &mut self,

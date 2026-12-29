@@ -8,6 +8,11 @@ use std::num::NonZeroU16;
 
 use serde::{Deserialize, Serialize};
 
+/// A trigger of a plugin's node (D104), as a wire names it: the item at this place in
+/// [`PluginNode::triggers`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct TriggerId(pub(crate) u32);
+
 /// One plugin's node. A graph can have several of the same plugin, each with its own switches.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct PluginNode {
@@ -25,6 +30,10 @@ pub struct PluginNode {
     /// The ids of its folded groups. A group that is not here is open.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub folded: BTreeSet<String>,
+    /// The ids of the items with a piece of their own, which goes wherever a button goes (D104). A wire names one
+    /// by its place here, so none is ever moved or taken out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) triggers: Vec<String>,
 }
 
 impl PluginNode {
@@ -36,7 +45,29 @@ impl PluginNode {
             in_synapse: BTreeSet::new(),
             numbers: BTreeMap::new(),
             folded: BTreeSet::new(),
+            triggers: Vec::new(),
         }
+    }
+
+    /// Its triggers, each with its item.
+    pub fn triggers(&self) -> impl Iterator<Item = (TriggerId, &str)> {
+        let ids = (0..).map(TriggerId);
+        ids.zip(self.triggers.iter().map(String::as_str))
+    }
+
+    /// The item the trigger `id` is; `None` if the node has no such trigger.
+    pub fn trigger_item(&self, id: TriggerId) -> Option<&str> {
+        let mut triggers = self.triggers();
+        triggers.find_map(|(known, item)| (known == id).then_some(item))
+    }
+
+    /// Gives the item `item` a piece of its own. Returns whether it had none.
+    pub fn add_trigger(&mut self, item: &str) -> bool {
+        let is_new = !self.triggers.iter().any(|known| known == item);
+        if is_new {
+            self.triggers.push(item.to_owned());
+        }
+        is_new
     }
 
     /// Whether the item `item`'s In Synapse switch is on.
@@ -96,6 +127,18 @@ mod tests {
         assert!(node.is_folded("membership"));
         node.toggle_group("membership");
         assert!(!node.is_folded("membership"));
+    }
+
+    #[test]
+    fn a_trigger_keeps_its_id_when_the_node_gets_more() {
+        let mut node = PluginNode::new("youtube", "YouTube");
+        assert!(node.add_trigger("superchat.showing"));
+        let (id, _) = node.triggers().next().unwrap();
+        assert!(node.add_trigger("chat.showing"));
+        assert!(!node.add_trigger("superchat.showing"));
+        assert_eq!(node.triggers().count(), 2);
+        assert_eq!(node.trigger_item(id), Some("superchat.showing"));
+        assert_eq!(node.trigger_item(TriggerId(2)), None);
     }
 
     #[test]

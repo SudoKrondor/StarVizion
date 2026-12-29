@@ -556,6 +556,12 @@ impl Place<'_> {
                 params![self.item, self.node, group],
             )?;
         }
+        for (id, item) in node.triggers() {
+            self.execute(
+                "INSERT INTO plugin_triggers (item_id, node, position, item) VALUES (?1, ?2, ?3, ?4)",
+                params![self.item, self.node, id.0, item],
+            )?;
+        }
         Ok(())
     }
 
@@ -900,6 +906,8 @@ pub(super) const GLIA: &str = "glia";
 pub(super) const PLUGIN: &str = "plugin";
 /// An old Signal, its id as the pin.
 pub(super) const OLD_SIGNAL: &str = "old_signal";
+/// A plugin's trigger, its id as the pin.
+pub(super) const TRIGGER: &str = "trigger";
 
 fn port(end: Endpoint) -> (&'static str, Option<u32>) {
     match end.port {
@@ -910,5 +918,6 @@ fn port(end: Endpoint) -> (&'static str, Option<u32>) {
         Port::Pin(pin) => (PIN, Some(pin.0)),
         Port::Signal(kind, number) => (kind.word(), Some(number.get().into())),
         Port::Old(signal) => (OLD_SIGNAL, Some(signal.0)),
+        Port::Trigger(trigger) => (TRIGGER, Some(trigger.0)),
     }
 }

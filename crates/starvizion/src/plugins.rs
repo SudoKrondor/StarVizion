@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 
 use eframe::egui;
-use starvizion_model::{Graph, NodeId, NodeKind, PluginNode, ValueType};
+use starvizion_model::{Endpoint, Graph, NodeId, NodeKind, PluginNode, Synapse, ValueType};
 use starvizion_provider_api::{self as api, Behaviour, Description, Item};
 use starvizion_starcalc::{Color, Value};
 use starvizion_youtube::{ChatFeed, EventKind, FieldValue, SHOWING_SECONDS};
@@ -239,8 +239,36 @@ pub fn number_of(node: &PluginNode, item: &Item) -> u16 {
     range.clamp(node.number(&item.id).unwrap_or(range.first))
 }
 
-/// A new node of the plugin `description`: the items it starts with switched on, and the groups it
-/// starts with folded.
+/// The items of `description` that are triggers: an event's Showing, which is on for a while after it (D104).
+pub fn triggers(description: &Description) -> impl Iterator<Item = &Item> {
+    let items = description.items();
+    items.filter(|item| matches!(item.behaviour, Behaviour::Showing(_)))
+}
+
+/// `graph` with a piece for each trigger its plugins have that their nodes do not, such as one a newer version of the
+/// plugin brought; `None` if none is missing.
+pub fn with_triggers(graph: &Graph, plugins: Plugins) -> Option<Graph> {
+    let mut changed = None;
+    for node in graph.nodes() {
+        let NodeKind::Plugin(plugin) = &node.kind else {
+            continue;
+        };
+        let Some(description) = plugins.description(plugin) else {
+            continue;
+        };
+        let has = |item: &Item| plugin.triggers().any(|(_, known)| known == item.id);
+        for item in triggers(description).filter(|item| !has(item)) {
+            let graph = changed.get_or_insert_with(|| graph.clone());
+            if let Some(plugin) = graph.plugin_mut(node.id) {
+                plugin.add_trigger(&item.id);
+            }
+        }
+    }
+    changed
+}
+
+/// A new node of the plugin `description`: the items it starts with switched on, the groups it
+/// starts with folded, and a piece for each of its triggers.
 pub fn new_node(description: &Description) -> PluginNode {
     let mut node = PluginNode::new(&description.id, &description.name);
     for item in description.items().filter(|item| item.starts_on) {
@@ -249,15 +277,51 @@ pub fn new_node(description: &Description) -> PluginNode {
     for group in description.groups.iter().filter(|group| !group.starts_open) {
         node.toggle_group(&group.id);
     }
+    for item in triggers(description) {
+        node.add_trigger(&item.id);
+    }
     node
 }
 
 /// An item's name in formulas: the plugin's name, then the item's id, as one word (Alan,
 /// 2026-12-26). `chat.author` of YouTube is `YouTubeChatAuthor`.
 pub fn formula_name(description: &Description, item: &Item) -> String {
-    let plugin = synapse_check::formula_name(&description.name);
-    let item = synapse_check::formula_name(&item.id);
+    item_name(&description.name, &item.id)
+}
+
+/// As [`formula_name`], from the plugin's name and the item's id alone, for a plugin that may not be installed.
+pub fn item_name(plugin: &str, item: &str) -> String {
+    let plugin = synapse_check::formula_name(plugin);
+    let item = synapse_check::formula_name(item);
     format!("{plugin}{item}")
+}
+
+/// The number the name of the trigger from `from` starts at on the Synapse at `synapse`: 2 where the Synapse reads
+/// an item of another node by that name already, so the trigger gets `_2`; otherwise 1.
+pub fn first_number(graph: &Graph, synapse: NodeId, from: Endpoint) -> u32 {
+    let Some((plugin, item)) = graph.trigger_at(from) else {
+        return 1;
+    };
+    let name = item_name(&plugin.name, item);
+    let mut others = graph.plugins_on(synapse).filter(|&node| node != from.node);
+    let is_taken = others.any(|node| match graph.node(node).map(|node| &node.kind) {
+        Some(NodeKind::Plugin(other)) => {
+            let mut on = other.in_synapse.iter();
+            on.any(|item| item_name(&other.name, item) == name)
+        }
+        _ => false,
+    });
+    if is_taken { 2 } else { 1 }
+}
+
+/// A free name on `synapse`, which is at `node`, for an input fed by the piece from `from`, called `label`.
+pub fn input_name(
+    graph: &Graph,
+    (node, synapse): (NodeId, &Synapse),
+    from: Endpoint,
+    label: &str,
+) -> String {
+    synapse_check::suggest_name_from(first_number(graph, node, from), label, synapse)
 }
 
 /// The type an item gives, as the model has it; `None` for a type this StarVizion does not know,
@@ -302,17 +366,28 @@ pub fn read_items(node: &PluginNode, plugins: Plugins) -> Vec<ReadItem> {
         .collect()
 }
 
-/// Every item the Synapse at `synapse` reads from the plugins plugged into it, in the order they
-/// are plugged in.
+/// Every item the Synapse at `synapse` reads by name from the plugins plugged into it, in the order they
+/// are plugged in. One that is also wired in as a trigger is left out: the wire's input has its name (D104).
 pub fn read_by(graph: &Graph, synapse: NodeId, plugins: Plugins) -> Vec<ReadItem> {
-    graph
-        .plugins_on(synapse)
-        .filter_map(|node| match &graph.node(node)?.kind {
-            NodeKind::Plugin(plugin) => Some(read_items(plugin, plugins)),
-            _ => None,
-        })
-        .flatten()
-        .collect()
+    let mut read = switched_on(graph, synapse, plugins);
+    let into = graph.wires().iter().filter(|wire| wire.to.node == synapse);
+    for (from, item) in
+        into.filter_map(|wire| Some((wire.from.node, graph.trigger_at(wire.from)?.1)))
+    {
+        read.retain(|(node, read)| *node != from || read.item != item);
+    }
+    read.into_iter().map(|(_, read)| read).collect()
+}
+
+/// Every item switched on in the plugins plugged into the Synapse at `synapse`, with the plugin's node.
+pub fn switched_on(graph: &Graph, synapse: NodeId, plugins: Plugins) -> Vec<(NodeId, ReadItem)> {
+    let on = graph.plugins_on(synapse);
+    on.filter_map(|node| match &graph.node(node)?.kind {
+        NodeKind::Plugin(plugin) => Some((node, read_items(plugin, plugins))),
+        _ => None,
+    })
+    .flat_map(|(node, read)| read.into_iter().map(move |read| (node, read)))
+    .collect()
 }
 
 /// The names and types the Synapse at `synapse` reads from its plugins, for checking its formulas.
@@ -764,5 +839,35 @@ pub mod tests {
             Some(Value::Text("Cy: hi"))
         );
         assert!(!plugins.is_changing(&node, "chat.history"));
+    }
+
+    #[test]
+    fn every_showing_is_a_trigger_and_a_node_without_its_pieces_gets_them() {
+        let feed = ChatFeed::default();
+        let youtube = youtube_at(&feed, 0.0);
+        let list: [&dyn Plugin; 1] = [&youtube];
+        let plugins = Plugins::new(&list);
+        let items = |node: &PluginNode| -> Vec<String> {
+            node.triggers().map(|(_, item)| item.to_owned()).collect()
+        };
+        let new = new_node(youtube.description());
+        let all = ["chat.showing", "superchat.showing", "membership.showing"];
+        assert_eq!(items(&new), all);
+        assert_eq!(new_node(&Weather::new().description).triggers().count(), 0);
+
+        let library = starvizion_model::Library::default();
+        let mut graph = Graph::default();
+        let mut old = PluginNode::new("youtube", "YouTube");
+        old.add_trigger("superchat.showing");
+        let at = starvizion_model::GraphPosition::default();
+        let node = graph.add_node(NodeKind::Plugin(old), at, &library).unwrap();
+        let gone = PluginNode::new("gone", "Gone");
+        graph
+            .add_node(NodeKind::Plugin(gone), at, &library)
+            .unwrap();
+        let mut graph = with_triggers(&graph, plugins).expect("two are missing");
+        let kept = ["superchat.showing", "chat.showing", "membership.showing"];
+        assert_eq!(items(graph.plugin_mut(node).unwrap()), kept);
+        assert_eq!(with_triggers(&graph, plugins), None);
     }
 }

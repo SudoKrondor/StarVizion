@@ -9,10 +9,11 @@ use rusqlite::{Connection, OptionalExtension as _, Params, Row, params};
 use uuid::Uuid;
 
 use super::words::{self, Word};
-use super::write::{FIXED, GLIA, KINESIS, OLD_SIGNAL, PIN, PLUGIN};
+use super::write::{FIXED, GLIA, KINESIS, OLD_SIGNAL, PIN, PLUGIN, TRIGGER};
 use super::{DatabaseError, ReadSaved, ReadVizlet, RowError, unknown_word, word};
 use crate::engram::StoredEngram;
 use crate::graph::NodeId;
+use crate::plugin_node::TriggerId;
 use crate::replacement::{FormerDevice, OldSignal, OldSignalId, Replacement, ReplacementId};
 use crate::synapse::{Copies, PinId};
 use crate::{
@@ -374,6 +375,7 @@ fn port(row: &Row<'_>, column: usize) -> Result<Port, RowError> {
         PLUGIN => Port::Plugin,
         PIN => Port::Pin(PinId(row.get(column + 1)?)),
         OLD_SIGNAL => Port::Old(OldSignalId(row.get(column + 1)?)),
+        TRIGGER => Port::Trigger(TriggerId(row.get(column + 1)?)),
         other => {
             let kind = SignalKind::from_word(other).ok_or_else(|| unknown_word(other))?;
             Port::Signal(kind, row.get(column + 1)?)
@@ -537,6 +539,9 @@ impl Place<'_> {
             params![self.item, self.node],
             |row| Ok(row.get::<_, String>(0)?),
         )?;
+        let triggers = self.list("SELECT item FROM plugin_triggers", |row| {
+            Ok(row.get::<_, String>(0)?)
+        })?;
         let plugin = self.one("SELECT plugin FROM plugin_nodes", "node", |row| {
             Ok(row.get::<_, String>(0)?)
         })?;
@@ -550,6 +555,7 @@ impl Place<'_> {
             }
         }
         node.folded = folded.into_iter().collect();
+        node.triggers = triggers;
         Ok(node)
     }
 

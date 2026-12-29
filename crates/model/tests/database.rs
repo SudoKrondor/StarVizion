@@ -257,6 +257,45 @@ fn every_part_of_a_vizlet_reads_back_exactly_as_it_was_saved() {
 }
 
 #[test]
+fn a_wire_from_a_trigger_reads_back_with_the_item_it_had() {
+    let folder = TempFolder::new();
+    let mut whole = everything();
+    let mut library = Library::default();
+    let mut lamp = Synapse::new("Lamp");
+    let on = lamp.add_input("On", ValueType::Boolean);
+    library.insert_synapse(lamp.clone());
+    library.load(whole.clone());
+    let graph = &mut whole.vizlet.graph;
+    let at = GraphPosition { x: 1.0, y: 2.0 };
+    let youtube = graph
+        .add_node(NodeKind::Plugin(youtube_node()), at, &library)
+        .unwrap();
+    let node = graph
+        .add_node(NodeKind::Synapse(lamp.id()), at, &library)
+        .unwrap();
+    let node_kept = youtube_node();
+    let mut triggers = node_kept.triggers();
+    let (id, _) = triggers.find(|(_, item)| *item == "chat.showing").unwrap();
+    let from = Endpoint {
+        node: youtube,
+        port: Port::Trigger(id),
+    };
+    let to = Endpoint {
+        node,
+        port: Port::Pin(on),
+    };
+    graph.connect(from, to, &library).unwrap();
+    whole.synapses.push(lamp);
+
+    save(&folder.database(), &[&whole]);
+
+    let read = read(&folder.database(), &whole);
+    assert_eq!(read, whole);
+    let (_, item) = read.vizlet.graph.trigger_at(from).unwrap();
+    assert_eq!(item, "chat.showing");
+}
+
+#[test]
 fn the_order_of_a_neuronodes_drawings_survives_a_restart() {
     let folder = TempFolder::new();
     let mut whole = everything();
@@ -571,6 +610,8 @@ const BEFORE_GLIA: &str = "
 /// Takes back what the scripts for a Path's bends and breaks, Glia and its shadow, Kinesis effects and
 /// Plugin nodes did to the tables; the Vizlets saved have none of them.
 const BEFORE_PLUGINS: &str = "
+    DROP TABLE plugin_triggers;
+    DELETE FROM upgrades WHERE name = '0032__plugin_triggers';
     ALTER TABLE windows DROP COLUMN outline;
     DELETE FROM upgrades WHERE name = '0029__window_outline';
     ALTER TABLE engrams DROP COLUMN grid_style;
@@ -1866,7 +1907,7 @@ fn a_picture_stays_when_its_vizlet_is_saved_again_and_goes_with_it() {
     assert_eq!(picture(), None);
 }
 
-/// A YouTube node with a switch on, a number set and a group folded.
+/// A YouTube node with a switch on, a number set, a group folded and two triggers.
 fn youtube_node() -> PluginNode {
     let mut youtube = PluginNode::new("youtube", "YouTube");
     youtube.switch("chat.author", true);
@@ -1874,6 +1915,9 @@ fn youtube_node() -> PluginNode {
     youtube.set_number("superchat.showing", NonZeroU16::new(8).unwrap());
     youtube.set_number("chat.history", NonZeroU16::new(12).unwrap());
     youtube.toggle_group("membership");
+    // WHY: not in the order of the alphabet, which a wire's place in the list must survive.
+    youtube.add_trigger("superchat.showing");
+    youtube.add_trigger("chat.showing");
     youtube
 }
 
@@ -1963,7 +2007,12 @@ fn deleting_in_the_user_library_leaves_the_vizlet_and_the_other_way_round() {
     });
     let connection = Connection::open(path).unwrap();
     let tables = ["items", "nodes", "wires", "engrams", "synapses", "kineses"];
-    let plugin_tables = ["plugin_nodes", "plugin_node_items", "folded_plugin_groups"];
+    let plugin_tables = [
+        "plugin_nodes",
+        "plugin_node_items",
+        "folded_plugin_groups",
+        "plugin_triggers",
+    ];
     for table in tables.into_iter().chain(plugin_tables) {
         let count = format!("SELECT COUNT(*) FROM {table}");
         let left: u32 = connection.query_row(&count, [], |row| row.get(0)).unwrap();

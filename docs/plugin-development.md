@@ -227,7 +227,8 @@ world plugin {
 *Slice 13a (2026-12-26):* in the description, a field is an **item** in one of the plugin's **groups**, with its word,
 its type, how it behaves over time (a value, a count, an age, a Showing or a history), the number the user sets on the
 node where it has one (a Showing's seconds, a history's lines), a hint, and whether it starts switched on. The plugin
-also says whether it can be used more than once; YouTube cannot, in 0.5.
+also says whether it can be used more than once; YouTube cannot, in 0.5. *Slice 43a (2026-12-29, D104):* a Showing is also a
+trigger: StarVizion gives it a piece on the node that goes wherever a button goes. The plugin has nothing to do for it.
 
 - A field's type is one of StarCalc's four value types: **number, boolean, color, text**
   ([StarCalc — Language Rules](starcalc-expression-engine.md#language-rules)). StarCalc converts nothing implicitly, so a field announced as

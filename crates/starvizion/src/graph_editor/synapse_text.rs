@@ -5,7 +5,7 @@
 //! each of many buttons.
 
 use eframe::egui::{self, Id, Key, Rect, RichText, Ui};
-use starvizion_model::{DeviceIdentity, Item, Library, Local, NodeId, Signal, Synapse, VizletId};
+use starvizion_model::{Item, Library, Local, NodeId, Synapse, VizletId};
 
 use super::all_formulas::{self, Asked, Entry, Is};
 use super::buttons_tab::{self, ButtonsTab};
@@ -68,7 +68,7 @@ pub fn starcalc_id(editor: Id) -> Id {
 
 impl SynapseText {
     /// STARCALC, at the bottom of `ui`. `previewed` is the run of the preview, which has what each line
-    /// gives, and `revision` that of the library. `is_pressed` says so of a device's button, for the lamps of
+    /// gives, and `revision` that of the library. `is_pressed` says so of a button or a trigger, for the lamps of
     /// BUTTONS. Returns what was done, and what was asked for in BUTTONS, which may take another node.
     pub(super) fn show(
         &mut self,
@@ -77,7 +77,7 @@ impl SynapseText {
         (document, node): (&mut Document, NodeId),
         library: &mut Library,
         (plugins, previewed, revision): (Plugins, &Runtime, u64),
-        is_pressed: &dyn Fn(&Signal, &[DeviceIdentity]) -> bool,
+        is_pressed: buttons_tab::IsPressed,
     ) -> (Edits, Option<buttons_tab::Asked>) {
         let id = starcalc_id(editor);
         let mut edits = self.follow(ui, id, (document, node), library, (plugins, revision));

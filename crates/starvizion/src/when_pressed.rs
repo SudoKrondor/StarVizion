@@ -18,7 +18,8 @@ use starvizion_starcalc::{self as starcalc, PRESSED};
 use crate::button_values::ButtonValues;
 use crate::many_buttons;
 use crate::multiplier;
-use crate::synapse_check::{PluggedNodes, engram_takes, suggest_name};
+use crate::plugins;
+use crate::synapse_check::{PluggedNodes, engram_takes};
 use crate::synapse_rows::{self, NodeOf, NodeValue, PropertyRow};
 
 /// The name of the row the buttons are on, among the Synapse's rows ([`RowInput::field`]). No Engram has a
@@ -214,7 +215,8 @@ fn refusal(synapse: &Synapse, engrams: &[&Engram], effect: Effect) -> Option<Str
 }
 
 /// What goes on by itself with a button just plugged in, so that it is seen to work: Fill in, or Light up on
-/// what has no inside. `None` if an effect is on already, or neither can be.
+/// what has no inside. With a trigger it is Appear: what an event starts is not there before it (ours, D104).
+/// `None` if an effect is on already, or none of them can be.
 pub fn first_effect(graph: &Graph, library: &Library, node: NodeId) -> Option<Effect> {
     let synapse = synapse_rows::synapse_at(graph, library, node).ok()?;
     let engrams = synapse_rows::engrams_reaching(graph, node, library);
@@ -226,9 +228,25 @@ pub fn first_effect(graph: &Graph, library: &Library, node: NodeId) -> Option<Ef
     {
         return None;
     }
-    [Effect::FillIn, Effect::LightUp]
-        .into_iter()
+    let first: &[Effect] = if has_trigger(graph, &synapse, node) {
+        &[Effect::Appear, Effect::FillIn, Effect::LightUp]
+    } else {
+        &[Effect::FillIn, Effect::LightUp]
+    };
+    first
+        .iter()
+        .copied()
         .find(|&effect| state(effect) == State::Off)
+}
+
+/// Whether one of the buttons on WHEN PRESSED of `synapse`, at `node`, is a plugin's trigger.
+fn has_trigger(graph: &Graph, synapse: &Synapse, node: NodeId) -> bool {
+    buttons_on(synapse).any(|button| {
+        let port = Port::Pin(button.id());
+        let to = Endpoint { node, port };
+        let mut wires = graph.wires().iter();
+        wires.any(|wire| wire.to == to && graph.trigger_at(wire.from).is_some())
+    })
 }
 
 /// Plugs `buttons`, each with its name, onto WHEN PRESSED of the Synapse at `node`, beside those that are there. One
@@ -250,7 +268,7 @@ pub fn plug(
     for (from, _) in buttons {
         if synapse_rows::value_type_at(graph, library, *from)? != ValueType::Boolean {
             return Err(
-                "WHEN PRESSED takes a button. An axis goes onto the row it moves, such as \
+                "WHEN PRESSED takes a button or a trigger. An axis goes onto the row it moves, such as \
                  Position X, Rotation or Width"
                     .to_owned(),
             );
@@ -285,7 +303,8 @@ pub fn plug(
     let mut wires = Vec::with_capacity(new.len());
     for (from, label) in new {
         let input = free.next().unwrap_or_else(|| {
-            let input = synapse.add_input(&suggest_name(label, &synapse), ValueType::Boolean);
+            let name = plugins::input_name(graph, (node, &synapse), *from, label);
+            let input = synapse.add_input(&name, ValueType::Boolean);
             synapse.slots.rows.push(RowInput {
                 field: WHEN_PRESSED.to_owned(),
                 input,
