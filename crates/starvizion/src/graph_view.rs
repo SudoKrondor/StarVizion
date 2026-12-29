@@ -31,6 +31,7 @@ use starvizion_starcalc::VizletSize;
 
 use crate::devices::{self, Devices, Presence};
 use crate::engram_formulas;
+use crate::many_buttons::{self, Arranged};
 
 use crate::synapse_rows::{self, PropertyRow, SizeRow};
 use crate::when_pressed::{self, Effect};
@@ -79,6 +80,8 @@ pub struct WhenPressedView {
     pub plugged: Vec<Plugged>,
     /// How things are with each of [`Effect::ALL`].
     pub effects: Vec<(Effect, when_pressed::State)>,
+    /// How the copies for its buttons are arranged, if it draws one for each.
+    pub arranged: Option<Arranged>,
 }
 
 /// One row of the Synapse properties box.
@@ -941,6 +944,7 @@ fn synapse_pins(
                 (effect, state)
             })
             .into(),
+        arranged: many_buttons::arranged(synapse),
     });
     let rows: Vec<RowView> = synapse_rows::property_rows(synapse, &engrams, on_it)
         .into_iter()

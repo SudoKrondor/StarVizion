@@ -297,8 +297,9 @@ pub fn numbers(
         .collect()
 }
 
-/// The Signals a device's node shows, the axes first. One with a wire always shows, so no wire
-/// ends in nothing (D64). With `in_use_only`, no other one does.
+/// The Signals a device's node has a pin for, the axes first. One with a wire always has, so no wire
+/// ends in nothing (D64); the node may still fold a button's row away (D100). With `in_use_only`, no
+/// other one does.
 pub fn shown_signals(
     node: &Node,
     device: &DeviceNode,

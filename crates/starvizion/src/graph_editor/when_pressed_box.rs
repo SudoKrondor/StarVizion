@@ -1,7 +1,7 @@
 //! WHEN PRESSED at the top of a Synapse's properties (D99): the row of its button, two small pictures of the
 //! drawing, with the button up and with it pressed, and a button for each [`Effect`]. What the effects do to the
 //! Synapse is in `when_pressed.rs`. Several buttons are a line that unfolds to a row for each (D100), and the
-//! pictures show the copy of one of them.
+//! pictures show the copy of one of them. How their copies are arranged is in `arrange_box.rs`.
 
 use std::collections::HashMap;
 use std::num::NonZeroU16;
@@ -12,8 +12,8 @@ use eframe::egui::{
 use egui_snarl::{InPinId, NodeId as SnarlId, Snarl};
 use starvizion_input::SignalValue;
 use starvizion_model::{
-    Endpoint, FIELD_OUTLINE_ON, FIELD_ROTATION, Graph, GraphPosition, Item, Library, NodeId,
-    NodeKind, Port, Section, Signal, SignalKind, Vizlet, button_group,
+    Endpoint, Engram, FIELD_OUTLINE_ON, FIELD_ROTATION, Graph, GraphPosition, Item, Library,
+    NodeId, NodeKind, Port, Section, Signal, SignalKind, Vizlet, button_group,
 };
 
 use super::engram_editor::{Fitted, MOST_ENLARGED};
@@ -24,6 +24,7 @@ use super::synapse_preview::Softened;
 use super::{Edits, NewNode, Viewer, add_node, synapse_at};
 use crate::fonts::SystemFonts;
 use crate::graph_view::{GraphNode, PinRole, Plugged, SynapseView, WhenPressedView};
+use crate::many_buttons::{self, Turns};
 use crate::off_screen::{self, OffScreen};
 use crate::runtime::Runtime;
 use crate::signal_table::TriedSignals;
@@ -31,15 +32,15 @@ use crate::synapse_rows::{self, NodeOf, PropertyRow};
 use crate::synapse_step::Readings;
 use crate::vizlet_picture::{self, Picture};
 use crate::when_pressed::{self, Effect, State};
-use crate::{many_buttons, multiplier, still, theme};
+use crate::{multiplier, still, theme};
 
 /// How tall the two pictures are, with the word over each.
 const PICTURE_HEIGHT: f32 = 60.0;
 const WORD_HEIGHT: f32 = 14.0;
 /// Between the pictures, and between the buttons.
-const GAP: f32 = 4.0;
+pub(super) const GAP: f32 = 4.0;
 /// How tall the button of an effect is, and the narrowest it gets.
-const BUTTON_HEIGHT: f32 = 22.0;
+pub(super) const BUTTON_HEIGHT: f32 = 22.0;
 const BUTTON_WIDTH: f32 = 84.0;
 /// How many pixels of an image go to a point of the graph, so it is still sharp a little enlarged.
 const PIXELS: f32 = 2.0;
@@ -271,6 +272,9 @@ impl Viewer<'_> {
             self.two_pictures(ui, model, button);
         }
         self.effect_buttons(ui, model, group);
+        if let Some(arranged) = &group.arranged {
+            self.arrange_box(ui, model, arranged);
+        }
         ui.add_space(GAP);
     }
 
@@ -499,7 +503,7 @@ impl Viewer<'_> {
                 let folded = self.graph.toggle_section(model, Section::Buttons);
                 edits.merge(Edits::from_result(folded));
             }
-            let turned = self.turn_with_the_ring(model);
+            let turned = self.turn_if_it_shows(model);
             edits.graph_changed |= turned.graph_changed;
             edits.keep_newest(turned.items);
         }
@@ -515,18 +519,30 @@ impl Viewer<'_> {
         synapse.is_some_and(many_buttons::is_picking)
     }
 
-    /// Turns the copies of the Synapse at `model` with their ring, with a Kinesis added if it has none. An Engram
-    /// as wide as it is tall stays upright, and so does everything where the user has something on Rotation.
-    fn turn_with_the_ring(&mut self, model: NodeId) -> Edits {
+    /// Turns the copies of the Synapse at `model` with their ring, but for an Engram as wide as it is tall, which
+    /// stays upright.
+    pub(super) fn turn_if_it_shows(&mut self, model: NodeId) -> Edits {
+        let engram = self.copied_engram(model);
+        if engram.is_some_and(|engram| many_buttons::looks_turned(&engram, self.window.size)) {
+            self.turn_with_the_ring(model)
+        } else {
+            Edits::default()
+        }
+    }
+
+    /// The Engram that the Synapse at `model` draws for each of its buttons.
+    pub(super) fn copied_engram(&self, model: NodeId) -> Option<Engram> {
         let engrams = multiplier::straight_engrams(self.graph, model, self.library);
-        let engram = engrams.first().map(|&engram| engram.clone());
-        let is_free = synapse_at(self.graph, self.library, model).is_some_and(|synapse| {
-            let slots = &synapse.slots;
-            slots.formula(FIELD_ROTATION).is_none() && slots.row(FIELD_ROTATION).next().is_none()
-        });
-        let size = self.window.size;
-        let Some(engram) = engram.filter(|engram| is_free && many_buttons::turns(engram, size))
-        else {
+        engrams.first().map(|&engram| engram.clone())
+    }
+
+    /// Turns the copies of the Synapse at `model` with their ring, with a Kinesis added if it has none. Where the
+    /// user has something on Rotation they stay upright.
+    pub(super) fn turn_with_the_ring(&mut self, model: NodeId) -> Edits {
+        let is_free = synapse_at(self.graph, self.library, model)
+            .and_then(many_buttons::arranged)
+            .is_some_and(|arranged| arranged.turns == Turns::No);
+        let Some(engram) = self.copied_engram(model).filter(|_| is_free) else {
             return Edits::default();
         };
         let mut edits = self.add_missing(model, Some(NodeOf::Kinesis));
@@ -541,7 +557,7 @@ impl Viewer<'_> {
         }
         if let Some(synapse) = synapse_at(self.graph, self.library, model) {
             let mut synapse = synapse.clone();
-            many_buttons::turn(&mut synapse, &engram, size);
+            many_buttons::turn(&mut synapse, &engram, self.window.size);
             self.library.insert_synapse(synapse.clone());
             edits.keep_newest(vec![Item::Synapse(synapse)]);
         }
@@ -617,7 +633,7 @@ fn view_of(around: Rect, into: Rect) -> off_screen::View {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::time::Instant;
 
     use eframe::egui::{Color32, Pos2};
@@ -632,9 +648,9 @@ mod tests {
     use crate::synapse_rows::synapse_at;
 
     /// One Synapse with a circle, whose pictures a test draws itself.
-    struct Pressing {
-        bench: Bench,
-        synapse: NodeId,
+    pub(in crate::graph_editor) struct Pressing {
+        pub(in crate::graph_editor) bench: Bench,
+        pub(in crate::graph_editor) synapse: NodeId,
         engram: NodeId,
         to_draw: Asked,
     }
@@ -680,7 +696,7 @@ mod tests {
             pressing
         }
 
-        fn settle(&mut self) {
+        pub(in crate::graph_editor) fn settle(&mut self) {
             // WHY: the app does it after every edit.
             self.bench.runtime.library_changed();
             for _ in 0..4 {
@@ -688,12 +704,12 @@ mod tests {
             }
         }
 
-        fn synapse(&self) -> Synapse {
+        pub(in crate::graph_editor) fn synapse(&self) -> Synapse {
             let graph = &self.bench.document.vizlet.graph;
             synapse_at(graph, &self.bench.library, self.synapse).unwrap()
         }
 
-        fn title(&self) -> Pos2 {
+        pub(in crate::graph_editor) fn title(&self) -> Pos2 {
             let graph = &self.bench.document.vizlet.graph;
             let at = graph.node(self.synapse).unwrap().position;
             self.bench.document.view.to_screen() * pos2(at.x + 100.0, at.y + 8.0)
@@ -759,7 +775,7 @@ mod tests {
             graph.toggle_section(self.synapse, section).unwrap();
         }
 
-        fn formula(&self, field: &str) -> Option<String> {
+        pub(in crate::graph_editor) fn formula(&self, field: &str) -> Option<String> {
             self.synapse().slots.formula(field).map(str::to_owned)
         }
 
@@ -818,7 +834,7 @@ mod tests {
 
     impl Pressing {
         /// With a Capsule in the place of the circle.
-        fn with_a_capsule() -> Pressing {
+        pub(in crate::graph_editor) fn with_a_capsule() -> Pressing {
             let mut pressing = Pressing::new();
             let node = pressing.bench.document.vizlet.graph.node(pressing.engram);
             let NodeKind::Engram(id) = node.unwrap().kind else {
@@ -831,14 +847,18 @@ mod tests {
             pressing
         }
 
-        fn drop_buttons(&mut self, group: Option<u16>, at: Pos2) -> Edits {
+        pub(in crate::graph_editor) fn drop_buttons(
+            &mut self,
+            group: Option<u16>,
+            at: Pos2,
+        ) -> Edits {
             let dragged = buttons(self, group);
             let edits = self.bench.drop_at(dragged, at);
             self.settle();
             edits
         }
 
-        fn names(&self) -> Vec<String> {
+        pub(in crate::graph_editor) fn names(&self) -> Vec<String> {
             let synapse = self.synapse();
             let names = when_pressed::buttons_on(&synapse).map(|button| button.name.clone());
             names.collect()

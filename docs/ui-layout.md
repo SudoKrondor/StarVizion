@@ -244,7 +244,8 @@ What a device's Signals do now is on its node, and nowhere else.
 - **BUTTONS:** each button with a lamp and its piece, in groups of eight that fold. A folded group has a lamp that is lit while a button in it is pressed. A hat's four directions are the last buttons. A new node has the first group open. *Refactor slice 40a, [D100](DECISIONS.md#d100-one-look-for-many-buttons):* at the right of BUTTONS and of each group is a piece that
   takes all of its buttons at once, to drag onto a Synapse. A single button and a missing device have none.
 - **DEVICE INFO,** folded at first: device, VID, PID, serial, how many axes and buttons it has, and its icon.
-- A Signal with a wire always shows, whatever is folded, and the line then says how many are in use.
+- An axis with a wire always shows, also with AXES folded. Buttons fold away with their wires, which then start together at the line of their group, or of BUTTONS, and are drawn as one (*Refactor
+  slice 40a, [D100](DECISIONS.md#d100-one-look-for-many-buttons)*). A right-click on it takes them all off. The line says how many are in use.
 - A device that is not connected shows its last values, greyed.
 - *Refactor slice 3b, 2026-12-25 ([D65](DECISIONS.md#d65-another-device-a-missing-device-an-unplugged-device)):*
   - **The picker** at the top puts another device on the node: those seen since the start, the same model first, and those the node
@@ -446,6 +447,9 @@ The text below describes what slice 3 built; where it differs, the list above ho
   "Filled only" hides the group while it has no button.
 - **Many buttons on WHEN PRESSED** (*Refactor slice 40a, [D100](DECISIONS.md#d100-one-look-for-many-buttons)*): the row says "24 buttons" and is folded at first. Open, it has a line for each button, with its
   hole and its ×, which takes that button's copy along. More buttons are dropped on that row or anywhere on the node. The two pictures show one copy.
+- **Arrange** (*Refactor slice 40a, [D100](DECISIONS.md#d100-one-look-for-many-buttons)*), under the six effects while there is a copy for each button: Ring, Row, Column and Grid, the one in use
+  lit, and a line for each of its numbers: Radius; Spacing; Columns, Spacing across and Spacing down. A ring has the switch "Turn with the ring". Where the user typed an offset in the Multiplier box
+  the four are grey and say why.
 - **Released and Pressed** (*Refactor slice 39a, [D98](DECISIONS.md#d98-a-button-switches-a-row-between-a-released-and-a-pressed-value)*): a number, colour or list row that a button
   drives has two boxes on a line under it, or on two lines on a narrow node: number boxes with the unit, colour boxes or pickers. A value that follows the node
   is grey. Changed there, it counts in this Synapse only, and the × after Released puts the node's value back. The round button of Position X and Y

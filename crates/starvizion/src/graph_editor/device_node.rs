@@ -1,6 +1,7 @@
 //! A device's node (Refactor 3a, D64): its Signals with what they do now, each with its piece. AXES,
-//! BUTTONS and DEVICE INFO fold, and the buttons fold in groups of eight. A Signal with a wire
-//! always shows, or the wire would end in nothing.
+//! BUTTONS and DEVICE INFO fold, and the buttons fold in groups of eight. An axis with a wire always
+//! shows, or the wire would end in nothing. The wires of the buttons folded away start together, at the
+//! line they are folded in (D100).
 //!
 //! The first of the node's outputs is hidden and draws all of this. The others are the pieces.
 
@@ -128,7 +129,8 @@ impl Viewer<'_> {
         }
     }
 
-    /// BUTTONS, in groups of eight. Folded, its line has a lamp, lit while any button is pressed.
+    /// BUTTONS, in groups of eight. Folded, its line has a lamp, lit while any button is pressed, and the wires of
+    /// all of them.
     fn buttons(&mut self, ui: &mut Ui, snarl: &Snarl<GraphNode>, shown: &Shown, rows: &[Row]) {
         let count = shown.device.buttons;
         let rows = of_kind(rows, SignalKind::Button);
@@ -141,7 +143,11 @@ impl Viewer<'_> {
         if !fold.open {
             self.line_lamp(ui, line, shown, 1..=count);
         }
-        if !fold.open || in_use_only(shown) {
+        if !fold.open && !in_use_only(shown) {
+            self.start_wires_at(&rows, fold.line);
+            return;
+        }
+        if in_use_only(shown) {
             for row in rows {
                 self.signal_row(ui, snarl, shown, row);
             }
@@ -151,20 +157,30 @@ impl Viewer<'_> {
         for group in 0..count.max(last).div_ceil(BUTTONS_IN_A_GROUP) {
             let mut in_group = rows.clone();
             in_group.retain(|row| button_group(row.number) == group);
-            self.button_group(ui, shown, group);
+            if let Some(folded) = self.button_group(ui, shown, group) {
+                self.start_wires_at(&in_group, folded);
+                continue;
+            }
             for row in in_group {
                 self.signal_row(ui, snarl, shown, row);
             }
         }
     }
 
-    /// The line of one group of buttons, "9–16", which folds it.
-    fn button_group(&mut self, ui: &mut Ui, shown: &Shown, group: u16) {
+    /// Starts the wires of `rows`, which are folded away, at the right end of the line that stands for them.
+    fn start_wires_at(&mut self, rows: &[Row], line: Rect) {
+        let start = pos2(line.right(), line.center().y);
+        let wires = rows.iter().map(|row| (row.pin, start));
+        self.folded_wires.extend(wires);
+    }
+
+    /// The line of one group of buttons, "9–16", which folds it. Returns where that is while the group is folded.
+    fn button_group(&mut self, ui: &mut Ui, shown: &Shown, group: u16) -> Option<Rect> {
         let count = shown.device.buttons;
         let first = group * BUTTONS_IN_A_GROUP + 1;
         if first > count {
             // WHY: Signals in use that the device no longer has are shown without a line.
-            return;
+            return None;
         }
         let last = (first + BUTTONS_IN_A_GROUP - 1).min(count);
         let open = shown.device.open_groups.contains(&group);
@@ -186,6 +202,7 @@ impl Viewer<'_> {
         if line.clicked() {
             self.change_view(ui, shown.id, |device| device.toggle_group(group));
         }
+        (!open).then_some(line.rect)
     }
 
     /// The piece at the right of a line of buttons, which takes them all: dropped on a Synapse, each gets a copy of

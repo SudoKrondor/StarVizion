@@ -261,10 +261,13 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/when_pressed.rs` | `buttons_on`, `read_by`, `follow_lost_button`; `plug` takes any number of buttons | 40a |
 | `crates/starvizion/src/graph_editor/device_node.rs`, `pieces.rs`, `graph_view.rs` | `pull_off_all`, `pieces::pull_off`: the piece on BUTTONS and on each group; `Piece::Buttons`, `DropEdit::Buttons` | 40a |
 | `crates/starvizion/src/graph_editor/when_pressed_box.rs` | `button_list`: "24 buttons", which unfolds; `turn_with_the_ring` | 40a |
+| `crates/starvizion/src/arrangement.rs`, `many_buttons.rs` | `Arrangement` and its `Kind`: Ring, Row, Column, Grid, as formulas and read back; `arranged`, `arrange`, `turn`, `stop_turning` | 40a |
+| `crates/starvizion/src/graph_editor/arrange_box.rs` | Arrange in WHEN PRESSED | 40a |
+| `crates/starvizion/src/graph_editor.rs`, `device_node.rs`, `wires.rs` | `folded_wires`, `drawn_as_one`, `drop_repeated`: one wire for buttons folded away | 40a |
 
 ## Open questions
 
-**On buttons (slices 38 to 40b):** Krondor approved them on 2026-12-28. 38, 39a, 39b and part 1 of 40a are built. 40a and 40b change what a user sees on a Synapse, as 39b did, so Alan may want a say: of 40a, answers 2, 3 and 5 are the ones to show Alan.
+**On buttons (slices 38 to 40b):** Krondor approved them on 2026-12-28. 38, 39a, 39b and 40a are built. 40a and 40b change what a user sees on a Synapse, as 39b did, so Alan may want a say: of 40a, answers 2, 3 and 5 are the ones to show Alan, and that wired buttons now fold away on a device's node (D64 was Alan's).
 
 **On `spin()` (slice 22c):** three questions for Alan, in [Questions-for-Alan-22c.md](../decisions/Questions-for-Alan-22c.md): whether its number wraps at 360, a stick that does not rest at exactly 0, and what a change to the Synapse does to the angle.
 
@@ -316,6 +319,24 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-28, slice 40a part 2 built, as its approved plan says. fmt, clippy and all tests pass. **Nobody has used it in the app yet:** it ran only in tests, and the nodes were looked at in a picture
+  a test drew.
+  - Decided: [D100](../DECISIONS.md#d100-one-look-for-many-buttons), under "Arrange" and "One wire", with Krondor's four picks marked. It changes D64 for buttons. `ui-layout.md` and
+    `signals-and-synapses.md` follow it. No new dependency; StarCalc, the database and `starvizion-provider-api` are not changed.
+  - "Done when", by tests: each arrangement is read back from its formulas, and the user's lines stay (`arrangement.rs`, `many_buttons.rs`); the buttons, a number typed, the switch, and what is grey
+    (`arrange_box.rs`); one wire, and the right-click (`wires.rs`); Undo and a restart (`app.rs`).
+  - **Measured:** 24 lit copies cost 0.1 ms to work out and under 2 ms to draw, so neither needs work. What the graph costs with every button of a stick wired was not measured.
+  - **Known, and left as it is:**
+    - After buttons are taken off, a grid keeps its columns, so with fewer buttons than columns it is left of the middle.
+    - An oval ring, made by typing another radius in one of the two lines, counts as the user's: Arrange is grey, and × on the last button leaves those lines.
+  - **For 40b:** `Block::placed` in `many_buttons.rs` says whether the copies are where Arrange or the user put them. `OffsetX = pick(copy, ...)` would be a third answer; until then it counts as the user's.
+    `Block::arranged` writes the lines, and `only_one` leaves out those `is_placing` knows.
+  - **Next is 40b;** its plan has to be made and approved first. 19 is still open in round 13, and 22c waits for Alan's answers.
+  - **To check by hand** (Krondor), beside what part 1 has open below:
+    - BUTTONS of a real stick on a Synapse, then each of the four, and dragging a number while the Vizlet is in view.
+    - folding a group and BUTTONS with wires on them: whether it is clear where a button went, and what the one wire stands for.
+    - a right-click on that wire, then Undo.
 
 - 2026-12-28, slice 40a part 1 built, as its approved plan says. fmt, clippy and all tests pass. **Nobody has used it in the app yet:** it ran only in tests, which draw the graph
   without a window.
@@ -2674,7 +2695,7 @@ No new dependency, no change to `starvizion-provider-api`.
    stay as they are (D88).
 4. **A button dropped on the Synapse with no effect on yet:** Fill in goes on at once, or Light up for a shape with no inside, so the user sees that it works.
 
-#### 40a. One look for many buttons: **part 1 built** 2026-12-28, to be checked by hand; **part 2 next**, its plan approved 2026-12-28
+#### 40a. One look for many buttons: **built** 2026-12-28, both parts, to be checked by hand ([D100](../DECISIONS.md#d100-one-look-for-many-buttons))
 
 *Asked for by Krondor, 2026-12-28: a stick has two dozen buttons that look and behave the same, and the user has to repeat all of it for each. How it is solved is **(ours)**. Split in two when Krondor added that buttons go anywhere on the Vizlet and can have different shapes (40b).*
 
@@ -2700,12 +2721,12 @@ No new dependency, no change to `starvizion-provider-api`.
 - **WHEN PRESSED shows "24 buttons",** which unfolds to a list with a × each. The two pictures show one copy.
 - **The first ring** fits the window, and turns the copies with it.
 
-**Part 2. Arrange, and tidy wires: next**
+**Part 2. Arrange, and tidy wires: built** 2026-12-28, to be checked by hand ([D100](../DECISIONS.md#d100-one-look-for-many-buttons))
 
 - **Arrange:** Ring, Row, Column and Grid, with boxes for the size and the spacing, and the switch that turns the copies with the ring. The values are read back from the formulas. With
   lines typed by hand Arrange is grey and says so. The count stays plain (`* 23`), and a grid is worked out from `copy`.
 - **One wire for a folded group** on the device node, single wires when it is open. D64 says that a folded section still shows every Signal with a wire: to change there.
-- **Measure** 24 lit copies with glows.
+- **Measure** 24 lit copies with glows: 0.1 ms to work out, under 2 ms to draw.
 
 | What | Where from |
 |---|---|
@@ -2715,7 +2736,7 @@ No new dependency, no change to `starvizion-provider-api`.
 | What turns the copies | `kinesis.Rotation`, with a Kinesis added as Grow does (39b) |
 | The size of an Engram, for the ring | `size_of` (`vizlet_picture.rs`) |
 | Built in part 1 | `many_buttons.rs`, `pick`, the pull-offs, the list |
-| To build in part 2 | Arrange, on top of `many_buttons.rs`; one wire for a folded group, in `device_node.rs` and where `graph_editor.rs` draws wires |
+| Built in part 2 | `arrangement.rs` and `graph_editor/arrange_box.rs`, on top of `many_buttons.rs`; one wire for a folded group, in `device_node.rs`, `wires.rs` and `graph_editor.rs` |
 
 **What the docs disagreed about**
 
@@ -2731,7 +2752,7 @@ No new dependency, no change to `starvizion-provider-api`.
 4. **Wires:** one while the group is folded, single ones when it is open.
 5. **Turning with the ring** is on at the start, unless the Engram is as wide as it is tall. A Kinesis is added if there is none.
 
-#### 40b. Each button its own place and shape: todo, approved 2026-12-28
+#### 40b. Each button its own place and shape: **next**, approved 2026-12-28; its plan has to be made
 
 *Krondor, 2026-12-28: users want to put each button wherever they want on the Vizlet, and may show some as a capsule, some as a triangle or anything else. How it is solved is **(ours)**.*
 

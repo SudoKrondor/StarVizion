@@ -3997,6 +3997,103 @@ mod tests {
         assert_eq!(bench.problems(), []);
     }
 
+    /// What a stick of 24 buttons costs with all of them pressed and glowing: working the copies out, and drawing
+    /// them on the graphics card. `cargo test --release -- --ignored --nocapture twenty_four_lit`.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "needs a graphics card, measures and prints"]
+    fn twenty_four_lit_copies() {
+        use crate::arrangement::{Arrangement, Kind};
+        use crate::gpu_effects::tests::on_the_card::OffScreen;
+        use crate::gpu_effects::{GpuEffects, Needs};
+        use crate::many_buttons;
+
+        let middle = |mut each: Vec<f64>| {
+            each.sort_by(f64::total_cmp);
+            (each[each.len() / 2], each[each.len() - 1])
+        };
+        let piled = Arrangement::Row { spacing: 1.0 };
+        for (name, side, arrangement) in [
+            ("a ring", 300.0, None),
+            ("a grid", 300.0, Some(Kind::Grid)),
+            ("on each other", 300.0, None),
+            ("a ring", 1000.0, None),
+        ] {
+            let mut bench = Bench::new();
+            bench.vizlet.window.size = WindowSize::new(side, side).unwrap();
+            let size = bench.vizlet.window.size;
+            let (node, dots) = copying(&mut bench, "", 1);
+            bench.edit_synapse(node, |synapse| synapse.copies.on = false);
+            bench.glia(node, |_| {});
+            let stick = NodeKind::Device(DeviceNode::new(device(), "Stick", 0, 24));
+            let stick = bench.add(stick);
+            bench.signals = SignalTable::default();
+            bench.signals.apply(InputEvent::DeviceAdded(DeviceInfo {
+                key: DeviceKey::new(1),
+                name: "Stick".to_owned(),
+                identity: device(),
+                axes: Vec::new(),
+                buttons: vec![true; 24],
+            }));
+            let buttons: Vec<(Endpoint, String)> = (1..=24)
+                .map(|number| {
+                    let number = NonZeroU16::new(number).unwrap();
+                    let port = Port::Signal(SignalKind::Button, number);
+                    (Endpoint { node: stick, port }, format!("Button{number}"))
+                })
+                .collect();
+            let (graph, library) = (&mut bench.vizlet.graph, &mut bench.library);
+            when_pressed::plug(graph, library, node, &buttons, size).unwrap();
+            for effect in [when_pressed::Effect::FillIn, when_pressed::Effect::LightUp] {
+                when_pressed::turn_on(graph, library, node, effect).unwrap();
+            }
+            let NodeKind::Engram(dot) = bench.vizlet.graph.node(dots[0]).unwrap().kind else {
+                panic!("not an Engram");
+            };
+            let dot = bench.library.engram(dot).unwrap().clone();
+            let arrangement = arrangement.map(|kind| many_buttons::fitting(kind, 24, &dot, size));
+            let arrangement = arrangement.or((name == "on each other").then_some(piled));
+            if let Some(arrangement) = arrangement {
+                bench.edit_synapse(node, |synapse| {
+                    many_buttons::arrange(synapse, arrangement);
+                });
+            }
+            bench.runtime.library_changed();
+            bench.frame();
+            assert_eq!(bench.problems(), []);
+
+            let pressing = (0..200).map(|frame| {
+                let start = std::time::Instant::now();
+                press_number(&mut bench, 1 + frame % 24, (frame / 24) % 2 == 1);
+                start.elapsed().as_secs_f64() * 1000.0
+            });
+            let (worked_out, worst) = middle(pressing.collect());
+            println!("{name}, {side}: {worked_out:.3} ms to work out a press, {worst:.3} at worst");
+
+            for number in 1..=24 {
+                press_number(&mut bench, number, true);
+            }
+            let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
+            let lit = picture.soft.iter().filter(|(_, soft)| soft.glow.is_some());
+            assert_eq!(lit.map(|(layers, _)| layers.len()).sum::<usize>(), 24);
+            let mut screen = OffScreen::new([side as u32; 2]);
+            let needs = picture.soft.iter().map(|(_, soft)| Needs::of(soft));
+            let gl = std::sync::Arc::clone(screen.painter.gl());
+            let needs = needs.reduce(Needs::and).unwrap();
+            let gpu = GpuEffects::new(gl, [side as u32; 2], needs).unwrap();
+            let drawing = (0..60).map(|_| {
+                let start = std::time::Instant::now();
+                screen.draw(&gpu, picture);
+                // WHY: reading a pixel waits until the graphics card is done.
+                screen.pixel(0, 0);
+                start.elapsed().as_secs_f64() * 1000.0
+            });
+            let (drawn, worst) = middle(drawing.skip(10).collect());
+            println!("{name}, {side}: {drawn:.2} ms to draw, {worst:.2} at worst");
+            gpu.destroy();
+        }
+    }
+
     #[test]
     fn four_copies_make_range_rings_that_follow_the_window() {
         let mut bench = Bench::new();

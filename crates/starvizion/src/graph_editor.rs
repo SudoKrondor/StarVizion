@@ -16,6 +16,7 @@
 //! above the graph and in the Output Log. Every changed item is handed back to be saved.
 
 pub mod all_formulas;
+mod arrange_box;
 mod canvas_row;
 mod collapse;
 pub mod copies_box;
@@ -1335,6 +1336,8 @@ impl Document {
             vizlet: vizlet_id,
             drawn_in: DrawnIn::Graph(vizlet_id),
             anchors: HashMap::new(),
+            folded_wires: HashMap::new(),
+            wire_ends: HashMap::new(),
             synapse_ui: &mut self.synapse_ui,
             resizing: &mut self.resizing,
             titles: &mut self.titles,
@@ -1809,6 +1812,13 @@ impl Edits {
         }
     }
 
+    /// Adds `other`, with its items as [`Edits::keep_newest`] does.
+    fn merge_newest(&mut self, mut other: Edits) {
+        let items = std::mem::take(&mut other.items);
+        self.merge(other);
+        self.keep_newest(items);
+    }
+
     fn from_result(result: Result<(), GraphError>) -> Edits {
         match result {
             Ok(()) => Edits {
@@ -2202,6 +2212,11 @@ struct Viewer<'a> {
     drawn_in: DrawnIn,
     /// Where each pin of a Synapse or a device was drawn this frame by the half it is in.
     anchors: HashMap<(egui_snarl::NodeId, Side, usize), Pos2>,
+    /// Where the wires of the buttons start whose rows are folded away on a device's node, by their
+    /// outputs drawn so far this frame.
+    folded_wires: HashMap<OutPinId, Pos2>,
+    /// Where the wires to each input drawn so far this frame end.
+    wire_ends: HashMap<InPinId, Pos2>,
     /// What the Synapse nodes keep between frames.
     synapse_ui: &'a mut SynapseUi,
     /// A node being resized by an edge or a corner.
@@ -2944,6 +2959,11 @@ impl Viewer<'_> {
             if node.outputs[pin.id.output].role == PinRole::Body {
                 self.device_body(ui, snarl, pin.id.node);
             }
+            if let Some(&start) = self.folded_wires.get(&pin.id) {
+                let nib = node.outputs[pin.id.output].nib;
+                // WHY: hidden, so that a drag there takes the piece that stands for them all.
+                return PieceLook::hidden(nib, start);
+            }
             return self.placed_pin(snarl, pin.id.node, Side::Out, pin.id.output);
         }
         if node.source == Source::Vizlet {
@@ -2968,6 +2988,25 @@ impl Viewer<'_> {
         }
         let most = self.piece_width(ui, node, &node.outputs[pin.id.output].label);
         self.output_piece(ui, snarl, pin.id, most)
+    }
+
+    /// The inputs whose wires lie on the one from `from` to `to`, that one's included: those of the buttons folded
+    /// away in the same place that end in the same place.
+    fn drawn_as_one(
+        &self,
+        snarl: &Snarl<GraphNode>,
+        (from, to): (OutPinId, InPinId),
+    ) -> Vec<InPinId> {
+        let Some(start) = self.folded_wires.get(&from) else {
+            return vec![to];
+        };
+        let end = self.wire_ends.get(&to);
+        let same = snarl.wires().filter(|(other, into)| {
+            let is_from_there =
+                other.node == from.node && self.folded_wires.get(other) == Some(start);
+            is_from_there && into.node == to.node && self.wire_ends.get(into) == end
+        });
+        same.map(|(_, into)| into).collect()
     }
 
     /// Whether what comes out of `node` is a Signal, and one that is there now.
@@ -3146,6 +3185,7 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
         snarl: &mut Snarl<GraphNode>,
     ) -> impl SnarlPin + 'static {
         let look = self.input_look(pin, ui, snarl);
+        self.wire_ends.insert(pin.id, look.anchor);
         if !look.hidden {
             self.nibs.push(look.nib_rect());
         }
@@ -3168,8 +3208,10 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
         if !look.hidden {
             self.nibs.push(look.nib_rect());
         }
-        // WHY: a collapsed node's wires start at its edge, and the dashes run from there.
-        if !look.hidden || self.is_collapsed(&snarl[pin.id.node]) {
+        // WHY: a collapsed node's wires start at its edge, those of a folded group at its line, and the
+        // dashes run from there.
+        let is_folded = self.folded_wires.contains_key(&pin.id);
+        if !look.hidden || is_folded || self.is_collapsed(&snarl[pin.id.node]) {
             self.wire_starts.push(WireStart {
                 at: look.anchor,
                 nib: look.nib,
@@ -3218,8 +3260,15 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
         self.edits.merge(edits);
     }
 
-    fn disconnect(&mut self, _from: &OutPin, to: &InPin, snarl: &mut Snarl<GraphNode>) {
-        self.unwire(snarl, to.id);
+    /// Takes a wire off, or, where one is drawn for a folded group of buttons, all that it stands for.
+    fn disconnect(&mut self, from: &OutPin, to: &InPin, snarl: &mut Snarl<GraphNode>) {
+        let before = std::mem::take(&mut self.edits);
+        for to in self.drawn_as_one(snarl, (from.id, to.id)) {
+            self.unwire(snarl, to);
+        }
+        // WHY: a Synapse that lost many buttons is saved once.
+        let edits = std::mem::replace(&mut self.edits, before);
+        self.edits.merge_newest(edits);
     }
 
     fn drop_inputs(&mut self, pin: &InPin, snarl: &mut Snarl<GraphNode>) {
@@ -4755,6 +4804,8 @@ mod tests {
             vizlet: vizlet_id,
             drawn_in: DrawnIn::Graph(vizlet_id),
             anchors: HashMap::new(),
+            folded_wires: HashMap::new(),
+            wire_ends: HashMap::new(),
             synapse_ui: &mut bench.document.synapse_ui,
             resizing: &mut bench.document.resizing,
             titles: &mut bench.document.titles,

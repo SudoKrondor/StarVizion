@@ -2686,7 +2686,8 @@ mod tests {
     }
 
     #[test]
-    fn a_second_button_and_its_copy_are_one_undo_and_last_through_a_restart() {
+    fn a_second_button_and_how_the_copies_are_arranged_are_one_undo_each_and_last_through_a_restart()
+     {
         let mut bench = Bench::new("synapse-many-buttons");
         let (id, _, node) = a_synapse_in_its_tab(&mut bench);
         let stick = plug_in_a_stick(&mut bench);
@@ -2717,8 +2718,17 @@ mod tests {
         assert_eq!(now(&bench), one);
         drop_button(&mut bench, 2);
         let two = now(&bench);
-        bench.restart();
+
+        bench.click("Column");
+        let column = now(&bench);
+        assert!(!column.1.copies.text.contains("OffsetX"));
+        assert!(column.1.copies.text.contains("OffsetY"));
+        bench.undo();
         assert_eq!(now(&bench), two);
+        bench.click("Column");
+        assert_eq!(now(&bench), column);
+        bench.restart();
+        assert_eq!(now(&bench), column);
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! Many buttons on one WHEN PRESSED (D100): what StarVizion writes in the Multiplier box, so that the Synapse draws
 //! one copy of its top Engram for each button. The line `Pressed` picks each copy's own button, which the effects
-//! read by that name, and the lines under it put the copies in a ring:
+//! read by that name, and the lines under it put the copies in a ring, or in another [`Arrangement`]:
 //!
 //! ```text
 //! Capsule * 24
@@ -18,8 +18,9 @@
 
 use eframe::egui::Vec2;
 use starvizion_model::{Engram, FIELD_ROTATION, Synapse, WindowSize};
-use starvizion_starcalc::{MOST_COPIES, PRESSED};
+use starvizion_starcalc::{MOST_COPIES, PRESSED, rename_names};
 
+use crate::arrangement::{Arrangement, Kind};
 use crate::multiplier::{self, OFFSET_X, OFFSET_Y};
 use crate::synapse_check::suggest_name;
 use crate::{engram_formulas, vizlet_picture};
@@ -27,8 +28,25 @@ use crate::{engram_formulas, vizlet_picture};
 /// How far around the ring a copy is, from 0 to 1.
 const AROUND: &str = "Around";
 const AROUND_FORMULA: &str = "(copy - 1) / copies";
-/// The smallest ring, as a part of the window's shorter side.
-const SMALLEST_RING: f32 = 0.25;
+
+/// How the copies for the buttons are arranged, for the group on the node.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Arranged {
+    /// `None` if the box says nothing of where they are, or the user typed it.
+    pub now: Option<Arrangement>,
+    /// Why it cannot be changed, if it cannot.
+    pub refused: Option<&'static str>,
+    pub turns: Turns,
+}
+
+/// Whether the copies turn with their ring.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Turns {
+    Yes,
+    No,
+    /// Not by StarVizion, and why it leaves that as it is.
+    Refused(&'static str),
+}
 
 /// The block with StarVizion's `Pressed` line, by the lines of the text.
 struct Block<'a> {
@@ -85,24 +103,77 @@ impl<'a> Block<'a> {
             .map(|(name, _)| name)
     }
 
-    /// Whether `line` is one of those that make the ring, also with another radius.
-    fn makes_the_ring(&self, line: &str) -> bool {
-        let (Some((name, formula)), Some(around)) = (parts(line), self.around()) else {
+    /// The formulas of its lines called `name`.
+    fn formulas(&self, name: &str) -> impl Iterator<Item = &'a str> {
+        let lines = self.lines[self.start..self.end].iter();
+        let all = lines.filter_map(|line| parts(line));
+        all.filter(move |(called, _)| *called == name)
+            .map(|(_, formula)| formula)
+    }
+
+    /// Where it puts the copies: nowhere, in an arrangement, or, as an error, as the user typed it.
+    fn placed(&self) -> Result<Option<Arrangement>, ()> {
+        let mut offsets = [None; 2];
+        for (offset, name) in offsets.iter_mut().zip([OFFSET_X, OFFSET_Y]) {
+            let mut formulas = self.formulas(name);
+            *offset = formulas.next();
+            if formulas.next().is_some() {
+                return Err(());
+            }
+        }
+        if offsets == [None; 2] {
+            return Ok(None);
+        }
+        let arrangement = Arrangement::read(offsets, self.around());
+        arrangement.map(Some).ok_or(())
+    }
+
+    /// Whether `line` is one that StarVizion wrote to place or turn the copies.
+    fn is_placing(&self, line: &str) -> bool {
+        let Some((name, formula)) = parts(line) else {
             return false;
         };
-        let is_radius_and = |rest: &str| {
-            let radius = formula.strip_suffix(rest);
-            radius.is_some_and(|radius| radius.trim().parse::<f64>().is_ok())
-        };
         match name {
-            OFFSET_X => is_radius_and(&format!("* sin({around} * 2 * pi)")),
-            OFFSET_Y => is_radius_and(&format!("* cos({around} * 2 * pi)")),
-            FIELD_ROTATION => {
-                let turned = turning(around, false);
-                formula == turned || formula == turning(around, true)
-            }
-            _ => name == around,
+            OFFSET_X | OFFSET_Y => matches!(self.placed(), Ok(Some(_))),
+            FIELD_ROTATION => self.is_turning(formula),
+            _ => self.around() == Some(name),
         }
+    }
+
+    fn is_turning(&self, formula: &str) -> bool {
+        self.around().is_some_and(|around| {
+            [false, true]
+                .into_iter()
+                .any(|lies| formula == turning(around, lies))
+        })
+    }
+
+    /// Its lines with the copies as `arrangement` has them, turned by the line `turned`. `around` is the name of the
+    /// line that says how far around a copy is, which is left out if nothing reads it.
+    fn arranged(
+        &self,
+        around: &str,
+        arrangement: Arrangement,
+        turned: Option<&str>,
+    ) -> Vec<String> {
+        let own = |lines: &[&str]| -> Vec<String> {
+            let kept = lines.iter().filter(|line| !self.is_placing(line));
+            kept.map(|&line| line.to_owned()).collect()
+        };
+        let before = own(&self.lines[self.start..=self.pressed]);
+        let after = own(&self.lines[self.pressed + 1..self.end]);
+        let offsets = [OFFSET_X, OFFSET_Y]
+            .into_iter()
+            .zip(arrangement.offsets(around));
+        let mut placing: Vec<String> = offsets
+            .filter_map(|(name, formula)| Some(format!("  {name} = {}", formula?)))
+            .collect();
+        placing.extend(turned.map(|formula| format!("  {FIELD_ROTATION} = {formula}")));
+        let mut all = before.iter().chain(&placing).chain(&after);
+        if all.any(|line| reads(line, around)) {
+            placing.insert(0, format!("  {around} = {AROUND_FORMULA}"));
+        }
+        [before, placing, after].concat()
     }
 
     /// The text with `inside` in the place of its lines.
@@ -133,6 +204,13 @@ impl<'a> Block<'a> {
         lines[self.pressed - self.start] = picking(names);
         lines
     }
+}
+
+/// Whether the formula of `line` reads `name`.
+fn reads(line: &str, name: &str) -> bool {
+    let formula = parts(line).map(|(_, formula)| formula);
+    // WHY: only whole names count, not one in quoted text, and that is what a rename looks for.
+    formula.is_some_and(|formula| rename_names(formula, &[(name, "copy")]).is_some())
 }
 
 /// The formula that turns a copy as far as it is around the ring; `lies`: the Engram lies on its side, and so
@@ -189,20 +267,82 @@ pub fn write(
             called[0]
         ));
     }
-    let around = suggest_name(AROUND, synapse);
-    let radius = radius(engram, size);
-    let block = [
-        format!("{} * {}", called[0], names.len()),
-        picking(names),
-        format!("  {around} = {AROUND_FORMULA}"),
-        format!("  {OFFSET_X} = {radius} * sin({around} * 2 * pi)"),
-        format!("  {OFFSET_Y} = -{radius} * cos({around} * 2 * pi)"),
-    ];
+    let block = [format!("{} * {}", called[0], names.len()), picking(names)];
     let mut text = multiplier::before_a_block(&copies.text);
     text.push_str(&block.join("\n"));
     synapse.copies.text = text;
     synapse.copies.on = true;
+    arrange(synapse, fitting(Kind::Ring, names.len(), engram, size));
     Ok(())
+}
+
+/// How the copies for the buttons of `synapse` are arranged; `None` if its box picks no buttons.
+pub fn arranged(synapse: &Synapse) -> Option<Arranged> {
+    let block = Block::find(&synapse.copies.text)?;
+    let placed = block.placed();
+    let refused = if !synapse.copies.on {
+        Some("Copies is switched off, so there is nothing to arrange")
+    } else if placed.is_err() {
+        Some(
+            "The Multiplier box has an OffsetX or OffsetY of your own, which stays as it is. Take it out there to \
+             arrange the copies here",
+        )
+    } else {
+        None
+    };
+    Some(Arranged {
+        now: placed.ok().flatten(),
+        refused,
+        turns: turns(synapse, &block),
+    })
+}
+
+fn turns(synapse: &Synapse, block: &Block) -> Turns {
+    let mut formulas = block.formulas(FIELD_ROTATION).peekable();
+    if formulas.peek().is_some() {
+        return if formulas.all(|formula| block.is_turning(formula)) {
+            Turns::Yes
+        } else {
+            Turns::Refused("The Multiplier box has a Rotation of your own, which stays as it is")
+        };
+    }
+    let slots = &synapse.slots;
+    if slots.formula(FIELD_ROTATION).is_some() || slots.row(FIELD_ROTATION).next().is_some() {
+        return Turns::Refused(
+            "Rotation has a Signal, a value or a formula already, which stays as it is",
+        );
+    }
+    Turns::No
+}
+
+/// `kind` for `count` copies of `engram`, so that they fit a window of `size`.
+pub fn fitting(kind: Kind, count: usize, engram: &Engram, size: WindowSize) -> Arrangement {
+    kind.fitting(count, size_of(engram, size), size)
+}
+
+/// Arranges the copies for the buttons of `synapse`. In a ring they turn with it as before; out of one they are
+/// upright. Where the user placed them nothing is changed.
+pub fn arrange(synapse: &mut Synapse, arrangement: Arrangement) {
+    let is_ring = arrangement.kind() == Kind::Ring;
+    rewrite(synapse, |block, around| {
+        let turned = block
+            .formulas(FIELD_ROTATION)
+            .find(|formula| is_ring && block.is_turning(formula));
+        let is_free = block.placed().is_ok();
+        is_free.then(|| block.arranged(around, arrangement, turned))
+    });
+}
+
+/// Writes the lines that `lines` gives for the block of `synapse` for its buttons in its place, if it has one. `lines`
+/// also gets the name of the line that says how far around a copy is, or the one it is to have.
+fn rewrite(synapse: &mut Synapse, lines: impl FnOnce(&Block, &str) -> Option<Vec<String>>) {
+    let Some(block) = Block::find(&synapse.copies.text) else {
+        return;
+    };
+    let around = (block.around()).map_or_else(|| suggest_name(AROUND, synapse), str::to_owned);
+    if let Some(lines) = lines(&block, &around) {
+        synapse.copies.text = block.replaced(&lines);
+    }
 }
 
 /// Gives the block of `synapse` for its buttons one copy for each of those called `names`. Returns whether there is
@@ -221,35 +361,32 @@ fn size_of(engram: &Engram, size: WindowSize) -> Vec2 {
     vizlet_picture::size_of(&engram, size).unwrap_or(Vec2::ZERO)
 }
 
-/// From the middle of the window to the middle of each copy, so that the ring just fits.
-fn radius(engram: &Engram, size: WindowSize) -> f32 {
-    let shorter = size.width().min(size.height());
-    let fits = (shorter - size_of(engram, size).max_elem()) / 2.0;
-    fits.max(shorter * SMALLEST_RING).floor()
-}
-
 /// Whether the copies of `engram` are to turn with the ring: one as wide as it is tall looks better upright (ours).
-pub fn turns(engram: &Engram, size: WindowSize) -> bool {
+pub fn looks_turned(engram: &Engram, size: WindowSize) -> bool {
     let drawn = size_of(engram, size);
     (drawn.x - drawn.y).abs() >= 1.0
 }
 
-/// Turns the copies of `engram` in the box of `synapse` with the ring. The Synapse has a Kinesis with Rotation
-/// In Synapse.
+/// Turns the copies of `engram` in the box of `synapse` with their ring. The Synapse has a Kinesis with Rotation
+/// In Synapse. A Rotation of the user's in the box stays.
 pub fn turn(synapse: &mut Synapse, engram: &Engram, size: WindowSize) {
-    let Some(block) = Block::find(&synapse.copies.text) else {
-        return;
-    };
-    let Some(around) = block.around() else {
-        return;
-    };
     let drawn = size_of(engram, size);
-    let mut lines: Vec<String> = (block.lines[block.start..block.end].iter())
-        .map(|&line| line.to_owned())
-        .collect();
-    let turning = turning(around, drawn.x > drawn.y);
-    lines.push(format!("  {FIELD_ROTATION} = {turning}"));
-    synapse.copies.text = block.replaced(&lines);
+    rewrite(synapse, |block, around| {
+        let ring = block.placed().ok()??;
+        let mut now = block.formulas(FIELD_ROTATION);
+        if now.any(|formula| !block.is_turning(formula)) {
+            return None;
+        }
+        let turned = turning(around, drawn.x > drawn.y);
+        Some(block.arranged(around, ring, Some(&turned)))
+    });
+}
+
+/// The copies in the box of `synapse` stay upright in their ring.
+pub fn stop_turning(synapse: &mut Synapse) {
+    rewrite(synapse, |block, around| {
+        Some(block.arranged(around, block.placed().ok()??, None))
+    });
 }
 
 /// Takes what StarVizion wrote for its buttons out of the box of `synapse`. A block with a line of the user's stays,
@@ -261,7 +398,7 @@ pub fn clear(synapse: &mut Synapse) {
     let inside = block.start + 1..block.end;
     let is_ours = |at: usize| {
         let line = block.lines[at];
-        at == block.pressed || line.trim().is_empty() || block.makes_the_ring(line)
+        at == block.pressed || line.trim().is_empty() || block.is_placing(line)
     };
     let left: Vec<String> = if inside.clone().all(is_ours) {
         Vec::new()
@@ -274,14 +411,14 @@ pub fn clear(synapse: &mut Synapse) {
     synapse.copies.text = text;
 }
 
-/// `synapse` drawing only the copy of the button called `name`, where the Engram is without a ring; `None` if its box
-/// picks no buttons.
+/// `synapse` drawing only the copy of the button called `name`, where the Engram is without an arrangement; `None`
+/// if its box picks no buttons.
 pub fn only_one(synapse: &Synapse, name: &str) -> Option<Synapse> {
     let block = Block::find(&synapse.copies.text)?;
     let mut lines = block.for_buttons(&[name]);
     // WHY: a line of the user's may read how far around a copy is.
     let is_around = |line: &str| parts(line).map(|(name, _)| name) == block.around();
-    lines.retain(|line| is_around(line) || !block.makes_the_ring(line));
+    lines.retain(|line| is_around(line) || !block.is_placing(line));
     let mut one = synapse.clone();
     one.copies.text = block.replaced(&lines);
     Some(one)
@@ -306,7 +443,7 @@ mod tests {
         let mut synapse = Synapse::new("Keys");
         let engram = engram(preset);
         write(&mut synapse, names, &[&engram], window()).unwrap();
-        if turns(&engram, window()) {
+        if looks_turned(&engram, window()) {
             turn(&mut synapse, &engram, window());
         }
         synapse
@@ -398,6 +535,111 @@ mod tests {
         let many: Vec<&str> = many.iter().map(String::as_str).collect();
         let reason = write(&mut synapse, &many, &[&capsule], window()).unwrap_err();
         assert!(reason.contains("101 buttons"), "{reason}");
+    }
+
+    fn text_after(change: impl FnOnce(&mut Synapse)) -> String {
+        let mut synapse = written("Capsule", &["Fire", "Trigger"]);
+        change(&mut synapse);
+        synapse.copies.text
+    }
+
+    const ROW: Arrangement = Arrangement::Row { spacing: 40.0 };
+
+    #[test]
+    fn another_arrangement_takes_the_place_of_the_ring_and_of_its_turning() {
+        let text = text_after(|synapse| arrange(synapse, ROW));
+        assert_eq!(
+            text,
+            "Capsule * 2\n  \
+             Pressed = pick(copy, Fire, Trigger)\n  \
+             OffsetX = 40 * (copy - (copies + 1) / 2)"
+        );
+        let mut synapse = written("Capsule", &["Fire", "Trigger"]);
+        let before = synapse.clone();
+        for kind in Kind::ALL {
+            let arrangement = fitting(kind, 2, &engram("Capsule"), window());
+            arrange(&mut synapse, arrangement);
+            let arranged = arranged(&synapse).unwrap();
+            assert_eq!((arranged.now, arranged.refused), (Some(arrangement), None));
+        }
+        arrange(&mut synapse, Arrangement::Ring { radius: 120.0 });
+        assert_eq!(arranged(&synapse).unwrap().turns, Turns::No);
+        turn(&mut synapse, &engram("Capsule"), window());
+        assert_eq!(synapse, before);
+    }
+
+    #[test]
+    fn a_new_radius_leaves_the_turning_and_the_switch_leaves_the_radius() {
+        let wide = Arrangement::Ring { radius: 80.0 };
+        let mut synapse = written("Capsule", &["Fire", "Trigger"]);
+        let ring = synapse.copies.text.clone();
+        arrange(&mut synapse, wide);
+        assert_eq!(synapse.copies.text, ring.replace("120", "80"));
+        stop_turning(&mut synapse);
+        assert!(!synapse.copies.text.contains("Rotation"));
+        let now = arranged(&synapse).unwrap();
+        assert_eq!((now.now, now.turns), (Some(wide), Turns::No));
+    }
+
+    #[test]
+    fn the_users_other_lines_and_blocks_stay_and_so_does_what_they_read() {
+        let text = text_after(|synapse| {
+            synapse.copies.text += "\n  Width = 60 + Around\n\nDot * 4\n  OffsetX = copy";
+            arrange(synapse, ROW);
+        });
+        assert_eq!(
+            text,
+            "Capsule * 2\n  \
+             Pressed = pick(copy, Fire, Trigger)\n  \
+             Around = (copy - 1) / copies\n  \
+             OffsetX = 40 * (copy - (copies + 1) / 2)\n  \
+             Width = 60 + Around\n\nDot * 4\n  OffsetX = copy"
+        );
+    }
+
+    #[test]
+    fn where_the_user_placed_or_turned_the_copies_it_says_so_and_changes_nothing() {
+        let mut synapse = written("Capsule", &["Fire", "Trigger"]);
+        let ring = synapse.copies.text.clone();
+        synapse.copies.text = ring.replace("OffsetX = 120", "OffsetX = 60");
+        let before = synapse.clone();
+        let now = arranged(&synapse).unwrap();
+        assert!(now.now.is_none() && now.refused.unwrap().contains("of your own"));
+        arrange(&mut synapse, ROW);
+        stop_turning(&mut synapse);
+        turn(&mut synapse, &engram("Capsule"), window());
+        assert_eq!(synapse, before);
+
+        synapse.copies.text = ring.replace("- 90", "+ Axis1 * 20");
+        let now = arranged(&synapse).unwrap();
+        assert!(now.refused.is_none() && matches!(now.turns, Turns::Refused(_)));
+        arrange(&mut synapse, ROW);
+        let turned = "Rotation = kinesis.Rotation + Around * 360 + Axis1 * 20";
+        assert!(synapse.copies.text.contains(turned), "it stays");
+        assert!(synapse.copies.text.contains("Around = "), "it is read");
+
+        let mut synapse = written("Circle", &["Fire", "Trigger"]);
+        assert_eq!(arranged(&synapse).unwrap().turns, Turns::No);
+        (synapse.slots).set_formula(FIELD_ROTATION, Some("45"));
+        assert!(matches!(
+            arranged(&synapse).unwrap().turns,
+            Turns::Refused(_)
+        ));
+        synapse.copies.on = false;
+        assert!(arranged(&synapse).unwrap().refused.is_some());
+        assert_eq!(arranged(&Synapse::new("Keys")), None);
+    }
+
+    #[test]
+    fn it_takes_out_every_arrangement_and_one_copy_is_without() {
+        for kind in Kind::ALL {
+            let mut synapse = written("Capsule", &["Fire", "Trigger"]);
+            arrange(&mut synapse, fitting(kind, 2, &engram("Capsule"), window()));
+            let one = only_one(&synapse, "Fire").unwrap();
+            assert!(!one.copies.text.contains("Offset"), "{kind:?}");
+            clear(&mut synapse);
+            assert_eq!(synapse.copies, starvizion_model::Copies::default());
+        }
     }
 
     #[test]

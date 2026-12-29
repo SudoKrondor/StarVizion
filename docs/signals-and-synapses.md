@@ -327,7 +327,7 @@ no input pins. A Synapse is where it is moved and changed:
   while it is pressed: Fill in, Change colour, Light up, Brighten, Grow, Appear. Each fills its rows with formulas that read the button by name, such as
   `OuterGlow = Fire ? 1 : glia.OuterGlow`, and switches on what it needs In Synapse. A row with something of the user's on it is left alone.
 - **Many buttons, one look** (*Refactor slice 40a, [D100](DECISIONS.md#d100-one-look-for-many-buttons)*): with several buttons on WHEN PRESSED, the Synapse draws its top Engram once for each, in a ring at
-  first. The effects read `Pressed`, the button of the copy being drawn: `OuterGlow = Pressed ? 1 : glia.OuterGlow`. StarVizion writes the Multiplier box for it, with
+  first, or in a row, a column or a grid. The effects read `Pressed`, the button of the copy being drawn: `OuterGlow = Pressed ? 1 : glia.OuterGlow`. StarVizion writes the Multiplier box for it, with
   `Pressed = pick(copy, Button1, Button2, ...)`.
 - **Rows in degrees or pixels** (*2026-12-28, [D95](DECISIONS.md#d95-a-signal-on-a-row-in-degrees-or-pixels-works-without-a-formula)*): how far the
   Signal goes has a box on the row, which writes it into the formula. Rotation also has a round button that turns the other way. For a

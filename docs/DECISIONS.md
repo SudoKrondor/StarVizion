@@ -1610,7 +1610,8 @@ Kinesis piece is a cross and the Plugin piece round and orange.
 
 **Chosen for the plan**
 
-- The same device can stand in a graph more than once. A folded section still shows the Signals that have a wire. A
+- The same device can stand in a graph more than once. A folded section still shows the Signals that have a wire
+  (*since slice 40a* the axes only: folded buttons have one wire together, [D100](#d100-one-look-for-many-buttons)). A
   folded group has a light that is on while a button in it is pressed. Device Info starts folded.
 - How it is saved, the names of the Signals in use included.
 
@@ -3216,7 +3217,7 @@ In code: `crates/starvizion/src/when_pressed.rs`, `crates/starvizion/src/graph_e
 ## D100. One look for many buttons
 
 *Krondor, 2026-12-28: a stick has two dozen buttons that look and behave the same, and all of it had to be made again for each. Krondor approved the plan with its five picks
-(marked). The rest is **(ours)**, for Alan and Krondor to change. Part 1 is built in Refactor slice 40a; part 2 is Arrange and one wire for a folded group.*
+(marked). The rest is **(ours)**, for Alan and Krondor to change. Built in Refactor slice 40a: part 1, and part 2, which is Arrange and one wire for a folded group.*
 
 **All the buttons of a stick are dragged onto a Synapse at once,** by the piece at the right of BUTTONS on its node, or of one group of eight. The Synapse then draws its Engram once
 for each button. The look is set once, in WHEN PRESSED ([D99](#d99-when-pressed-one-button-and-what-the-drawing-does)), and each copy follows its own button.
@@ -3250,6 +3251,29 @@ Capsule * 24
 - **A device that is missing** has no such piece. Its buttons that are plugged in count as off.
 - **The two pictures show one copy,** without the ring, as they are about the look.
 
-**Not there:** places are in pixels, so the ring does not follow a window whose size is changed. Slice 40b settles that.
+**Arrange** (*part 2, 2026-12-28; Krondor approved the plan and the four picks marked*) is under the effects in WHEN PRESSED, once there is a copy for each button:
 
-In code: `crates/starvizion/src/many_buttons.rs`, `when_pressed.rs` and `graph_editor/when_pressed_box.rs`; `pick` and `Pressed` in `crates/starcalc`.
+- **Ring, Row, Column and Grid,** the one in use lit, with number boxes: the radius; the spacing; or the columns and the spacing across and down. All in pixels.
+- **It is read back from `OffsetX` and `OffsetY`,** so nothing else is kept. A row is `OffsetX = 40 * (copy - (copies + 1) / 2)`. A grid counts from `copy`, as the count stays plain (`* 23`):
+
+```
+  OffsetX = 40 * ((copy - 1) % 6 - 2.5)
+  OffsetY = 30 * (floor((copy - 1) / 6) - (ceiling(copies / 6) - 1) / 2)
+```
+
+- **Another arrangement starts so that the copies fit the window** (*Krondor*), a little apart if there is room. The numbers of the one before are not remembered; Undo brings them back.
+- **"Turn with the ring"** is a switch, for a ring only. In a row, a column or a grid the copies are upright, and a ring picked again turns as the first one does.
+- **What the user typed stays** (*Krondor*). An `OffsetX` or `OffsetY` of the user's makes Arrange grey, with the reason, and so does a box that is switched off. A `Rotation` of the user's, in the box or
+  on the row, makes only the switch grey. Other lines, such as `Width = 60 + copy`, stay and are in the way of nothing.
+
+**One wire for buttons that are folded away** (*Krondor*), on a device's node: they all start at the line of their group, or of BUTTONS, and wires that lie on each other are drawn once. This changes
+[D64](#d64-a-device-is-one-node) for buttons: their rows fold away also with a wire, a single one too (*Krondor*). Axes, "In use only" and a missing device stay as they were.
+**A right-click on that wire** takes off every button it stands for, in one Undo (*Krondor*).
+
+**Measured** in a release build on Krondor's Linux computer, 24 round copies, all lit with an outer glow: 0.1 ms to work out a press, and 0.6 to 1.8 ms to draw them, 4.9 ms at worst, in windows of
+300 and 1000 pixels, also with all of them on each other. The test that prints it is `twenty_four_lit_copies`.
+
+**Not there:** places are in pixels, so the copies do not follow a window whose size is changed. The last line of a grid starts at the left. Slice 40b settles both.
+
+In code: `crates/starvizion/src/many_buttons.rs`, `arrangement.rs`, `when_pressed.rs`, `graph_editor/when_pressed_box.rs` and `graph_editor/arrange_box.rs`; `graph_editor/device_node.rs` and
+`graph_editor/wires.rs` for the wire; `pick` and `Pressed` in `crates/starcalc`.
