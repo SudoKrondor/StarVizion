@@ -1,21 +1,27 @@
-//! WHEN PRESSED on a Synapse (D99): one button, and what the drawing does while it is pressed. Each
+//! WHEN PRESSED on a Synapse (D99): a button, and what the drawing does while it is pressed. Each
 //! [`Effect`] fills rows of the Synapse with the formulas a button dropped on them would get (D98), which read
 //! that one button by its name, and switches on the In Synapse switches it needs. Nothing else is kept: which
 //! effects are on is read back from the formulas.
+//!
+//! With several buttons the Synapse draws a copy for each (D100), and the effects read `Pressed`, which is each
+//! copy's own button. What that takes in the Multiplier box is in `many_buttons.rs`.
 //!
 //! Plain data, tested without a window. The group on the node is `graph_editor/when_pressed_box.rs`.
 
 use starvizion_model::{
     Endpoint, Engram, FIELD_COLOUR, FIELD_FILL, FIELD_OPACITY, FIELD_OUTER_GLOW, FIELD_OUTLINE_ON,
     FIELD_SCALE_X, FIELD_SCALE_Y, FIELD_VISIBLE, Graph, Item, Library, NodeId, Port, RowInput,
-    Shape, Synapse, ValueInput, ValueType,
+    Shape, Synapse, ValueInput, ValueType, WindowSize,
 };
+use starvizion_starcalc::{self as starcalc, PRESSED};
 
 use crate::button_values::ButtonValues;
+use crate::many_buttons;
+use crate::multiplier;
 use crate::synapse_check::{PluggedNodes, engram_takes, suggest_name};
 use crate::synapse_rows::{self, NodeOf, NodeValue, PropertyRow};
 
-/// The name of the row the button is on, among the Synapse's rows ([`RowInput::field`]). No Engram has a
+/// The name of the row the buttons are on, among the Synapse's rows ([`RowInput::field`]). No Engram has a
 /// property called so, and formulas cannot read it.
 pub const WHEN_PRESSED: &str = "WhenPressed";
 
@@ -111,11 +117,29 @@ impl Effect {
     }
 }
 
-/// The input of the button on WHEN PRESSED.
-pub fn button_on(synapse: &Synapse) -> Option<&ValueInput> {
-    let row = synapse.slots.row(WHEN_PRESSED).next()?;
-    let mut inputs = synapse.inputs().iter();
-    inputs.find(|input| input.id() == row.input)
+/// The inputs of the buttons on WHEN PRESSED, one for each copy.
+pub fn buttons_on(synapse: &Synapse) -> impl Iterator<Item = &ValueInput> {
+    let rows = synapse.slots.row(WHEN_PRESSED);
+    rows.filter_map(|row| {
+        let mut inputs = synapse.inputs().iter();
+        inputs.find(|input| input.id() == row.input)
+    })
+}
+
+/// What the effects of `synapse` read: its one button by name, or [`PRESSED`]. `None` without a button.
+fn read_as(synapse: &Synapse) -> Option<&str> {
+    let mut buttons = buttons_on(synapse);
+    let first = buttons.next()?;
+    let has_copies = buttons.next().is_some() || many_buttons::is_picking(synapse);
+    Some(if has_copies { PRESSED } else { &first.name })
+}
+
+/// What the formula an effect put on the row driving `field` reads: [`PRESSED`] or its button. `None` if none did.
+pub fn read_by<'a>(synapse: &'a Synapse, field: &str) -> Option<&'a str> {
+    let formula = synapse.slots.formula(field)?;
+    let first = buttons_on(synapse).next()?;
+    let mut names = [PRESSED, first.name.as_str()].into_iter();
+    names.find(|name| is_effects(name, field, formula))
 }
 
 /// Whether what the row driving `field` of `synapse` has is what an effect put there.
@@ -127,12 +151,12 @@ fn use_of(synapse: &Synapse, field: &str) -> Use {
     if synapse.slots.row(field).next().is_some() {
         return Use::User;
     }
-    let Some(formula) = synapse.slots.formula(field) else {
+    if synapse.slots.formula(field).is_none() {
         return Use::Free;
-    };
-    match button_on(synapse) {
-        Some(button) if is_effects(&button.name, field, formula) => Use::Effect,
-        _ => Use::User,
+    }
+    match read_by(synapse, field) {
+        Some(_) => Use::Effect,
+        None => Use::User,
     }
 }
 
@@ -207,25 +231,30 @@ pub fn first_effect(graph: &Graph, library: &Library, node: NodeId) -> Option<Ef
         .find(|&effect| state(effect) == State::Off)
 }
 
-/// Plugs the button at `from`, called `label`, onto WHEN PRESSED of the Synapse at `node`. One whose source has
-/// gone gives its place, and its effects, to the new one. Returns the Synapse, already in the library.
+/// Plugs `buttons`, each with its name, onto WHEN PRESSED of the Synapse at `node`, beside those that are there. One
+/// whose source has gone gives its place, and its effects, to a new one. With more than one the Synapse draws a copy
+/// for each, in a ring that fits a window of `size` (D100). Returns the Synapse, already in the library.
 ///
 /// # Errors
 ///
-/// Why it was refused; nothing is changed. It is no button, there is one already, or nothing is drawn yet.
+/// Why it was refused; nothing is changed. One is no button, they are all there already, nothing is drawn yet, or
+/// what is drawn cannot be copied ([`many_buttons::write`]).
 pub fn plug(
     graph: &mut Graph,
     library: &mut Library,
     node: NodeId,
-    (from, label): (Endpoint, &str),
+    buttons: &[(Endpoint, String)],
+    size: WindowSize,
 ) -> Result<Synapse, String> {
     let before = synapse_rows::synapse_at(graph, library, node)?;
-    if synapse_rows::value_type_at(graph, library, from)? != ValueType::Boolean {
-        return Err(
-            "WHEN PRESSED takes a button. An axis goes onto the row it moves, such as Position X, \
-             Rotation or Width"
-                .to_owned(),
-        );
+    for (from, _) in buttons {
+        if synapse_rows::value_type_at(graph, library, *from)? != ValueType::Boolean {
+            return Err(
+                "WHEN PRESSED takes a button. An axis goes onto the row it moves, such as \
+                 Position X, Rotation or Width"
+                    .to_owned(),
+            );
+        }
     }
     if synapse_rows::engrams_reaching(graph, node, library).is_empty() {
         return Err("drop an Engram on it first, then the button".to_owned());
@@ -234,31 +263,85 @@ pub fn plug(
         node,
         port: Port::Pin(input),
     };
+    let wired_from = |input| {
+        let mut wires = graph.wires().iter();
+        let wire = wires.find(|wire| wire.to == end(input));
+        wire.map(|wire| wire.from)
+    };
+    let (sourceless, wired): (Vec<_>, Vec<_>) = buttons_on(&before)
+        .map(|button| (button.id(), wired_from(button.id())))
+        .partition(|(_, from)| from.is_none());
+    let is_on_it = |from: Endpoint| wired.iter().any(|(_, on_it)| *on_it == Some(from));
+    let new = buttons.iter().filter(|(from, _)| !is_on_it(*from));
+    let new: Vec<&(Endpoint, String)> = new.collect();
+    if new.is_empty() {
+        return Err(match buttons {
+            [(_, label)] => format!("{label} is on WHEN PRESSED already"),
+            _ => "these buttons are all on WHEN PRESSED already".to_owned(),
+        });
+    }
     let mut synapse = before.clone();
-    let input = match button_on(&before) {
-        Some(button) if graph.wires().iter().any(|wire| wire.to == end(button.id())) => {
-            return Err(format!(
-                "{} is on WHEN PRESSED already: drop {label} on its name to put it in its place",
-                button.name
-            ));
-        }
-        Some(button) => button.id(),
-        None => {
-            let input = synapse.add_input(&suggest_name(label, &before), ValueType::Boolean);
+    let mut free = sourceless.into_iter().map(|(input, _)| input);
+    let mut wires = Vec::with_capacity(new.len());
+    for (from, label) in new {
+        let input = free.next().unwrap_or_else(|| {
+            let input = synapse.add_input(&suggest_name(label, &synapse), ValueType::Boolean);
             synapse.slots.rows.push(RowInput {
                 field: WHEN_PRESSED.to_owned(),
                 input,
                 inverted: false,
             });
             input
-        }
-    };
+        });
+        wires.push((*from, end(input)));
+    }
+    if read_as(&synapse) == Some(PRESSED) {
+        let straight = multiplier::straight_engrams(graph, node, library);
+        draw_for_each(&mut synapse, &straight, size)?;
+    }
     library.insert_synapse(synapse.clone());
-    if let Err(error) = graph.connect(from, end(input), library) {
-        library.insert_synapse(before);
-        return Err(error.to_string());
+    let unwired = graph.clone();
+    for (from, to) in wires {
+        if let Err(error) = graph.connect(from, to, library) {
+            *graph = unwired;
+            library.insert_synapse(before);
+            return Err(error.to_string());
+        }
     }
     Ok(synapse)
+}
+
+/// Makes `synapse`, with `straight` plugged straight in, draw a copy for each of its buttons, whose own button the
+/// effects follow.
+fn draw_for_each(
+    synapse: &mut Synapse,
+    straight: &[&Engram],
+    size: WindowSize,
+) -> Result<(), String> {
+    let names: Vec<String> = buttons_on(synapse)
+        .map(|button| button.name.clone())
+        .collect();
+    let called: Vec<&str> = names.iter().map(String::as_str).collect();
+    many_buttons::write(synapse, &called, straight, size)?;
+    let fields = Effect::ALL.iter().flat_map(|effect| effect.fields());
+    for field in fields.chain([&FIELD_OUTLINE_ON]) {
+        if read_by(synapse, field) == Some(&names[0])
+            && let Some(formula) = synapse.slots.formula(field)
+        {
+            let formula = starcalc::rename_names(formula, &[(&names[0], PRESSED)]);
+            synapse.slots.set_formula(field, formula.as_deref());
+        }
+    }
+    Ok(())
+}
+
+/// Takes the copy of a button that `synapse` lost, one of several, out of what it draws.
+pub fn follow_lost_button(synapse: &mut Synapse) {
+    let names: Vec<String> = buttons_on(synapse)
+        .map(|button| button.name.clone())
+        .collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    many_buttons::pick_from(synapse, &names);
 }
 
 /// Turns `effect` on for the button of the Synapse at `node`: switches on what it needs In Synapse, and fills its
@@ -275,7 +358,7 @@ pub fn turn_on(
     effect: Effect,
 ) -> Result<Vec<Item>, String> {
     let mut synapse = synapse_rows::synapse_at(graph, library, node)?;
-    let Some(button) = button_on(&synapse).map(|button| button.name.clone()) else {
+    let Some(button) = read_as(&synapse).map(str::to_owned) else {
         return Err("drop a button on WHEN PRESSED first".to_owned());
     };
     let engrams = synapse_rows::engrams_reaching(graph, node, library);
@@ -414,11 +497,12 @@ pub fn turn_off(synapse: &mut Synapse, effect: Effect) {
     }
 }
 
-/// Takes every effect off `synapse`.
-pub fn turn_all_off(synapse: &mut Synapse) {
+/// Takes every effect off `synapse`, and the copies it draws for its buttons.
+pub fn clear(synapse: &mut Synapse) {
     for effect in Effect::ALL {
         turn_off(synapse, effect);
     }
+    many_buttons::clear(synapse);
 }
 
 #[cfg(test)]
@@ -454,6 +538,10 @@ mod tests {
         }
     }
 
+    fn window() -> WindowSize {
+        WindowSize::new(300.0, 300.0).unwrap()
+    }
+
     impl Bench {
         fn new(presets: &[&str]) -> Bench {
             let (mut graph, mut library) = (Graph::default(), Library::default());
@@ -486,7 +574,7 @@ mod tests {
                 graph.connect(fixed(from), to, &library).unwrap();
             }
             let device = DeviceIdentity::new(0x231d, 0x0200, None, "a");
-            let stick = NodeKind::Device(DeviceNode::new(device, "Stick", 1, 2));
+            let stick = NodeKind::Device(DeviceNode::new(device, "Stick", 1, 120));
             let stick = add(&mut graph, &library, stick);
             Bench {
                 graph,
@@ -513,7 +601,24 @@ mod tests {
         fn plug(&mut self, kind: SignalKind, number: u16, label: &str) -> Result<Synapse, String> {
             let from = self.signal(kind, number);
             let (graph, library) = (&mut self.graph, &mut self.library);
-            plug(graph, library, self.synapse, (from, label))
+            let buttons = [(from, label.to_owned())];
+            plug(graph, library, self.synapse, &buttons, window())
+        }
+
+        /// The first `count` buttons of the stick at once, as its BUTTONS gives them.
+        fn plug_all(&mut self, count: u16) -> Result<Synapse, String> {
+            let buttons: Vec<_> = (1..=count)
+                .map(|at| (self.signal(SignalKind::Button, at), format!("Button{at}")))
+                .collect();
+            let (graph, library) = (&mut self.graph, &mut self.library);
+            plug(graph, library, self.synapse, &buttons, window())
+        }
+
+        /// The names on WHEN PRESSED, in order.
+        fn names(&self) -> Vec<String> {
+            let synapse = self.synapse();
+            let names = buttons_on(&synapse).map(|button| button.name.clone());
+            names.collect()
         }
 
         fn plug_on_row(&mut self, field: &str, number: u16) -> Result<Synapse, String> {
@@ -575,7 +680,11 @@ mod tests {
         }
 
         fn unplug(&mut self) {
-            let button = button_on(&self.synapse()).unwrap().id();
+            self.unplug_at(0);
+        }
+
+        fn unplug_at(&mut self, at: usize) {
+            let button = buttons_on(&self.synapse()).nth(at).unwrap().id();
             let (graph, library) = (&mut self.graph, &mut self.library);
             synapse_rows::unplug_signal(graph, library, self.synapse, button).unwrap();
         }
@@ -736,7 +845,7 @@ mod tests {
     }
 
     #[test]
-    fn only_one_button_goes_on_it_and_no_axis() {
+    fn a_button_goes_on_it_once_and_no_axis() {
         let mut bench = Bench::new(&["Circle"]);
         let before = bench.synapse();
         let refused = bench.plug(SignalKind::Axis, 1, "Roll").unwrap_err();
@@ -744,7 +853,7 @@ mod tests {
         assert_eq!(bench.synapse(), before);
         bench.plug(SignalKind::Button, 1, "Fire").unwrap();
         let before = bench.synapse();
-        assert!(bench.plug(SignalKind::Button, 2, "Trigger").is_err());
+        assert!(bench.plug(SignalKind::Button, 1, "Fire").is_err());
         assert_eq!(bench.synapse(), before);
         assert_eq!(bench.wires_from_the_stick(), 1);
 
@@ -786,7 +895,7 @@ mod tests {
         let mut bench = Bench::with_button(&["Circle"]);
         bench.on(Effect::LightUp).unwrap();
         bench.drop_rows();
-        assert!(button_on(&bench.synapse()).is_some());
+        assert_eq!(bench.names(), ["Fire"]);
         let object = bench.synapse().objects()[0];
         bench.graph.disconnect(Endpoint {
             node: bench.synapse,
@@ -806,5 +915,133 @@ mod tests {
         assert!(alone.inputs().is_empty() && alone.slots.rows.is_empty());
         assert_eq!(alone.slots.formula("Fill"), None);
         assert_eq!(alone.slots.formula("OutlineOn"), None);
+    }
+
+    #[test]
+    fn many_buttons_at_once_give_a_copy_each_and_the_effects_read_each_ones_own() {
+        let mut bench = Bench::new(&["Capsule"]);
+        bench.plug_all(24).unwrap();
+        assert_eq!(bench.names().len(), 24);
+        assert_eq!(bench.wires_from_the_stick(), 24);
+        let copies = bench.synapse().copies;
+        assert!(
+            copies.on
+                && copies
+                    .text
+                    .starts_with("Capsule * 24\n  Pressed = pick(copy, Button1,")
+        );
+        for effect in Effect::ALL {
+            bench.on(effect).unwrap();
+            assert_eq!(bench.state(effect), State::On, "{effect:?}");
+        }
+        assert_eq!(bench.formula("Fill").as_deref(), Some("Pressed"));
+        let glow = bench.formula("OuterGlow");
+        assert_eq!(glow.as_deref(), Some("Pressed ? 1 : glia.OuterGlow"));
+        let rows = bench.rows();
+        let row = rows.iter().find(|row| row.field == "Opacity").unwrap();
+        let mut values = row.values.unwrap();
+        values.released = Some(NodeValue::Number(0.1));
+        bench.edit(|synapse| synapse_rows::set_values(synapse, row, values));
+        let opacity = bench.formula("Opacity");
+        assert_eq!(opacity.as_deref(), Some("Pressed ? 1 : 0.1"));
+        for effect in Effect::ALL {
+            bench.off(effect);
+            assert_eq!(bench.state(effect), State::Off, "{effect:?}");
+        }
+    }
+
+    #[test]
+    fn a_second_button_makes_a_second_copy_and_the_look_stays() {
+        let mut bench = Bench::with_button(&["Capsule"]);
+        bench.on(Effect::FillIn).unwrap();
+        bench.on(Effect::LightUp).unwrap();
+        bench.plug(SignalKind::Button, 2, "Trigger").unwrap();
+        assert_eq!(bench.names(), ["Fire", "Trigger"]);
+        assert_eq!(bench.formula("Fill").as_deref(), Some("Pressed"));
+        let outline = bench.formula("OutlineOn");
+        assert_eq!(outline.as_deref(), Some("Pressed ? true : true"));
+        assert_eq!(bench.state(Effect::LightUp), State::On);
+        assert_eq!(bench.first(), None);
+
+        bench.plug_all(3).unwrap();
+        assert_eq!(bench.names(), ["Fire", "Trigger", "Button3"], "each once");
+        assert!(bench.plug_all(3).is_err());
+    }
+
+    #[test]
+    fn taking_a_button_off_takes_its_copy_and_the_last_one_leaves_nothing() {
+        let mut bench = Bench::new(&["Capsule"]);
+        let empty = bench.synapse();
+        bench.plug_all(3).unwrap();
+        bench.on(Effect::FillIn).unwrap();
+        bench.unplug_at(1);
+        assert_eq!(bench.names(), ["Button1", "Button3"]);
+        assert_eq!(bench.wires_from_the_stick(), 2);
+        let text = bench.synapse().copies.text;
+        assert!(text.starts_with("Capsule * 2\n  Pressed = pick(copy, Button1, Button3)\n"));
+
+        bench.unplug_at(0);
+        assert_eq!(bench.state(Effect::FillIn), State::On, "with one copy");
+        bench.unplug_at(0);
+        let left = bench.synapse();
+        assert!(left.inputs().is_empty());
+        assert_eq!((left.slots, left.copies), (empty.slots, empty.copies));
+        assert_eq!(bench.wires_from_the_stick(), 0);
+    }
+
+    #[test]
+    fn what_is_refused_changes_nothing() {
+        let mut bench = Bench::new(&["Capsule"]);
+        let (graph, synapse) = (bench.graph.clone(), bench.synapse());
+        let refused = bench.plug_all(101).unwrap_err();
+        assert!(refused.contains("101 buttons"), "{refused}");
+        assert_eq!((&bench.graph, bench.synapse()), (&graph, synapse));
+
+        bench.plug(SignalKind::Button, 1, "Fire").unwrap();
+        bench.edit(|synapse| {
+            synapse.copies.on = true;
+            synapse.copies.text = "Capsule * 4\n  OffsetX = 20 * copy".to_owned();
+        });
+        let (graph, synapse) = (bench.graph.clone(), bench.synapse());
+        let refused = bench.plug_all(8).unwrap_err();
+        assert!(refused.contains("copies of its own"), "{refused}");
+        assert_eq!((&bench.graph, bench.synapse()), (&graph, synapse));
+    }
+
+    #[test]
+    fn many_buttons_leave_with_the_last_engram_and_stay_out_of_the_library() {
+        let mut bench = Bench::new(&["Capsule"]);
+        bench.plug_all(3).unwrap();
+        bench.on(Effect::FillIn).unwrap();
+        let alone = synapse_rows::without_what_is_plugged_in(&bench.synapse());
+        assert!(alone.inputs().is_empty() && alone.slots.formula("Fill").is_none());
+        assert_eq!(alone.copies, starvizion_model::Copies::default());
+        let object = bench.synapse().objects()[0];
+        bench.graph.disconnect(Endpoint {
+            node: bench.synapse,
+            port: Port::Pin(object),
+        });
+        bench.drop_rows();
+        assert!(bench.synapse().inputs().is_empty());
+        assert_eq!(bench.synapse().copies.text, "");
+    }
+
+    #[test]
+    fn a_button_read_on_a_row_of_the_users_goes_there_when_its_copy_goes() {
+        let mut bench = Bench::new(&["Capsule"]);
+        bench.plug_all(2).unwrap();
+        let mut capsule = bench.engram(0);
+        capsule.set_in_synapse("Width", true);
+        bench.library.insert_engram(capsule);
+        bench.edit(|synapse| {
+            synapse
+                .slots
+                .set_formula("Width", Some("Button2 ? 90 : 60 + 0"))
+        });
+        bench.unplug_at(1);
+        assert_eq!(bench.names(), ["Button1"]);
+        let rows = bench.rows();
+        let width = rows.iter().find(|row| row.field == "Width").unwrap();
+        assert_eq!(width.signals.len(), 1);
     }
 }

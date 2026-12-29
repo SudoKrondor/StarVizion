@@ -871,6 +871,7 @@ fn gaps(name: &str) -> &'static [&'static str] {
         "rgba" => &["red", "green", "blue", "alpha"],
         "dark" => &["colour", "amount"],
         "spread" => &["which", "how many", "distance"],
+        "pick" => &["which", "first", "second"],
         "walkx" | "walky" => &["how far", "x1", "y1", "x2", "y2"],
         _ => &["number"],
     }

@@ -38,6 +38,9 @@ impl ValueType {
 /// What formulas call the Vizlet's size, in a Synapse and in an Engram (D66, D67).
 pub const VIZLET_WIDTH: &str = "VizletWidth";
 pub const VIZLET_HEIGHT: &str = "VizletHeight";
+/// Whether a copy's own button is pressed: a line of the Multiplier box, which the slots read too
+/// (D100).
+pub const PRESSED: &str = "Pressed";
 
 /// The size of the Vizlet's window in logical pixels: what `VizletWidth` and `VizletHeight` read.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -47,7 +50,7 @@ pub struct VizletSize {
 }
 
 /// Names no input or local may take, because StarCalc provides them.
-const RESERVED_NAMES: [&str; 23] = [
+const RESERVED_NAMES: [&str; 24] = [
     VIZLET_WIDTH,
     VIZLET_HEIGHT,
     "width",
@@ -68,6 +71,7 @@ const RESERVED_NAMES: [&str; 23] = [
     "columns",
     "row",
     "rows",
+    PRESSED,
     FieldOwner::Engram.name(),
     FieldOwner::Kinesis.name(),
     FieldOwner::Glia.name(),
@@ -128,6 +132,8 @@ pub(crate) enum Variable {
     Copy(CopyWord),
     /// The line at this position under its Engram in the Multiplier box.
     CopyLine(usize),
+    /// What the line [`PRESSED`] of the Multiplier box gives the copy a slot runs for.
+    Pressed,
     Width,
     Height,
     Time,

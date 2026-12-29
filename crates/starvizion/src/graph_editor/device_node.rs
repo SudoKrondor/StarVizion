@@ -18,18 +18,20 @@ use starvizion_model::{
 use super::device_match::Target;
 use super::engram_node::fold_line;
 use super::synapse_node::Side;
-use super::{Edits, Viewer};
+use super::{DraggedPiece, Edits, Viewer};
 use crate::device_icon::{self, ICONS};
 use crate::devices::{self, Presence};
-use crate::graph_view::{GraphNode, Kind, PinRole, Source};
+use crate::graph_view::{GraphNode, Kind, Piece, PinRole, Source, signal_nib};
 use crate::input_sources::paint_status;
-use crate::theme;
+use crate::{pieces, theme};
 
 /// The room the tag and the × take in the title bar beside the device's name.
 pub(super) const BESIDE_TITLE: f32 = 108.0;
 const SPACING: Vec2 = vec2(6.0, 4.0);
 const BAR: Vec2 = vec2(80.0, 8.0);
 const LAMP: f32 = 5.0;
+/// How large the piece that takes many buttons is.
+const PULL_OFF: f32 = 18.0;
 /// Said when a device is dropped where only a Signal goes.
 pub(super) const DEVICE_GOES_ON_THE_GRAPH: &str =
     "a device goes on the graph. Then drag one of its Signals here";
@@ -135,8 +137,9 @@ impl Viewer<'_> {
         }
         let note = self.count_note(shown, SignalKind::Button, count);
         let fold = self.section(ui, shown.id, Section::Buttons, &note);
+        let line = self.pull_off_all(ui, shown, fold.line, (None, count));
         if !fold.open {
-            self.line_lamp(ui, fold.line, shown, 1..=count);
+            self.line_lamp(ui, line, shown, 1..=count);
         }
         if !fold.open || in_use_only(shown) {
             for row in rows {
@@ -175,12 +178,49 @@ impl Viewer<'_> {
         }
         let id = group_id(self.vizlet, shown.id, group);
         let line = fold_line(ui, id, open, RichText::new(text).small());
+        let buttons = (Some(group), last - first + 1);
+        let beside = self.pull_off_all(ui, shown, line.rect, buttons);
         if !open {
-            self.line_lamp(ui, line.rect, shown, first..=last);
+            self.line_lamp(ui, beside, shown, first..=last);
         }
         if line.clicked() {
             self.change_view(ui, shown.id, |device| device.toggle_group(group));
         }
+    }
+
+    /// The piece at the right of a line of buttons, which takes them all: dropped on a Synapse, each gets a copy of
+    /// its own (D100). `group` is one of eight, or all of them. Returns the line left of it.
+    fn pull_off_all(
+        &mut self,
+        ui: &mut Ui,
+        shown: &Shown,
+        line: Rect,
+        (group, count): (Option<u16>, u16),
+    ) -> Rect {
+        if count < 2 || shown.presence == Presence::Missing {
+            return line;
+        }
+        let size = vec2(PULL_OFF, line.height().min(PULL_OFF));
+        let at = pos2(line.right() - size.x / 2.0, line.center().y);
+        let rect = Rect::from_center_size(at, size);
+        let id = pull_off_id(self.vizlet, shown.id, group);
+        let nib = signal_nib(SignalKind::Button);
+        let piece = pieces::pull_off(ui, id, rect, nib);
+        if piece.drag_started() {
+            let dragged = DraggedPiece {
+                piece: Piece::Buttons {
+                    device: shown.id,
+                    group,
+                },
+                label: format!("{count} buttons"),
+                nib,
+            };
+            egui::DragAndDrop::set_payload(ui.ctx(), dragged);
+        }
+        piece.on_hover_text(format!(
+            "Drag onto a Synapse: it draws its Engram once for each of these {count} buttons"
+        ));
+        line.with_max_x(rect.left())
     }
 
     /// A Signal: its number, what it does now, and its piece.
@@ -371,6 +411,11 @@ fn group_id(vizlet: starvizion_model::VizletId, node: NodeId, group: u16) -> egu
     egui::Id::unique(("button_group", vizlet, node, group))
 }
 
+/// The id of the piece that takes all the buttons of a device, or of one `group` of them.
+fn pull_off_id(vizlet: starvizion_model::VizletId, node: NodeId, group: Option<u16>) -> egui::Id {
+    egui::Id::unique(("all_buttons", vizlet, node, group))
+}
+
 /// Whether the device is connected.
 fn status_dot(ui: &mut Ui, connected: bool) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(LAMP * 2.0 + 2.0), Sense::hover());
@@ -531,6 +576,35 @@ mod tests {
         assert!(is_gone, "no × on the title bar");
         bench.frame(Vec::new());
         assert_eq!(bench.document.selected, None);
+    }
+
+    #[test]
+    fn a_piece_on_buttons_and_on_each_group_takes_them_all_and_folds_nothing() {
+        let (mut bench, node) = bench();
+        let vizlet = bench.document.vizlet.id();
+        let shown = signals(&bench, node);
+        for group in [None, Some(0), Some(1)] {
+            let at = drawn_at(&bench, pull_off_id(vizlet, node, group)).center();
+            bench.frame(vec![Event::PointerMoved(at)]);
+            let button = |pos, pressed| Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            bench.frame(vec![button(at, true)]);
+            let away = at + vec2(40.0, 0.0);
+            bench.frame(vec![Event::PointerMoved(away)]);
+            let dragged = egui::DragAndDrop::payload::<DraggedPiece>(&bench.context);
+            let expected = Piece::Buttons {
+                device: node,
+                group,
+            };
+            assert_eq!(dragged.unwrap().piece, expected);
+            bench.frame(vec![button(away, false)]);
+            bench.frame(Vec::new());
+        }
+        assert_eq!(signals(&bench, node), shown);
     }
 
     #[test]

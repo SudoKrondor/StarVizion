@@ -4,8 +4,8 @@
 //!
 //! [`SynapseBuilder`] compiles the parts one by one, as the editor lists them, and reports each
 //! part's error without dropping the others. [`CompiledSynapse::evaluate`] runs the locals top to
-//! bottom, then the outputs, then each slot once for every Engram, into a [`SynapseState`] the
-//! caller owns, so evaluating again allocates nothing. The caller always reads plain values: a
+//! bottom, then the outputs, then the lines of the Multiplier box once for every copy, then each slot
+//! once for every Engram, into a [`SynapseState`] the caller owns, so evaluating again allocates nothing. The caller always reads plain values: a
 //! failed output keeps its last good value, or its type's default if it never succeeded; a slot
 //! gives a value or leaves the Engram its own. When to evaluate (which inputs changed, which
 //! Synapse first) is the app's job, not StarCalc's.
@@ -13,7 +13,7 @@
 use tracing::warn;
 
 use crate::compile::{CompiledExpr, Expect, ListSlot, compile, compile_with_options};
-use crate::context::{Context, ValueType, VizletSize};
+use crate::context::{Context, PRESSED, ValueType, VizletSize};
 use crate::copies::{CopyCount, CopyNumber};
 use crate::error::{CompileError, EvalError, LocalError, NameError, SlotError};
 use crate::evaluate::{CopyFrame, EngramValue, Frame, Halt, Memory, Value};
@@ -38,6 +38,8 @@ pub struct SynapseBuilder {
 struct CompiledCopies {
     count: CopyCount,
     lines: Vec<Slot>,
+    /// The place of the line `Pressed`, if it compiled.
+    pressed: Option<usize>,
 }
 
 /// What a line of the Multiplier box gives a copy.
@@ -49,6 +51,8 @@ pub enum CopyTarget<'a> {
     Number(&'a str),
     /// Any value, for the lines below to read.
     Value(&'a str),
+    /// Whether the copy's own button is pressed, on/off, which the slots read as `Pressed` too.
+    Pressed,
 }
 
 /// Which copy an Engram handed to [`CompiledSynapse::evaluate`] is.
@@ -90,6 +94,15 @@ struct CompiledSlot {
     expression: CompiledExpr,
     /// The options of a setting picked from a list, one of which it must give.
     options: Option<Vec<String>>,
+}
+
+impl<'a> CopyTarget<'a> {
+    fn name(self) -> &'a str {
+        match self {
+            CopyTarget::Field(name) | CopyTarget::Number(name) | CopyTarget::Value(name) => name,
+            CopyTarget::Pressed => PRESSED,
+        }
+    }
 }
 
 impl Default for SynapseBuilder {
@@ -228,7 +241,7 @@ impl SynapseBuilder {
 
     /// Adds the slot driving the field `field`, computed by `source` once for each Engram.
     /// It produces the field's type and may read every input and local, `engram.<name>` for the
-    /// Engram it runs for, `time` and `deltaTime`. Its `smooth()` and `rising()` calls remember
+    /// Engram it runs for, `Pressed` for the button of its copy (without one, the Engram keeps its value), `time` and `deltaTime`. Its `smooth()` and `rising()` calls remember
     /// separately for each Engram (D41).
     ///
     /// # Errors
@@ -252,7 +265,11 @@ impl SynapseBuilder {
     /// local and field first.
     pub fn add_copies(&mut self, count: CopyCount) -> usize {
         let lines = Vec::new();
-        let copies = CompiledCopies { count, lines };
+        let copies = CompiledCopies {
+            count,
+            lines,
+            pressed: None,
+        };
         self.copies.push((copies, self.context.of_copies()));
         self.copies.len() - 1
     }
@@ -271,7 +288,7 @@ impl SynapseBuilder {
     /// If there is no block.
     pub fn add_copy_line(&mut self, target: CopyTarget, source: &str) -> Result<(), SlotError> {
         let (copies, context) = self.copies.last_mut().expect("a block comes first");
-        let (CopyTarget::Field(name) | CopyTarget::Number(name) | CopyTarget::Value(name)) = target;
+        let name = target.name();
         let (compiled, result) = match compile_copy_line(context, target, source) {
             Ok(compiled) => (Some(compiled), Ok(())),
             Err(error) => (None, Err(error)),
@@ -279,6 +296,9 @@ impl SynapseBuilder {
         match &compiled {
             Some(line) => context.add_copy_line(name, line.expression.result_type()),
             None => context.add_copy_line("", ValueType::Number),
+        }
+        if target == CopyTarget::Pressed && compiled.is_some() {
+            copies.pressed = Some(copies.lines.len());
         }
         copies.lines.push(Slot {
             name: name.to_owned(),
@@ -326,6 +346,7 @@ fn compile_copy_line(
             context.check_new_name(name).map_err(SlotError::Name)?;
             (name, Some(Expect::Any))
         }
+        CopyTarget::Pressed => (PRESSED, Some(Expect::Type(ValueType::Boolean))),
     };
     if context.find_copy_line(name).is_some() {
         return Err(SlotError::Name(NameError::Duplicate(name.to_owned())));
@@ -427,7 +448,7 @@ impl CompiledSynapse {
     }
 
     fn kept_copy(&self, copy: CopyOf) -> KeptCopy {
-        let CompiledCopies { count, lines } = &self.copies[copy.block];
+        let CompiledCopies { count, lines, .. } = &self.copies[copy.block];
         assert!(copy.index < count.total(), "one of the block's copies");
         let memory = |line: &Slot| {
             let expression = line.compiled.as_ref().map(|line| &line.expression);
@@ -463,8 +484,8 @@ impl CompiledSynapse {
         locals.chain(outputs).chain(slots).any(CompiledExpr::ticks)
     }
 
-    /// Evaluates the locals top to bottom, each seeing the ones above it, then every output, then
-    /// every slot once for each Engram, and says whether any output's value or slot's result
+    /// Evaluates the locals top to bottom, each seeing the ones above it, then every output, every line
+    /// of the Multiplier box for each copy, then every slot once for each Engram, and says whether any output's value or slot's result
     /// changed. Allocates nothing, unless a text value grows longer than any before it.
     ///
     /// `engrams` holds, for each Engram on the Object pins in turn, one value per Engram field in
@@ -508,8 +529,9 @@ impl CompiledSynapse {
         );
         self.evaluate_locals(inputs, clock, size, state);
         let outputs_changed = self.evaluate_outputs(inputs, clock, size, state);
-        let slots_changed = self.evaluate_slots(inputs, engrams, clock, size, state);
+        // WHY: the slots read `Pressed`, which is a line of the box.
         let copies_changed = self.evaluate_copies(inputs, engrams, clock, size, state);
+        let slots_changed = self.evaluate_slots(inputs, engrams, clock, size, state);
         outputs_changed || slots_changed || copies_changed
     }
 
@@ -628,14 +650,20 @@ impl CompiledSynapse {
             slots,
             slot_memories,
             engram_count,
+            copies,
             ..
         } = state;
         let field_count = self.engram_field_count;
         let slot_count = self.slots.len();
         let mut changed = false;
         for engram in 0..*engram_count {
+            let pressed = copies[engram].as_ref().and_then(|copy| {
+                let line = self.copies[copy.block].pressed?;
+                Some(&copy.lines[line])
+            });
             let frame = Frame {
                 engram: &engrams[engram * field_count..(engram + 1) * field_count],
+                pressed,
                 ..frame(inputs, locals, clock, size)
             };
             let this_engram = engram * slot_count..(engram + 1) * slot_count;
@@ -728,6 +756,7 @@ fn frame<'a>(
         delta_time: clock.delta_time,
         sweep_parameter: None,
         copy: None,
+        pressed: None,
     }
 }
 
@@ -1689,5 +1718,99 @@ mod tests {
                 .add_copy_line(CopyTarget::Number("OffsetX"), "later")
                 .is_ok()
         );
+    }
+
+    /// `builder()` with a Fill that is `Pressed` and a block of 3 copies with a button each.
+    fn buttons() -> CompiledSynapse {
+        let mut synapse = SynapseBuilder::new();
+        for name in ["One", "Two", "Three"] {
+            synapse.add_input(name, Boolean).unwrap();
+        }
+        synapse
+            .add_field(FieldOwner::Engram, "Fill", Boolean)
+            .unwrap();
+        synapse
+            .add_field(FieldOwner::Engram, "Width", Number)
+            .unwrap();
+        synapse.add_slot("Fill", "Pressed").unwrap();
+        synapse
+            .add_slot("Width", "Pressed ? 20 : engram.Width")
+            .unwrap();
+        synapse.add_copies(CopyCount::new(3, 1).unwrap());
+        synapse
+            .add_copy_line(CopyTarget::Pressed, "pick(copy, One, Two, Three)")
+            .unwrap();
+        synapse.build()
+    }
+
+    #[test]
+    fn each_copy_follows_its_own_button_on_every_row_that_reads_pressed() {
+        let synapse = buttons();
+        let copies = all_copies(CopyCount::new(3, 1).unwrap());
+        let mut state = synapse.state_with_copies(&copies);
+        let engram = [
+            EngramValue::Value(Value::Boolean(false)),
+            EngramValue::Value(Value::Number(10.0)),
+        ];
+        let engrams = engram.repeat(3);
+        for held in 0..3 {
+            let inputs: [Value; 3] = std::array::from_fn(|at| Value::Boolean(at == held));
+            assert!(synapse.evaluate(&inputs, &engrams, STILL, SIZE, &mut state));
+            for copy in 0..3 {
+                let is_on = copy == held;
+                assert_eq!(state.slot(copy, 0), Some(Value::Boolean(is_on)));
+                let width = if is_on { 20.0 } else { 10.0 };
+                assert_eq!(state.slot(copy, 1), Some(Value::Number(width)));
+            }
+        }
+    }
+
+    #[test]
+    fn an_engram_without_a_button_of_its_own_keeps_its_value_and_nothing_failed() {
+        let synapse = buttons();
+        let mut state = synapse.state(1);
+        let engrams = [
+            EngramValue::Value(Value::Boolean(true)),
+            EngramValue::Value(Value::Number(10.0)),
+        ];
+        let pressed = [Value::Boolean(true); 3];
+        synapse.evaluate(&pressed, &engrams, STILL, SIZE, &mut state);
+        assert_eq!((state.slot(0, 0), state.slot_failure(0, 0)), (None, None));
+        assert_eq!((state.slot(0, 1), state.slot_failure(0, 1)), (None, None));
+    }
+
+    #[test]
+    fn a_copy_without_a_button_fails_and_its_line_says_so() {
+        let mut synapse = builder();
+        synapse
+            .add_field(FieldOwner::Engram, "Fill", Boolean)
+            .unwrap();
+        synapse.add_slot("Fill", "Pressed").unwrap();
+        let count = CopyCount::new(2, 1).unwrap();
+        synapse.add_copies(count);
+        synapse
+            .add_copy_line(CopyTarget::Pressed, "pick(copy, fire)")
+            .unwrap();
+        let synapse = synapse.build();
+        let mut state = synapse.state_with_copies(&all_copies(count));
+        let engrams = [EngramValue::Value(Value::Boolean(false)); 2];
+        synapse.evaluate(&inputs(0.0, 0.0, true), &engrams, STILL, SIZE, &mut state);
+        assert_eq!(state.slot(0, 0), Some(Value::Boolean(true)));
+        let failure = state.copy_line_failure(1, 0);
+        assert_eq!(failure, Some(EvalError::NothingToPick));
+        assert_eq!(state.slot(1, 0), None);
+    }
+
+    #[test]
+    fn pressed_is_for_rows_and_the_box_and_is_on_or_off() {
+        let mut synapse = builder();
+        let error = synapse.add_local("part", "Pressed ? 1 : 0").unwrap_err();
+        assert!(error.to_string().contains("about one copy"), "{error}");
+        let error = synapse.add_input("Pressed", Boolean).unwrap_err();
+        assert_eq!(error, NameError::Reserved("Pressed".to_owned()));
+        synapse.add_copies(CopyCount::new(2, 1).unwrap());
+        let above = synapse.add_copy_line(CopyTarget::Number("OffsetX"), "Pressed ? 1 : 0");
+        assert!(above.is_err(), "it is not a line above");
+        assert!(synapse.add_copy_line(CopyTarget::Pressed, "copy").is_err());
     }
 }

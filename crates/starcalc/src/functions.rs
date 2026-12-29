@@ -85,6 +85,8 @@ pub(crate) enum Signature {
     Rising,
     /// `dark(colour, amount)`: a color and a number, returning a color.
     Dark,
+    /// `pick(which, first, second, ...)`: a number, then values of one type, returning one of them.
+    Pick,
 }
 
 /// A built-in function as an expression names it.
@@ -107,7 +109,8 @@ pub(crate) fn find(name: &str) -> Option<&'static Builtin> {
 }
 
 /// The functions an Engram's formulas may call, by name, with how many arguments each takes: those
-/// that give a number from numbers and remember nothing (D76). `lerp` is one of them, for numbers.
+/// that give a number from numbers and remember nothing (D76). `lerp` and `pick` are among them, for
+/// numbers.
 pub fn number_functions() -> impl Iterator<Item = (&'static str, Arity)> {
     BUILTINS
         .iter()
@@ -118,6 +121,7 @@ pub fn number_functions() -> impl Iterator<Item = (&'static str, Arity)> {
                     result: ValueType::Number,
                     ..
                 } | Signature::Lerp
+                    | Signature::Pick
             )
         })
         .map(|builtin| (builtin.name, builtin.arity))
@@ -204,6 +208,11 @@ const BUILTINS: &[Builtin] = &[
         arity: Arity::Exactly(2),
         signature: Signature::Dark,
     },
+    Builtin {
+        name: "pick",
+        arity: Arity::AtLeast(2),
+        signature: Signature::Pick,
+    },
 ];
 
 #[cfg(test)]
@@ -213,7 +222,7 @@ mod tests {
     #[test]
     fn an_engram_is_offered_the_functions_that_give_numbers_and_remember_nothing() {
         let names: Vec<&str> = number_functions().map(|(name, _)| name).collect();
-        for offered in ["sin", "atan2", "walkx", "lerp", "clamp", "spread"] {
+        for offered in ["sin", "atan2", "walkx", "lerp", "clamp", "spread", "pick"] {
             assert!(names.contains(&offered), "{offered}");
         }
         for left_out in ["smooth", "rising", "format", "rgba", "dark"] {

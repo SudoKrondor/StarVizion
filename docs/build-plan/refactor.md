@@ -256,10 +256,15 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/graph_editor/when_pressed_box.rs` | The group on the node: its row, `Pictures` of Released and Pressed, the six buttons, and the Glia or Kinesis an effect adds | 39b |
 | `crates/starvizion/src/graph_editor.rs`, `graph_view.rs` | `drop_off_row`: a button let go on a Synapse beside its rows; `PinRole::WhenPressed`, `DropEdit::WhenPressed` | 39b |
 | `crates/model/src/engram.rs`, `graph.rs` | `Engram::has_inside`; `Section::WhenPressed` | 39b |
+| `crates/starcalc/src/functions.rs`, `context.rs`, `synapse.rs` | `pick()`; `PRESSED`, the line of the Multiplier box that a property row can read, for which the box is worked out before the rows | 40a |
+| `crates/starvizion/src/many_buttons.rs` | What StarVizion writes in the Multiplier box for many buttons, and reads back: `write`, `pick_from`, `turn`, `clear`, `only_one`, `is_picking` | 40a |
+| `crates/starvizion/src/when_pressed.rs` | `buttons_on`, `read_by`, `follow_lost_button`; `plug` takes any number of buttons | 40a |
+| `crates/starvizion/src/graph_editor/device_node.rs`, `pieces.rs`, `graph_view.rs` | `pull_off_all`, `pieces::pull_off`: the piece on BUTTONS and on each group; `Piece::Buttons`, `DropEdit::Buttons` | 40a |
+| `crates/starvizion/src/graph_editor/when_pressed_box.rs` | `button_list`: "24 buttons", which unfolds; `turn_with_the_ring` | 40a |
 
 ## Open questions
 
-**On buttons (slices 38 to 40b):** Krondor approved them on 2026-12-28. 38, 39a and 39b are built. 40a and 40b change what a user sees on a Synapse, as 39b did, so Alan may want a say before each is planned.
+**On buttons (slices 38 to 40b):** Krondor approved them on 2026-12-28. 38, 39a, 39b and part 1 of 40a are built. 40a and 40b change what a user sees on a Synapse, as 39b did, so Alan may want a say: of 40a, answers 2, 3 and 5 are the ones to show Alan.
 
 **On `spin()` (slice 22c):** three questions for Alan, in [Questions-for-Alan-22c.md](../decisions/Questions-for-Alan-22c.md): whether its number wraps at 360, a stick that does not rest at exactly 0, and what a change to the Synapse does to the angle.
 
@@ -312,6 +317,27 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 
 Hand-off notes, newest first:
 
+- 2026-12-28, slice 40a part 1 built, as its approved plan says. fmt, clippy and all tests pass. **Nobody has used it in the app yet:** it ran only in tests, which draw the graph
+  without a window.
+  - Decided: [D100](../DECISIONS.md#d100-one-look-for-many-buttons), where what is not Krondor's is **(ours)**. `ui-layout.md`, `signals-and-synapses.md` and `starcalc-expression-engine.md` follow
+    it. No new dependency; the database and `starvizion-provider-api` are not changed.
+  - "Done when", by tests: one drag gives a copy for each button, in a ring that turns, with no formula typed (`when_pressed_box.rs`, 12 buttons); each copy lights with its own
+    button only (`runtime.rs`, 4 buttons); 101 buttons are refused; × takes one copy along (`when_pressed.rs`); a new name comes into the box (`many_buttons.rs`); Undo and a restart
+    (`app.rs`, 2 buttons). **24 at once was not drawn or measured:** that is in part 2.
+  - **Known, and left as it is:**
+    - If the top Engram is changed for another, the box keeps the old one's name and says so, as in D73.
+    - The count is written anew when a button comes or goes, also where the user had typed a grid.
+    - The radius is worked out when the ring is made. A larger Engram or another window size does not change it.
+  - **For part 2:** `Block` in `many_buttons.rs` reads back which lines are StarVizion's; Arrange has to know its other forms there too. The folded list ends all its wires in one place
+    already (`end_wires_at`), but each wire is still drawn. `Section::Buttons` is the fold.
+  - **For 40b:** `only_one` takes the ring's lines out for the pictures, and would have to know lines such as `OffsetX = pick(copy, ...)`.
+  - **Next is part 2 of 40a;** its plan is approved. 19 is still open in round 13, and 22c waits for Alan's answers.
+  - **To check by hand** (Krondor), beside what 39a and 39b still have open:
+    - a new Engram (Capsule), a new Synapse, and BUTTONS of a real stick dragged onto it: a ring in which each copy lights with its own button.
+    - whether the piece at the right of BUTTONS is found by a person who has not read the docs, and is not in the way of folding.
+    - how the graph and the Vizlet run with every button of the stick on one Synapse, with Light up on.
+    - how 24 wires from one stick look in the graph, before part 2.
+
 - 2026-12-28, slice 39b built, as its approved plan says. fmt, clippy and all tests pass. **Nobody has used it in the app yet:** it ran only in tests, and the node was looked at
   in a picture a test drew.
   - Decided: [D99](../DECISIONS.md#d99-when-pressed-one-button-and-what-the-drawing-does), where what is not Krondor's is **(ours)**. `ui-layout.md` and `signals-and-synapses.md` follow it. No new dependency; the
@@ -324,7 +350,7 @@ Hand-off notes, newest first:
   - **Measured,** 24 Synapses in view, release build: 3.3 ms to work the pictures out after a change, about 25 ms to draw 48 on their own thread. While a number is dragged the first is
     paid each frame. The two tests that print it are `pictures_of_24_synapses` and `forty_eight_small_pictures`.
   - **Not there:** a wire pulled from a nib and let go on the Synapse's body, not on a hole, does nothing, as before. The button dragged by its name works.
-  - **For slice 40a:** the button is one input on the row `WhenPressed`, and `button_on` gives the first. `plug` refuses a second one, which is where many would come in.
+  - **For slice 40a:** the button is one input on the row `WhenPressed`, and `button_on` gave the first. `plug` refused a second one, which is where many come in (since 40a: `buttons_on`).
   - **Next is 40a** in this branch; its plan has to be made and approved first. 19 is still open in round 13, and 22c waits for Alan's answers.
   - **To check by hand** (Krondor):
     - with a person who has not read the docs: a new Engram and Synapse, a button let go on it, then "make it glow too".
@@ -2648,7 +2674,7 @@ No new dependency, no change to `starvizion-provider-api`.
    stay as they are (D88).
 4. **A button dropped on the Synapse with no effect on yet:** Fill in goes on at once, or Light up for a shape with no inside, so the user sees that it works.
 
-#### 40a. One look for many buttons: **next**, approved 2026-12-28; its plan is still to be made and approved
+#### 40a. One look for many buttons: **part 1 built** 2026-12-28, to be checked by hand; **part 2 next**, its plan approved 2026-12-28
 
 *Asked for by Krondor, 2026-12-28: a stick has two dozen buttons that look and behave the same, and the user has to repeat all of it for each. How it is solved is **(ours)**. Split in two when Krondor added that buttons go anywhere on the Vizlet and can have different shapes (40b).*
 
@@ -2662,8 +2688,48 @@ No new dependency, no change to `starvizion-provider-api`.
 **Removes or replaces:** Nothing.
 **Must keep working:** Copies and the Multiplier box as typed by hand. The limit of 100 copies. A missing device: its buttons count as off, and matching another device's (3b) follows in the box.
 **Done when:** a new Engram, a new Synapse and one drag give a ring of 24 capsules, each lighting with its own button, without a formula; changing the Engram changes all 24; a button taken off takes its copy along.
-**To settle in its plan:** whether 24 wires from one group are drawn as one.
 **Depends on:** 20, 39b.
+
+**The plan** (2026-12-28). Too much for one session, so in two.
+
+**Part 1. Many buttons work: built** 2026-12-28, to be checked by hand ([D100](../DECISIONS.md#d100-one-look-for-many-buttons))
+
+- **Pull-offs** on BUTTONS and on each group of eight, to let go anywhere on a Synapse.
+- **`pick()`** in StarCalc, and the lines of the Multiplier box, written by StarVizion.
+- **The effects read `Pressed`** where they read the button's name for one button.
+- **WHEN PRESSED shows "24 buttons",** which unfolds to a list with a × each. The two pictures show one copy.
+- **The first ring** fits the window, and turns the copies with it.
+
+**Part 2. Arrange, and tidy wires: next**
+
+- **Arrange:** Ring, Row, Column and Grid, with boxes for the size and the spacing, and the switch that turns the copies with the ring. The values are read back from the formulas. With
+  lines typed by hand Arrange is grey and says so. The count stays plain (`* 23`), and a grid is worked out from `copy`.
+- **One wire for a folded group** on the device node, single wires when it is open. D64 says that a folded section still shows every Signal with a wire: to change there.
+- **Measure** 24 lit copies with glows.
+
+| What | Where from |
+|---|---|
+| Copies, their words and `OffsetX` | the Multiplier box (D73): `multiplier.rs`, `crates/starcalc/src/synapse.rs` |
+| Where the buttons are kept | rows called `WhenPressed` (39b), now several: no change to the database |
+| The effects | `Effect` (`when_pressed.rs`), whose formulas read `Pressed` |
+| What turns the copies | `kinesis.Rotation`, with a Kinesis added as Grow does (39b) |
+| The size of an Engram, for the ring | `size_of` (`vizlet_picture.rs`) |
+| Built in part 1 | `many_buttons.rs`, `pick`, the pull-offs, the list |
+| To build in part 2 | Arrange, on top of `many_buttons.rs`; one wire for a folded group, in `device_node.rs` and where `graph_editor.rs` draws wires |
+
+**What the docs disagreed about**
+
+- D99 refused a second button. D100 replaces that.
+- D73 kept the lines of the box inside it. A property row can now read `Pressed`, and only that.
+- D64 has a folded section show every Signal with a wire: part 2.
+
+**Answered by Krondor, 2026-12-28: 1A 2A 3A 4A 5A**
+
+1. **Two sessions:** part 1, then part 2.
+2. **Several Engrams on the Synapse:** only the top one plugged straight in is copied, the others are drawn once.
+3. **A second single button dropped beside the first** makes a second copy.
+4. **Wires:** one while the group is folded, single ones when it is open.
+5. **Turning with the ring** is on at the start, unless the Engram is as wide as it is tall. A Kinesis is added if there is none.
 
 #### 40b. Each button its own place and shape: todo, approved 2026-12-28
 

@@ -36,6 +36,7 @@ mod kinesis_rows;
 mod library_panel;
 mod library_view;
 mod main_screen;
+mod many_buttons;
 mod multiplier;
 mod new_vizlet_place;
 mod node_panel;

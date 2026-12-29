@@ -1,8 +1,10 @@
 //! WHEN PRESSED at the top of a Synapse's properties (D99): the row of its button, two small pictures of the
 //! drawing, with the button up and with it pressed, and a button for each [`Effect`]. What the effects do to the
-//! Synapse is in `when_pressed.rs`.
+//! Synapse is in `when_pressed.rs`. Several buttons are a line that unfolds to a row for each (D100), and the
+//! pictures show the copy of one of them.
 
 use std::collections::HashMap;
+use std::num::NonZeroU16;
 
 use eframe::egui::{
     self, Align2, Button, Id, Rect, RichText, Sense, StrokeKind, Ui, Vec2, pos2, vec2,
@@ -10,25 +12,26 @@ use eframe::egui::{
 use egui_snarl::{InPinId, NodeId as SnarlId, Snarl};
 use starvizion_input::SignalValue;
 use starvizion_model::{
-    Endpoint, FIELD_OUTLINE_ON, Graph, GraphPosition, Item, Library, NodeId, Port, Section, Signal,
-    SignalKind, Vizlet,
+    Endpoint, FIELD_OUTLINE_ON, FIELD_ROTATION, Graph, GraphPosition, Item, Library, NodeId,
+    NodeKind, Port, Section, Signal, SignalKind, Vizlet, button_group,
 };
 
 use super::engram_editor::{Fitted, MOST_ENLARGED};
+use super::engram_node::{fold_line, section_id};
 use super::second_one::{OneEach, plug_one};
-use super::synapse_node::{ROW_HEIGHT, Side};
+use super::synapse_node::{ROW_HEIGHT, SIGNAL_HEIGHT, SIGNAL_INDENT, Side};
 use super::synapse_preview::Softened;
-use super::{Edits, NewNode, Viewer, add_node};
+use super::{Edits, NewNode, Viewer, add_node, synapse_at};
 use crate::fonts::SystemFonts;
 use crate::graph_view::{GraphNode, PinRole, Plugged, SynapseView, WhenPressedView};
 use crate::off_screen::{self, OffScreen};
 use crate::runtime::Runtime;
 use crate::signal_table::TriedSignals;
-use crate::synapse_rows::{NodeOf, PropertyRow};
+use crate::synapse_rows::{self, NodeOf, PropertyRow};
 use crate::synapse_step::Readings;
 use crate::vizlet_picture::{self, Picture};
 use crate::when_pressed::{self, Effect, State};
-use crate::{still, theme};
+use crate::{many_buttons, multiplier, still, theme};
 
 /// How tall the two pictures are, with the word over each.
 const PICTURE_HEIGHT: f32 = 60.0;
@@ -121,14 +124,23 @@ impl Pictures {
 }
 
 impl Seen {
-    /// What the Synapse at `node` of `vizlet` gives for its `button`. Every other Signal is at rest, so a stick being
-    /// moved changes nothing here. `None` if nothing is drawn either way.
+    /// What the Synapse at `node` of `vizlet` gives for its `button`, which formulas call `name`. Every other Signal
+    /// is at rest, so a stick being moved changes nothing here. `None` if nothing is drawn either way.
     fn of(
         (vizlet, node): (&Vizlet, NodeId),
-        button: &Signal,
+        (button, name): (&Signal, &str),
         library: &Library,
         readings: Readings,
     ) -> Option<Seen> {
+        // WHY: with a copy for each of many buttons, each would be too small to see what it does.
+        let one = synapse_at(&vizlet.graph, library, node)
+            .and_then(|synapse| many_buttons::only_one(synapse, name))
+            .map(|synapse| {
+                let mut with_one = library.clone();
+                with_one.insert_synapse(synapse);
+                with_one
+            });
+        let library = one.as_ref().unwrap_or(library);
         let mut tried = TriedSignals::default();
         for wire in vizlet.graph.wires() {
             if let Some(signal) = vizlet.graph.signal_at(wire.from) {
@@ -224,36 +236,95 @@ impl Viewer<'_> {
             return;
         };
         let is_hidden = view.rows_view == starvizion_model::RowsView::Filled;
-        if is_hidden && group.plugged.is_none() {
+        if is_hidden && group.plugged.is_empty() {
             return;
         }
-        let is_folded = self.is_when_pressed_folded(model);
-        let note = match &group.plugged {
-            Some(button) if is_folded => format!(" ({})", button.label),
-            _ => String::new(),
+        let note = match &group.plugged[..] {
+            [] => String::new(),
+            _ if !self.is_folded(model, Section::WhenPressed) => String::new(),
+            [button] => format!(" ({})", button.label),
+            buttons => format!(" ({} buttons)", buttons.len()),
         };
         let title = self.section(ui, model, Section::WhenPressed, &note);
         if !title.open {
             let end = pos2(title.line.left(), title.line.center().y);
-            self.anchors.insert((node, Side::In, pin.input), end);
+            self.end_wires_at(&snarl[node], node, end);
             return;
         }
-        let mut line = self.row_line(ui, snarl, pin, group.plugged.as_ref(), ROW_HEIGHT);
-        let Some(button) = &group.plugged else {
-            let words = RichText::new("drop a button here").small().italics().weak();
-            line.add(egui::Label::new(words).truncate())
-                .on_hover_text("A button of a stick or a pad: then pick what it does");
-            return;
-        };
-        self.signal_chip(&mut line, pin, model, button);
-        self.two_pictures(ui, model, button);
+        match &group.plugged[..] {
+            [] => {
+                let mut line = self.row_line(ui, snarl, pin, None, ROW_HEIGHT);
+                let words = RichText::new("drop a button here").small().italics().weak();
+                line.add(egui::Label::new(words).truncate()).on_hover_text(
+                    "A button of a stick or a pad, or all of its BUTTONS: then pick what they do",
+                );
+                return;
+            }
+            [button] => {
+                let mut line = self.row_line(ui, snarl, pin, Some(button), ROW_HEIGHT);
+                self.signal_chip(&mut line, pin, model, button);
+            }
+            buttons => self.button_list(ui, snarl, (pin, model), buttons),
+        }
+        let wired = group.plugged.iter().find(|button| button.from.is_some());
+        if let Some(button) = wired {
+            self.two_pictures(ui, model, button);
+        }
         self.effect_buttons(ui, model, group);
         ui.add_space(GAP);
     }
 
-    fn is_when_pressed_folded(&self, model: NodeId) -> bool {
+    /// "24 buttons", the line that takes more of them, and a row for each under it while it is open.
+    fn button_list(
+        &mut self,
+        ui: &mut Ui,
+        snarl: &Snarl<GraphNode>,
+        (pin, model): (InPinId, NodeId),
+        buttons: &[Plugged],
+    ) {
+        let mut line = self.row_line(ui, snarl, pin, None, ROW_HEIGHT);
+        let is_open = !self.is_folded(model, Section::Buttons);
+        let id = section_id(self.drawn_in, model, Section::Buttons);
+        let words = RichText::new(format!("{} buttons", buttons.len()));
+        let title = fold_line(&mut line, id, is_open, words)
+            .on_hover_text("One copy of the drawing for each. Drop more buttons here to add them");
+        if title.clicked() {
+            let result = self.graph.toggle_section(model, Section::Buttons);
+            self.edits.merge(Edits::from_result(result));
+            // WHY: this frame still shows it as it was.
+            ui.ctx().request_repaint();
+        }
+        if let Some(&end) = self.anchors.get(&(pin.node, Side::In, pin.input)) {
+            self.end_wires_at(&snarl[pin.node], pin.node, end);
+        }
+        if !is_open {
+            return;
+        }
+        let shown = snarl[pin.node].inputs.iter().enumerate();
+        let own = shown.filter(|(_, pin)| matches!(pin.role, PinRole::WhenPressed(Some(_))));
+        let own = own.map(|(input, _)| InPinId {
+            node: pin.node,
+            input,
+        });
+        for (pin, button) in own.zip(buttons) {
+            let mut line = self.row_line(ui, snarl, pin, Some(button), SIGNAL_HEIGHT);
+            line.add_space(SIGNAL_INDENT);
+            self.signal_chip(&mut line, pin, model, button);
+        }
+    }
+
+    /// Ends the wires of the buttons on `shown`, the node `node`, at `end`, where their rows are folded away.
+    fn end_wires_at(&mut self, shown: &GraphNode, node: SnarlId, end: egui::Pos2) {
+        for (input, pin) in shown.inputs.iter().enumerate() {
+            if matches!(pin.role, PinRole::WhenPressed(_)) {
+                self.anchors.insert((node, Side::In, input), end);
+            }
+        }
+    }
+
+    fn is_folded(&self, model: NodeId, section: Section) -> bool {
         let node = self.graph.node(model);
-        node.is_some_and(|node| node.folded.contains(&Section::WhenPressed))
+        node.is_some_and(|node| node.folded.contains(&section))
     }
 
     /// Released and Pressed, side by side in one scale. They are worked out only while they are in view, and
@@ -280,7 +351,12 @@ impl Viewer<'_> {
             vizlet.window = window.clone();
             // WHY: a capture window's solid colour is for OBS to take out.
             vizlet.window.capture_window = false;
-            Seen::of((&vizlet, model), &signal, library, readings)
+            Seen::of(
+                (&vizlet, model),
+                (&signal, &button.label),
+                library,
+                readings,
+            )
         };
         let revision = self.runtime.revision();
         let pair = self.synapse_ui.pictures.pair((graph, model), revision, see);
@@ -338,7 +414,7 @@ impl Viewer<'_> {
 
     /// Turns `effect` on for the Synapse at `model`, with a Glia or a Kinesis added if it needs one.
     fn turn_effect_on(&mut self, model: NodeId, effect: Effect) -> Edits {
-        let mut edits = self.add_node_for(model, effect);
+        let mut edits = self.add_missing(model, effect.node());
         match when_pressed::turn_on(self.graph, self.library, model, effect) {
             Ok(items) => edits.keep_newest(items),
             Err(reason) => edits.merge(Edits::refused(reason)),
@@ -346,10 +422,10 @@ impl Viewer<'_> {
         edits
     }
 
-    /// Adds the Glia or the Kinesis that `effect` needs, left of the Synapse at `model`, and plugs it in, if that
+    /// Adds the Glia or the Kinesis that is `needed`, left of the Synapse at `model`, and plugs it in, if that
     /// has none.
-    fn add_node_for(&mut self, model: NodeId, effect: Effect) -> Edits {
-        let (new, of) = match effect.node() {
+    fn add_missing(&mut self, model: NodeId, needed: Option<NodeOf>) -> Edits {
+        let (new, of) = match needed {
             Some(NodeOf::Glia) if self.graph.glia_on(model).is_none() => {
                 (NewNode::Glia, OneEach::Glia)
             }
@@ -394,10 +470,17 @@ impl Viewer<'_> {
         GraphPosition { x: at.x, y: at.y }
     }
 
-    /// Plugs the button at `from`, called `label`, onto WHEN PRESSED of the Synapse at `model`, and opens that. With
-    /// no effect on yet, the first one goes on, so it is seen to work (Krondor, 2026-12-28).
-    pub(super) fn plug_when_pressed(&mut self, model: NodeId, button: (Endpoint, &str)) -> Edits {
-        let plugged = when_pressed::plug(self.graph, self.library, model, button);
+    /// Plugs `buttons`, each with its name, onto WHEN PRESSED of the Synapse at `model`, and opens that. With
+    /// no effect on yet, the first one goes on, so it is seen to work (Krondor, 2026-12-28). The first time there are
+    /// several, their copies go in a ring, and turn with it where that shows (D100).
+    pub(super) fn plug_when_pressed(
+        &mut self,
+        model: NodeId,
+        buttons: &[(Endpoint, String)],
+    ) -> Edits {
+        let had_copies = self.has_a_copy_for_each(model);
+        let size = self.window.size;
+        let plugged = when_pressed::plug(self.graph, self.library, model, buttons, size);
         let synapse = match plugged {
             Ok(synapse) => synapse,
             Err(reason) => return Edits::refused(reason),
@@ -407,15 +490,81 @@ impl Viewer<'_> {
             items: vec![Item::Synapse(synapse)],
             ..Edits::default()
         };
-        if self.is_when_pressed_folded(model) {
+        if self.is_folded(model, Section::WhenPressed) {
             let opened = self.graph.toggle_section(model, Section::WhenPressed);
             edits.merge(Edits::from_result(opened));
+        }
+        if !had_copies && self.has_a_copy_for_each(model) {
+            if !self.is_folded(model, Section::Buttons) {
+                let folded = self.graph.toggle_section(model, Section::Buttons);
+                edits.merge(Edits::from_result(folded));
+            }
+            let turned = self.turn_with_the_ring(model);
+            edits.graph_changed |= turned.graph_changed;
+            edits.keep_newest(turned.items);
         }
         if let Some(effect) = when_pressed::first_effect(self.graph, self.library, model) {
             let first = self.turn_effect_on(model, effect);
             edits.keep_newest(first.items);
         }
         edits
+    }
+
+    fn has_a_copy_for_each(&self, model: NodeId) -> bool {
+        let synapse = synapse_at(self.graph, self.library, model);
+        synapse.is_some_and(many_buttons::is_picking)
+    }
+
+    /// Turns the copies of the Synapse at `model` with their ring, with a Kinesis added if it has none. An Engram
+    /// as wide as it is tall stays upright, and so does everything where the user has something on Rotation.
+    fn turn_with_the_ring(&mut self, model: NodeId) -> Edits {
+        let engrams = multiplier::straight_engrams(self.graph, model, self.library);
+        let engram = engrams.first().map(|&engram| engram.clone());
+        let is_free = synapse_at(self.graph, self.library, model).is_some_and(|synapse| {
+            let slots = &synapse.slots;
+            slots.formula(FIELD_ROTATION).is_none() && slots.row(FIELD_ROTATION).next().is_none()
+        });
+        let size = self.window.size;
+        let Some(engram) = engram.filter(|engram| is_free && many_buttons::turns(engram, size))
+        else {
+            return Edits::default();
+        };
+        let mut edits = self.add_missing(model, Some(NodeOf::Kinesis));
+        let Some(kinesis) = synapse_rows::kinesis_on(self.graph, model, self.library) else {
+            return edits;
+        };
+        if !kinesis.in_synapse(FIELD_ROTATION) {
+            let mut kinesis = kinesis.clone();
+            kinesis.set_in_synapse(FIELD_ROTATION, true);
+            self.library.insert_kinesis(kinesis.clone());
+            edits.keep_newest(vec![Item::Kinesis(kinesis)]);
+        }
+        if let Some(synapse) = synapse_at(self.graph, self.library, model) {
+            let mut synapse = synapse.clone();
+            many_buttons::turn(&mut synapse, &engram, size);
+            self.library.insert_synapse(synapse.clone());
+            edits.keep_newest(vec![Item::Synapse(synapse)]);
+        }
+        edits
+    }
+
+    /// The buttons of the device at `device`, or of one `group` of eight on its node, each with its name.
+    pub(super) fn buttons_of(&self, device: NodeId, group: Option<u16>) -> Vec<(Endpoint, String)> {
+        let Some(NodeKind::Device(shown)) = self.graph.node(device).map(|node| &node.kind) else {
+            return Vec::new();
+        };
+        let numbers = (1..=shown.buttons).filter_map(NonZeroU16::new);
+        let numbers = numbers.filter(|&number| group.is_none_or(|of| button_group(number) == of));
+        let kind = SignalKind::Button;
+        numbers
+            .map(|number| {
+                let from = Endpoint {
+                    node: device,
+                    port: Port::Signal(kind, number),
+                };
+                (from, self.devices.piece_name(shown, kind, number))
+            })
+            .collect()
     }
 }
 
@@ -476,7 +625,7 @@ mod tests {
 
     use super::super::synapse_node::SynapseUi;
     use super::super::tests::Bench;
-    use super::super::{DraggedPiece, add_pin};
+    use super::super::{DraggedPiece, NameField, add_pin};
     use super::*;
     use crate::graph_view::{Nib, Piece, Source};
     use crate::off_screen::tests::{Asked, stand_in};
@@ -618,7 +767,7 @@ mod tests {
             let mut vizlet = self.bench.document.vizlet.clone();
             vizlet.window.capture_window = false;
             let synapse = self.synapse();
-            let button = when_pressed::button_on(&synapse).unwrap();
+            let button = when_pressed::buttons_on(&synapse).next().unwrap();
             let to = Port::Pin(button.id());
             let mut wires = vizlet.graph.wires().iter();
             let wire = wires.find(|wire| wire.to.port == to).unwrap();
@@ -629,7 +778,8 @@ mod tests {
                 tried: None,
             };
             let on = (&vizlet, self.synapse);
-            Seen::of(on, &signal, &self.bench.library, readings).unwrap()
+            let button = (&signal, button.name.as_str());
+            Seen::of(on, button, &self.bench.library, readings).unwrap()
         }
     }
 
@@ -654,6 +804,199 @@ mod tests {
         assert!(pressed.filled && pressed.outline.is_some());
     }
 
+    /// The stick's BUTTONS, or a group of eight, as dragged from its node.
+    fn buttons(pressing: &mut Pressing, group: Option<u16>) -> DraggedPiece {
+        DraggedPiece {
+            piece: Piece::Buttons {
+                device: pressing.bench.stick_node(),
+                group,
+            },
+            label: "buttons".to_owned(),
+            nib: Nib::Value(ValueType::Boolean),
+        }
+    }
+
+    impl Pressing {
+        /// With a Capsule in the place of the circle.
+        fn with_a_capsule() -> Pressing {
+            let mut pressing = Pressing::new();
+            let node = pressing.bench.document.vizlet.graph.node(pressing.engram);
+            let NodeKind::Engram(id) = node.unwrap().kind else {
+                panic!("not an Engram");
+            };
+            let mut engram = pressing.bench.library.engram(id).unwrap().clone();
+            engram.apply_preset(starvizion_model::Preset::named("Capsule").unwrap());
+            pressing.bench.library.insert_engram(engram);
+            pressing.settle();
+            pressing
+        }
+
+        fn drop_buttons(&mut self, group: Option<u16>, at: Pos2) -> Edits {
+            let dragged = buttons(self, group);
+            let edits = self.bench.drop_at(dragged, at);
+            self.settle();
+            edits
+        }
+
+        fn names(&self) -> Vec<String> {
+            let synapse = self.synapse();
+            let names = when_pressed::buttons_on(&synapse).map(|button| button.name.clone());
+            names.collect()
+        }
+
+        /// The pins of WHEN PRESSED, the first being the line that takes a drop.
+        fn pins(&self) -> Vec<InPinId> {
+            let mut nodes = self.bench.document.snarl.node_ids();
+            let of = Source::Node(self.synapse);
+            let (node, shown) = nodes.find(|(_, node)| node.source == of).unwrap();
+            let inputs = shown.inputs.iter().enumerate();
+            inputs
+                .filter(|(_, pin)| matches!(pin.role, PinRole::WhenPressed(_)))
+                .map(|(input, _)| InPinId { node, input })
+                .collect()
+        }
+    }
+
+    #[test]
+    fn all_buttons_let_go_anywhere_on_a_synapse_make_a_ring_that_lights_up() {
+        let mut pressing = Pressing::with_a_capsule();
+        let title = pressing.title();
+        let edits = pressing.drop_buttons(None, title);
+        assert_eq!(edits.refused, None);
+        assert_eq!(pressing.names().len(), 12);
+        assert_eq!(pressing.formula("Fill").as_deref(), Some("Pressed"));
+        let text = pressing.synapse().copies.text;
+        assert!(text.contains("Rotation = kinesis.Rotation + Around * 360 - 90"));
+        let graph = &pressing.bench.document.vizlet.graph;
+        assert!(
+            graph.kinesis_on(pressing.synapse).is_some(),
+            "one was added"
+        );
+        let id = pressing.bench.document.vizlet.id();
+        let synapses = edits.items.iter();
+        let synapses = synapses.filter(|item| matches!(item, Item::Synapse(_)));
+        assert_eq!(synapses.count(), 1, "only the newest is saved");
+        assert!(pressing.bench.library.vizlet(id).is_some());
+    }
+
+    #[test]
+    fn a_group_of_eight_goes_on_a_row_too_and_the_rest_joins_it() {
+        let mut pressing = Pressing::new();
+        let row = pressing.bench.row_rect(pressing.pins()[0]).center();
+        assert_eq!(pressing.drop_buttons(Some(1), row).refused, None);
+        assert_eq!(
+            pressing.names(),
+            ["Button9", "Button10", "Button11", "Button12"]
+        );
+        let row = pressing.bench.row_rect(pressing.pins()[0]).center();
+        assert_eq!(pressing.drop_buttons(None, row).refused, None);
+        assert_eq!(pressing.names().len(), 12);
+        let graph = &pressing.bench.document.vizlet.graph;
+        assert_eq!(
+            graph.kinesis_on(pressing.synapse),
+            None,
+            "a circle does not turn"
+        );
+    }
+
+    #[test]
+    fn many_buttons_are_one_line_which_unfolds_to_a_row_and_a_cross_for_each() {
+        let mut pressing = Pressing::new();
+        let title = pressing.title();
+        pressing.drop_buttons(Some(1), title);
+        let pins = pressing.pins();
+        assert_eq!(pins.len(), 1 + 4);
+        let id = |pin| {
+            let vizlet = pressing.bench.document.vizlet.id();
+            Id::unique(("row", vizlet, NameField::Slot(pin)))
+        };
+        let (line, own) = (id(pins[0]), id(pins[1]));
+        assert!(pressing.bench.context.read_response(line).is_some());
+        assert!(pressing.bench.context.read_response(own).is_none());
+
+        let line = pressing.bench.row_rect(pins[0]);
+        pressing.bench.click_screen(line.center());
+        pressing.settle();
+        let chip = pressing.bench.piece_rect(NameField::Slot(pins[2]));
+        let close = pos2(chip.right() - 10.0, chip.center().y);
+        pressing.bench.click_screen(close);
+        pressing.settle();
+        assert_eq!(pressing.names(), ["Button9", "Button11", "Button12"]);
+        assert!(pressing.synapse().copies.text.contains("* 3\n"));
+    }
+
+    #[test]
+    fn another_button_beside_the_first_makes_a_second_copy_and_on_its_name_takes_its_place() {
+        let mut pressing = Pressing::with_button();
+        let button = |pressing: &mut Pressing, number| DraggedPiece {
+            piece: Piece::Output(Endpoint {
+                node: pressing.bench.stick_node(),
+                port: Port::Signal(SignalKind::Button, NonZeroU16::new(number).unwrap()),
+            }),
+            label: format!("Button{number}"),
+            nib: Nib::Value(ValueType::Boolean),
+        };
+        let second = button(&mut pressing, 2);
+        let chip = NameField::Slot(pressing.pins()[0]);
+        let at = pressing.bench.piece_rect(chip).center();
+        pressing.bench.drop_at(second, at);
+        pressing.settle();
+        assert_eq!(pressing.names().len(), 1);
+        assert_eq!(pressing.synapse().copies.text, "");
+
+        let third = button(&mut pressing, 3);
+        let title = pressing.title();
+        pressing.bench.drop_at(third, title);
+        pressing.settle();
+        assert_eq!(pressing.names().len(), 2);
+        assert_eq!(pressing.formula("Fill").as_deref(), Some("Pressed"));
+    }
+
+    #[test]
+    fn with_many_buttons_the_pictures_show_one_copy_with_its_button_up_and_pressed() {
+        let mut pressing = Pressing::with_a_capsule();
+        let title = pressing.title();
+        pressing.drop_buttons(None, title);
+        let seen = pressing.seen();
+        for (picture, is_filled) in seen.pictures.iter().zip([false, true]) {
+            assert_eq!(picture.layers.len(), 1);
+            assert_eq!(picture.layers[0].filled, is_filled);
+        }
+    }
+
+    #[test]
+    fn buttons_let_go_on_an_engram_or_a_synapse_without_one_say_what_to_do() {
+        let mut pressing = Pressing::new();
+        let snarl = &pressing.bench.document.snarl;
+        let mut nodes = snarl.node_ids();
+        let (vizlet, _) = nodes
+            .find(|(_, node)| node.source == Source::Vizlet)
+            .unwrap();
+        let to = InPinId {
+            node: vizlet,
+            input: 0,
+        };
+        let device = pressing.synapse;
+        let piece = Piece::Buttons {
+            device,
+            group: None,
+        };
+        let edit = crate::graph_view::drop_edit(snarl, piece, to);
+        assert!(matches!(edit, crate::graph_view::DropEdit::Refuse(_)));
+
+        let object = pressing.synapse().objects()[0];
+        let graph = &mut pressing.bench.document.vizlet.graph;
+        graph.disconnect(Endpoint {
+            node: pressing.synapse,
+            port: Port::Pin(object),
+        });
+        pressing.settle();
+        let title = pressing.title();
+        let refused = pressing.drop_buttons(None, title).refused.unwrap();
+        assert!(refused.contains("drop an Engram on it first"), "{refused}");
+        assert!(pressing.names().is_empty());
+    }
+
     #[test]
     fn it_also_goes_on_its_row_while_filled_only_hides_the_rest() {
         let mut pressing = Pressing::new();
@@ -665,7 +1008,7 @@ mod tests {
         let title = pressing.title();
         let edits = pressing.drop_signal(SignalKind::Button, title);
         assert_eq!(edits.refused, None);
-        assert!(when_pressed::button_on(&pressing.synapse()).is_some());
+        assert_eq!(when_pressed::buttons_on(&pressing.synapse()).count(), 1);
     }
 
     #[test]
@@ -802,7 +1145,7 @@ mod tests {
         let graph = &pressing.bench.document.vizlet.graph;
         let copy = synapse_at(graph, &pressing.bench.library, copies[0].1).unwrap();
         assert!(when_pressed::is_filled(&copy, "Fill"));
-        let button = Port::Pin(when_pressed::button_on(&copy).unwrap().id());
+        let button = Port::Pin(when_pressed::buttons_on(&copy).next().unwrap().id());
         let mut wires = graph.wires().iter();
         assert!(wires.any(|wire| wire.to.node == copies[0].1 && wire.to.port == button));
     }

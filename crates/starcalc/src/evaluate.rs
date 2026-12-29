@@ -42,8 +42,8 @@ pub enum EngramValue<'a> {
 pub(crate) enum Halt {
     /// A runtime failure.
     Failed(EvalError),
-    /// A line of a copy read one above it that its Engram has nothing for: it keeps the Engram's own
-    /// value too, and nothing failed.
+    /// A line of a copy read one above it that its Engram has nothing for, or a slot read `Pressed` for
+    /// an Engram without a button of its own: it keeps the Engram's own value too, and nothing failed.
     KeepEngramValue,
 }
 
@@ -78,6 +78,8 @@ pub(crate) struct Frame<'a> {
     pub(crate) sweep_parameter: Option<f64>,
     /// Which copy a line of the Multiplier box is worked out for; `None` for anything else.
     pub(crate) copy: Option<CopyFrame<'a>>,
+    /// What the line `Pressed` gave the copy a slot runs for; `None` if there is none.
+    pub(crate) pressed: Option<&'a KeptSlot>,
 }
 
 /// What a line of the Multiplier box reads besides what a slot does.
@@ -198,6 +200,10 @@ impl<'a> Evaluation<'_, 'a> {
             Node::Call { function, args } => self.call(*function, args),
             Node::Smooth { slot, value, speed } => self.smooth(*slot, value, speed),
             Node::Rising { slot, value } => self.rising(*slot, value),
+            Node::Pick { which, values } => {
+                let picked = self.at_place(which, values)?;
+                self.value(picked)
+            }
         }
     }
 
@@ -231,6 +237,10 @@ impl<'a> Evaluation<'_, 'a> {
                 function: Function::Format,
                 args,
             } => self.format(args, out)?,
+            Node::Pick { which, values } => {
+                let picked = self.at_place(which, values)?;
+                self.write(picked, out)?;
+            }
             other => panic!("compiled as text: {other:?}"),
         }
         Ok(())
@@ -250,6 +260,15 @@ impl<'a> Evaluation<'_, 'a> {
         } else {
             if_false
         })
+    }
+
+    /// The one of `values` at the place `which` gives, from 1. As with `? :`, no other is evaluated.
+    fn at_place(&mut self, which: &'a Node, values: &'a [Node]) -> Result<&'a Node, Halt> {
+        let which = self.number(which)?;
+        let mut places = (1_u32..).map(f64::from).zip(values);
+        let at_place = places.find(|(place, _)| *place == which);
+        let (_, picked) = at_place.ok_or(EvalError::NothingToPick)?;
+        Ok(picked)
     }
 
     fn read(&self, variable: Variable) -> Evaluated<'a> {
@@ -277,6 +296,7 @@ impl<'a> Evaluation<'_, 'a> {
                 .get(index)
                 .expect("the frame has a value for every line above")
                 .read()?,
+            Variable::Pressed => frame.pressed.ok_or(Halt::KeepEngramValue)?.read()?,
             Variable::Width => Value::Number(frame.width),
             Variable::Height => Value::Number(frame.height),
             Variable::Time => Value::Number(frame.time),
@@ -648,6 +668,7 @@ mod tests {
             delta_time: 0.25,
             sweep_parameter: None,
             copy: None,
+            pressed: None,
         }
     }
 
@@ -1230,5 +1251,17 @@ mod tests {
             booleans_over(source, &released_meanwhile),
             [false, false, false, false]
         );
+    }
+
+    #[test]
+    fn pick_gives_the_value_at_a_place_of_any_type_and_evaluates_no_other() {
+        assert_number("pick(2, 10, 20, 30)", 20.0);
+        assert_number("pick(1, 10, 1 / 0)", 10.0);
+        assert_number("pick(2, #FF0000, #00FF00) == #00FF00 ? 1 : 0", 1.0);
+        assert_number("pick(1, \"a\" + \"b\", \"c\") == \"ab\" ? 1 : 0", 1.0);
+        for nowhere in ["0", "4", "-1", "1.5"] {
+            let source = format!("pick({nowhere}, 10, 20, 30)");
+            assert_eq!(failure(&source), EvalError::NothingToPick, "{source}");
+        }
     }
 }

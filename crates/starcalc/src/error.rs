@@ -195,6 +195,8 @@ pub enum CompileErrorKind {
     UnknownInShape(String),
     /// `copy`, `columns` or another word for copies outside the Multiplier box (D73).
     OnlyInCopies(String),
+    /// `Pressed` in a Variable, which is worked out once and not for each copy.
+    PressedOutsideRow,
     /// A name in the Multiplier box that is no input, Variable or line above.
     UnknownInCopies(String),
     /// A call with the wrong number of arguments.
@@ -289,6 +291,10 @@ impl fmt::Display for CompileErrorKind {
                 f,
                 "`{name}` says which copy it is; it works only in the Multiplier box, under an \
                  Engram"
+            ),
+            Self::PressedOutsideRow => write!(
+                f,
+                "`Pressed` is about one copy; it works on a property row and in the Multiplier box"
             ),
             Self::UnknownInCopies(name) => {
                 write!(
@@ -442,6 +448,8 @@ pub enum EvalError {
     FormatDecimals,
     /// The slot of a setting picked from a list gave a text that is not one of its options.
     NotAnOption,
+    /// `pick(which, ...)` with a `which` that is no place among the values.
+    NothingToPick,
 }
 
 impl fmt::Display for EvalError {
@@ -464,6 +472,10 @@ impl fmt::Display for EvalError {
                 "`format()` takes a whole number of decimals from 0 to 10"
             ),
             Self::NotAnOption => write!(f, "it gave a text that is not one of the options"),
+            Self::NothingToPick => write!(
+                f,
+                "`pick()` has nothing at that place; the first value after it is 1"
+            ),
         }
     }
 }

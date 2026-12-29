@@ -2,7 +2,7 @@
 //! [`Context`] and checks the type and name rules in the design doc's Language Rules.
 
 use crate::color::Color;
-use crate::context::{self, Context, ValueType, Variable};
+use crate::context::{self, Context, PRESSED, ValueType, Variable};
 use crate::copies::CopyWord;
 use crate::error::{CompileError, CompileErrorKind, Span};
 use crate::evaluate::{self, Frame, Halt, Memory, Value};
@@ -200,6 +200,11 @@ pub(crate) enum Node {
         slot: usize,
         value: Box<Node>,
     },
+    /// `pick(which, first, second, ...)`.
+    Pick {
+        which: Box<Node>,
+        values: Vec<Node>,
+    },
 }
 
 impl Node {
@@ -237,6 +242,9 @@ impl Node {
                 Node::Call { args, .. } => args.iter().any(|arg| arg.any(is_it)),
                 Node::Smooth { value, speed, .. } => value.any(is_it) || speed.any(is_it),
                 Node::Rising { value, .. } => value.any(is_it),
+                Node::Pick { which, values } => {
+                    which.any(is_it) || values.iter().any(|value| value.any(is_it))
+                }
             }
     }
 }
@@ -319,6 +327,12 @@ impl Checker<'_> {
         // WHY: a line such as `Width = 40` comes before a Signal called Width, as it is nearer.
         if let Some((variable, value_type)) = self.context.find_copy_line(&name) {
             return Ok((Node::Variable(variable), value_type));
+        }
+        if name == PRESSED && !self.context.is_copies() {
+            if self.in_slot {
+                return Ok((Node::Variable(Variable::Pressed), ValueType::Boolean));
+            }
+            return Err(CompileError::new(CompileErrorKind::PressedOutsideRow, span));
         }
         match name.as_str() {
             "pi" => return Ok((Node::Number(std::f64::consts::PI), ValueType::Number)),
@@ -484,6 +498,7 @@ impl Checker<'_> {
         let (function, result_type) = match builtin.signature {
             Signature::Lerp => return self.lerp(args),
             Signature::Dark => return self.dark(args),
+            Signature::Pick => return self.pick(args),
             Signature::Smooth | Signature::Rising if self.context.is_engram() => {
                 let kind = CompileErrorKind::NotInEngram(format!("{}()", builtin.name));
                 return Err(CompileError::new(kind, name_span));
@@ -537,6 +552,23 @@ impl Checker<'_> {
             args: vec![colour, amount],
         };
         Ok((node, ValueType::Color))
+    }
+
+    /// `pick(which, first, second, ...)` gives one of the values, which are all of one type.
+    fn pick(&mut self, args: Vec<Expr>) -> Checked {
+        let mut args = args.into_iter();
+        let mut next = || {
+            args.next()
+                .expect("the caller checked that pick has 2 or more")
+        };
+        let (which, first) = (next(), next());
+        let which = Box::new(self.argument("pick", which, ValueType::Number)?);
+        let (first, value_type) = self.check(first)?;
+        let mut values = vec![first];
+        for value in args {
+            values.push(self.argument("pick", value, value_type)?);
+        }
+        Ok((Node::Pick { which, values }, value_type))
     }
 
     /// `smooth(value, speed)` takes the next `smooth()` memory slot.
@@ -848,6 +880,7 @@ mod tests {
             ("format", Arity::Exactly(2)),
             ("rgba", Arity::Exactly(4)),
             ("dark", Arity::Exactly(2)),
+            ("pick", Arity::AtLeast(2)),
         ];
         let call = |name: &str, count: usize| {
             let argument = |position| match (name, position) {

@@ -548,7 +548,7 @@ fn signal_tiles(snarl: &Snarl<GraphNode>, shown: SnarlId) -> Vec<Tile> {
         return Vec::new();
     };
     let button = (view.when_pressed.iter())
-        .filter_map(|group| group.plugged.as_ref())
+        .flat_map(|group| &group.plugged)
         .map(|plugged| ("WHEN PRESSED", plugged));
     let on_rows = (view.rows.iter())
         .flat_map(|row| (row.plugged.iter()).map(|plugged| (row.row.label.as_str(), plugged)));

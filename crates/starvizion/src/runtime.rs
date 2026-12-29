@@ -613,6 +613,7 @@ mod tests {
     use crate::plugins::{Plugin, YouTube};
     use crate::signal_table::SignalTable;
     use crate::synapse_rows::kinesis_on;
+    use crate::when_pressed;
 
     fn device() -> DeviceIdentity {
         DeviceIdentity::new(0x231d, 0x0200, None, "/dev/input/a")
@@ -651,7 +652,7 @@ mod tests {
                 name: "Stick".to_owned(),
                 identity: device(),
                 axes: vec![0.0, 0.0],
-                buttons: vec![false],
+                buttons: vec![false; 4],
             }));
             Bench {
                 vizlet: Vizlet::new("Test", "", window),
@@ -3245,11 +3246,15 @@ mod tests {
     }
 
     fn press(bench: &mut Bench, pressed: bool) {
+        press_number(bench, 1, pressed);
+    }
+
+    fn press_number(bench: &mut Bench, number: u16, pressed: bool) {
         bench.signals.apply(InputEvent::SignalChanged {
             signal: SignalId {
                 device: DeviceKey::new(1),
                 kind: SignalKind::Button,
-                number: NonZeroU16::MIN,
+                number: NonZeroU16::new(number).unwrap(),
             },
             value: SignalValue::Button(pressed),
         });
@@ -3948,6 +3953,48 @@ mod tests {
         bench.frame();
         let radii: Vec<f32> = bench.circles().iter().map(|(_, radius)| *radius).collect();
         assert_eq!(radii, [3.0, 2.0, 1.0]);
+    }
+
+    #[test]
+    fn four_buttons_on_when_pressed_make_a_ring_where_each_lights_its_own_copy() {
+        let mut bench = Bench::new();
+        let (node, _) = copying(&mut bench, "", 1);
+        bench.edit_synapse(node, |synapse| synapse.copies.on = false);
+        let stick = NodeKind::Device(DeviceNode::new(device(), "Stick", 0, 4));
+        let stick = bench.add(stick);
+        let buttons: Vec<(Endpoint, String)> = (1..=4)
+            .map(|number| {
+                let number = NonZeroU16::new(number).unwrap();
+                let port = Port::Signal(SignalKind::Button, number);
+                (Endpoint { node: stick, port }, format!("Button{number}"))
+            })
+            .collect();
+        let (graph, library) = (&mut bench.vizlet.graph, &mut bench.library);
+        let size = bench.vizlet.window.size;
+        when_pressed::plug(graph, library, node, &buttons, size).unwrap();
+        when_pressed::turn_on(graph, library, node, when_pressed::Effect::FillIn).unwrap();
+        bench.runtime.library_changed();
+        bench.frame();
+        assert_eq!(
+            copy_centres(&bench),
+            [(150.0, 10.0), (240.0, 100.0), (150.0, 190.0), (60.0, 100.0)]
+        );
+        let filled = |bench: &Bench| -> Vec<bool> {
+            let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
+            picture.layers.iter().map(|layer| layer.filled).collect()
+        };
+        assert_eq!(filled(&bench), [false; 4]);
+        press_number(&mut bench, 3, true);
+        assert_eq!(filled(&bench), [false, false, true, false]);
+        press_number(&mut bench, 1, true);
+        press_number(&mut bench, 3, false);
+        assert_eq!(filled(&bench), [true, false, false, false]);
+        assert_eq!(bench.problems(), []);
+
+        bench.edit_synapse(node, |synapse| synapse.copies.on = false);
+        bench.frame();
+        assert_eq!(filled(&bench), [true], "it is drawn once, as on its node");
+        assert_eq!(bench.problems(), []);
     }
 
     #[test]

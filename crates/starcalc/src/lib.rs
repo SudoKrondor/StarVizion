@@ -32,7 +32,7 @@ mod synapse;
 
 pub use color::Color;
 pub use compile::{CompiledExpr, Expect, compile};
-pub use context::{Context, VIZLET_HEIGHT, VIZLET_WIDTH, ValueType, VizletSize};
+pub use context::{Context, PRESSED, VIZLET_HEIGHT, VIZLET_WIDTH, ValueType, VizletSize};
 pub use copies::{
     CopiesError, CopiesErrorKind, CopyBlock, CopyCount, MOST_COPIES, copy_blocks, rename_copied,
     rename_in_copies,

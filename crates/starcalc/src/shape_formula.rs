@@ -220,6 +220,7 @@ impl ShapeFormula {
                     delta_time: 0.0,
                     sweep_parameter: Some(t),
                     copy: None,
+                    pressed: None,
                 };
                 let value = match compiled.evaluate(&frame, &mut compiled.memory()) {
                     Ok(Value::Number(number)) => OwnedValue::Number(number),

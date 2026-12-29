@@ -49,8 +49,8 @@ pub(super) const SMALLEST_PIECE: f32 = 56.0;
 /// How tall a property row is (D48).
 pub(super) const ROW_HEIGHT: f32 = 34.0;
 /// How tall the line of a second or later Signal on a row is, and how far in its chip starts.
-const SIGNAL_HEIGHT: f32 = 28.0;
-const SIGNAL_INDENT: f32 = 30.0;
+pub(super) const SIGNAL_HEIGHT: f32 = 28.0;
+pub(super) const SIGNAL_INDENT: f32 = 30.0;
 /// How tall the line of a button's two values is, under a row's first, and the space between its items.
 const VALUES_HEIGHT: f32 = 26.0;
 const VALUES_SPACING: Vec2 = vec2(4.0, 4.0);

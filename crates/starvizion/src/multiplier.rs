@@ -14,7 +14,7 @@ use starvizion_model::{
     Library, NodeId, NodeKind, Port, Synapse, WholeVizlet, free_name, is_glia_property,
 };
 use starvizion_starcalc::{
-    CopiesErrorKind, CopyCount, CopyTarget, SynapseBuilder, copy_blocks, rename_copied,
+    CopiesErrorKind, CopyCount, CopyTarget, PRESSED, SynapseBuilder, copy_blocks, rename_copied,
     rename_in_copies,
 };
 
@@ -63,6 +63,8 @@ pub enum Gives {
     Property(String),
     OffsetX,
     OffsetY,
+    /// Whether the copy's own button is pressed, which the rows read (D100).
+    Pressed,
     /// A value for the lines below it.
     Value(String),
 }
@@ -150,6 +152,7 @@ impl Plan {
                     Gives::Property(name) => CopyTarget::Field(name),
                     Gives::OffsetX => CopyTarget::Number(OFFSET_X),
                     Gives::OffsetY => CopyTarget::Number(OFFSET_Y),
+                    Gives::Pressed => CopyTarget::Pressed,
                     Gives::Value(name) => CopyTarget::Value(name),
                 };
                 if let Err(error) = builder.add_copy_line(target, &line.formula) {
@@ -227,6 +230,7 @@ fn gives(
     match name {
         OFFSET_X => Ok(Gives::OffsetX),
         OFFSET_Y => Ok(Gives::OffsetY),
+        PRESSED => Ok(Gives::Pressed),
         FIELD_POSITION_X => Err(instead(OFFSET_X)),
         FIELD_POSITION_Y => Err(instead(OFFSET_Y)),
         // WHY: a setting of the Kinesis no formula can change, so it has no field name.
@@ -405,13 +409,8 @@ fn renames(old: &[NamedEngram], new: &[NamedEngram]) -> Vec<(String, String)> {
     renames
 }
 
-/// The box `text` with a block for the Engram called `name` at its end, and the characters of its
-/// count, to type another. Why not, if it has one.
-pub fn with_block(
-    text: &str,
-    name: &str,
-    names: &[String],
-) -> Result<(String, std::ops::Range<usize>), String> {
+/// Whether the Engram called `name`, one of `names`, has a block in the box `text`, also one that is wrong.
+pub fn has_block(text: &str, name: &str, names: &[String]) -> bool {
     let (blocks, errors) = copy_blocks(text, names);
     let is_wrong = errors.iter().any(|error| match &error.kind {
         CopiesErrorKind::WithoutCount(engram)
@@ -419,13 +418,29 @@ pub fn with_block(
         | CopiesErrorKind::HowMany { engram, .. } => engram == name,
         _ => false,
     });
-    if is_wrong || blocks.iter().any(|block| names[block.engram] == name) {
+    is_wrong || blocks.iter().any(|block| names[block.engram] == name)
+}
+
+/// The box `text` up to where a block at its end starts.
+pub fn before_a_block(text: &str) -> String {
+    let mut before = text.trim_end().to_owned();
+    if !before.is_empty() {
+        before.push_str("\n\n");
+    }
+    before
+}
+
+/// The box `text` with a block for the Engram called `name` at its end, and the characters of its
+/// count, to type another. Why not, if it has one.
+pub fn with_block(
+    text: &str,
+    name: &str,
+    names: &[String],
+) -> Result<(String, std::ops::Range<usize>), String> {
+    if has_block(text, name, names) {
         return Err(format!("{name} has a block already"));
     }
-    let mut with = text.trim_end().to_owned();
-    if !with.is_empty() {
-        with.push_str("\n\n");
-    }
+    let mut with = before_a_block(text);
     with.push_str(name);
     with.push_str(" * ");
     let start = with.chars().count();

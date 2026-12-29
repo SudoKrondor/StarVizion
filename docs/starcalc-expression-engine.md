@@ -323,6 +323,7 @@ In addition to the standard math functions above, StarCalc provides:
 | `walkx(t, x1, y1, x2, y2, ...)` | The X of the place `t` of the way around these points, in straight lines and back to the first. Two or more points (*Refactor slice 22b, 2026-12-26*) |
 | `walky(t, x1, y1, x2, y2, ...)` | The Y of the same place |
 | `spread(which, how many, distance)` | An even space between things around the middle: `(which - (how many + 1) / 2) * distance / how many`. `spread(column, columns, VizletWidth)` spaces columns over the Vizlet (*Refactor slice 20, 2026-12-27*) |
+| `pick(which, first, second, ...)` | The value at that place, from 1: `pick(copy, Button1, Button2)`. Numbers, on/off, colours or text, all of one type. Only the one picked is worked out. Any other `which`, 1.5 too, is an error while it runs (`EvalError::NothingToPick`) (*Refactor slice 40a, 2026-12-28*) |
 
 *Planned, Refactor slice 22c (Alan, 2026-12-28, [D93](DECISIONS.md#d93-spin-adds-up-over-time)):* `spin(value, speed)`, an angle that adds up over time, `speed` degrees a second when `value` is 1. For Synapses only.
 
@@ -362,7 +363,9 @@ that changed is redrawn (D21).
 
 `width`, `height`, `centerX`, `centerY`, `aspectRatio`, `VizletWidth`, `VizletHeight`, `time`, `deltaTime`, `t`, `pi`, `e`, `true`, `false` cannot be used as input-binding or local names (locals too: *settled by Krondor, 2026-12-04, StarCalc slice 2*, following "Names are strict"). Function names cannot either. `t` is how far along the outline of a Custom formula shape a step is. `engram` is reserved too (*D33, 2026-12-06*): it starts the `engram.<name>` names in Synapse slots. So are `copy`, `copies`,
 `column`, `columns`, `row` and `rows` (*Refactor slice 20, 2026-12-27*), which have a value only in the Multiplier box; elsewhere they
-are an error that says so (`CompileErrorKind::OnlyInCopies`).
+are an error that says so (`CompileErrorKind::OnlyInCopies`). So is `Pressed` (*Refactor slice 40a, 2026-12-28,
+[D100](DECISIONS.md#d100-one-look-for-many-buttons)*): the line of that name in the Multiplier box, which a property row can read too. In a Variable it is an error
+(`CompileErrorKind::PressedOutsideRow`).
 
 ### Built-in Constants
 

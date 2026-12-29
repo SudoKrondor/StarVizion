@@ -2547,7 +2547,7 @@ mod tests {
             name: "Gladiator".to_owned(),
             identity: identity.clone(),
             axes: vec![0.25, 0.0],
-            buttons: vec![false],
+            buttons: vec![false; 2],
         }));
         bench.app.names.devices_seen(&bench.app.signals);
         bench.frame(Vec::new());
@@ -2683,6 +2683,42 @@ mod tests {
             .map(|vizlet| vizlet.graph.clone());
         assert!(synapse.is_some());
         assert_eq!(formula(&bench, at, "Fill"), kept);
+    }
+
+    #[test]
+    fn a_second_button_and_its_copy_are_one_undo_and_last_through_a_restart() {
+        let mut bench = Bench::new("synapse-many-buttons");
+        let (id, _, node) = a_synapse_in_its_tab(&mut bench);
+        let stick = plug_in_a_stick(&mut bench);
+        bench.click("⏵ Input sources");
+        bench.click("Gladiator");
+        let to = row_of_the_node(&bench, "Synapse properties");
+        let drop_button = |bench: &mut Bench, number| {
+            let number = std::num::NonZeroU16::new(number).unwrap();
+            let button = starvizion_input::SignalKind::Button;
+            let from = on_screen(bench, input_sources::signal_id(&stick, button, number));
+            drag_from(bench, from, to);
+        };
+        let now = |bench: &Bench| {
+            let library = &bench.app.library;
+            let graph = &library.vizlet(id).unwrap().graph;
+            let synapse = crate::synapse_rows::synapse_at(graph, library, node).unwrap();
+            (graph.wires().to_vec(), synapse)
+        };
+        drop_button(&mut bench, 1);
+        let one = now(&bench);
+        drop_button(&mut bench, 2);
+        let two = now(&bench);
+        let picks = "Pressed = pick(copy, Button1, Button2)";
+        assert!(two.1.copies.text.contains(picks), "{}", two.1.copies.text);
+        assert_eq!(two.1.slots.formula("Fill"), Some("Pressed"));
+
+        bench.undo();
+        assert_eq!(now(&bench), one);
+        drop_button(&mut bench, 2);
+        let two = now(&bench);
+        bench.restart();
+        assert_eq!(now(&bench), two);
     }
 
     #[test]

@@ -660,6 +660,28 @@ fn rounded(corners: &[Pos2], radius: f32) -> Vec<Pos2> {
     path
 }
 
+/// A piece without a name in `rect`, to drag: three nibs in a stack, for what stands for many.
+pub fn pull_off(ui: &Ui, id: Id, rect: Rect, nib: Nib) -> Response {
+    let response = ui.interact(rect, id, Sense::drag());
+    let colour = colour(ui.ctx(), nib);
+    let size = vec2(NIB_SIZE, NIB_SIZE) * 0.75;
+    let painter = ui.painter();
+    for step in [-1.0, 0.0, 1.0] {
+        let at = rect.center() + vec2(step * 3.0, 0.0);
+        let outline = nib_outline(nib, Rect::from_center_size(at, size));
+        // WHY: an edge in the dark, so the three do not run into one.
+        let edge = Stroke::new(1.0, ui.visuals().extreme_bg_color);
+        for part in outline.fills {
+            painter.add(Shape::convex_polygon(part, colour, edge));
+        }
+    }
+    if response.hovered() {
+        let edge = Stroke::new(1.5, colour);
+        painter.rect_stroke(rect, 4.0, edge, StrokeKind::Outside);
+    }
+    response.on_hover_cursor(egui::CursorIcon::Grab)
+}
+
 /// A button to drag or double-click, called `name`, in the colour of `nib`; cut short if it would be
 /// wider than `widest`.
 pub fn button(ui: &mut Ui, id: Id, (name, nib): (&str, Nib), widest: f32) -> Response {

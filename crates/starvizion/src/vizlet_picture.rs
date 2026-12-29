@@ -352,6 +352,13 @@ pub fn extent<'a>(
     each.reduce(Rect::union)
 }
 
+/// How large `engram` is drawn in a window of `size`, as its node has it; `None` if it is not shown.
+pub fn size_of(engram: &Engram, size: WindowSize) -> Option<Vec2> {
+    let window = Vec2::new(size.width(), size.height());
+    let layer = layer(&DrawnEngram::stored(engram.clone()), Pos2::ZERO, window)?;
+    Some(reach(&layer, engram) * 2.0)
+}
+
 /// How far a layer drawn around 0, 0, that of `engram`, gets from there, across and down.
 fn reach(layer: &Layer, engram: &Engram) -> Vec2 {
     let of_rect = |rect: Rect| rect.min.to_vec2().abs().max(rect.max.to_vec2().abs());

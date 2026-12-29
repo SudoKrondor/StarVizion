@@ -2418,7 +2418,17 @@ impl Viewer<'_> {
                     Err(reason) => Edits::refused(reason),
                 }
             }
-            DropEdit::WhenPressed { from, node } => self.plug_when_pressed(node, (from, label)),
+            DropEdit::WhenPressed { from, node } => {
+                self.plug_when_pressed(node, &[(from, label.to_owned())])
+            }
+            DropEdit::Buttons {
+                device,
+                group,
+                node,
+            } => {
+                let buttons = self.buttons_of(device, group);
+                self.plug_when_pressed(node, &buttons)
+            }
             DropEdit::PlaceLayer { node, at } => {
                 Edits::from_result(graph_view::place_layer(self.graph, node, at, self.library))
             }

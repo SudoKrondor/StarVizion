@@ -75,8 +75,8 @@ pub struct SynapseView {
 /// WHEN PRESSED on a Synapse (D99).
 #[derive(Debug, Clone, PartialEq)]
 pub struct WhenPressedView {
-    /// Its button.
-    pub plugged: Option<Plugged>,
+    /// Its buttons, one for each copy where there are several (D100).
+    pub plugged: Vec<Plugged>,
     /// How things are with each of [`Effect::ALL`].
     pub effects: Vec<(Effect, when_pressed::State)>,
 }
@@ -216,6 +216,11 @@ pub enum Piece {
     /// The number on a Synapse's Vizlet Width or Vizlet Height row, by the name formulas read
     /// (D66). It has no wire.
     Size(&'static str),
+    /// Every button of the device at `device`, or those of one group of eight on its node (D100).
+    Buttons {
+        device: NodeId,
+        group: Option<u16>,
+    },
 }
 
 /// What a pin is in the model.
@@ -239,7 +244,8 @@ pub enum PinRole {
     /// A row of the Synapse properties box with nothing plugged on, by its place in
     /// [`SynapseView::rows`]. A Signal on a row is its input's [`PinRole::Port`].
     Row(usize),
-    /// The row of a Synapse's WHEN PRESSED, with the input of its button if it has one. A pin of no row.
+    /// The row of a Synapse's WHEN PRESSED, with the input of its button if it has one. A pin of no row. With
+    /// several buttons each has its own, after one without a button for the line over them.
     WhenPressed(Option<PinId>),
     /// What draws a whole node: a Synapse's first input, or a device's first output. No place of
     /// its own and no wire.
@@ -268,6 +274,12 @@ pub enum DropEdit {
     /// Plug the button onto WHEN PRESSED of the Synapse at `node` (D99).
     WhenPressed {
         from: Endpoint,
+        node: NodeId,
+    },
+    /// Plug these buttons of the device at `device` onto WHEN PRESSED of the Synapse at `node` (D100).
+    Buttons {
+        device: NodeId,
+        group: Option<u16>,
         node: NodeId,
     },
     /// Plug the Kinesis into the Synapse at `node`, or ask what to do if it has one (D69).
@@ -378,12 +390,27 @@ pub fn piece(snarl: &Snarl<GraphNode>, from: OutPinId) -> Option<Piece> {
     }
 }
 
+/// Said when the buttons of a device are let go anywhere but on a Synapse.
+pub const BUTTONS_GO_ON_A_SYNAPSE: &str =
+    "the buttons go onto a Synapse, which draws its Engram once for each of them";
+
 /// What dropping `piece` on the input `to` means in the model: a slot takes it in place of what
 /// it holds, a Synapse's socket adds a pin for it, the Vizlet node takes only layers.
 pub fn drop_edit(snarl: &Snarl<GraphNode>, piece: Piece, to: InPinId) -> DropEdit {
     let in_node = &snarl[to.node];
     let in_pin = &in_node.inputs[to.input];
     let in_role = in_pin.role;
+    if let Piece::Buttons { device, group } = piece {
+        return match in_node.source {
+            // WHY: they go to WHEN PRESSED wherever on the Synapse they are let go.
+            Source::Node(node) if in_node.kind == Kind::Synapse => DropEdit::Buttons {
+                device,
+                group,
+                node,
+            },
+            _ => DropEdit::Refuse(BUTTONS_GO_ON_A_SYNAPSE),
+        };
+    }
     match (piece, in_node.source, in_pin.row) {
         (Piece::Output(from), Source::Node(node), Some(row)) => {
             return DropEdit::Row { from, node, row };
@@ -905,7 +932,9 @@ fn synapse_pins(
     };
     let on_it = synapse_rows::plugged_on(graph, node, library);
     let when_pressed = has_engram.then(|| WhenPressedView {
-        plugged: when_pressed::button_on(synapse).and_then(|button| plugged(button.id())),
+        plugged: when_pressed::buttons_on(synapse)
+            .filter_map(|button| plugged(button.id()))
+            .collect(),
         effects: Effect::ALL
             .map(|effect| {
                 let state = when_pressed::state(synapse, &engrams, on_it, effect);
@@ -961,7 +990,7 @@ fn synapse_pins(
     inputs.push(kinesis_slot(graph, library, node));
     inputs.push(glia_slot(graph, library, node));
     inputs.extend(plugin_slots(graph, library, node));
-    inputs.extend(when_pressed.as_ref().map(when_pressed_slot));
+    inputs.extend(when_pressed.iter().flat_map(when_pressed_slots));
     let mut outputs = Vec::new();
     if synapse.draws() {
         outputs.push(GraphPin {
@@ -985,16 +1014,20 @@ fn synapse_pins(
     (inputs, outputs, view)
 }
 
-/// Where a Synapse takes the button of its WHEN PRESSED.
-fn when_pressed_slot(view: &WhenPressedView) -> GraphPin {
-    let plugged = view.plugged.as_ref();
-    GraphPin {
+/// Where a Synapse takes the buttons of its WHEN PRESSED, the line that takes another one first.
+fn when_pressed_slots(view: &WhenPressedView) -> Vec<GraphPin> {
+    let slot = |plugged: Option<&Plugged>| GraphPin {
         label: "When pressed".to_owned(),
         nib: Nib::Value(ValueType::Boolean),
         role: PinRole::WhenPressed(plugged.map(|plugged| plugged.input)),
         socket: false,
         name_of: plugged.and_then(|plugged| plugged.name_of.clone()),
         row: None,
+    };
+    let buttons = view.plugged.iter().map(|plugged| slot(Some(plugged)));
+    match view.plugged.len() {
+        1 => buttons.collect(),
+        _ => [slot(None)].into_iter().chain(buttons).collect(),
     }
 }
 

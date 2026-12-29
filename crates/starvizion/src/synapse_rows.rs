@@ -353,12 +353,13 @@ fn row(
         .filter_map(|row| Some((row, input_of(synapse, row.input)?)))
         .collect();
     let when_pressed = when_pressed::is_filled(synapse, field);
-    let button = when_pressed::button_on(synapse).filter(|_| when_pressed);
-    let first = signals.first().map(|(row, input)| (*input, row.inverted));
+    let button = when_pressed::read_by(synapse, field).filter(|_| when_pressed);
+    let first = signals.first();
+    let first = first.map(|(row, input)| (piece_of(input), row.inverted));
     let made = first
-        .or(button.map(|button| (button, false)))
+        .or(button.map(|name| ((ValueType::Boolean, name), false)))
         .zip(formula.as_deref())
-        .and_then(|((input, inverted), formula)| made_from(field, input, inverted, formula));
+        .and_then(|((piece, inverted), formula)| made_from(field, piece, inverted, formula));
     let names: Vec<&str> = taking.iter().map(|engram| engram.name.as_str()).collect();
     let list = list_options(field).map(|options| ListRow {
         options,
@@ -613,6 +614,11 @@ fn auto_formula(
     Some(if inverted { format!("-{value}") } else { value })
 }
 
+/// What `input` puts on a row: its type and its name.
+fn piece_of(input: &ValueInput) -> (ValueType, &str) {
+    (input.value_type, input.name.as_str())
+}
+
 /// A formula StarVizion made: the type of the row it was made for, and the colour, the two
 /// values or the amount picked in it.
 #[derive(Debug, Clone, Copy)]
@@ -623,12 +629,12 @@ struct Made {
     amount: Option<f64>,
 }
 
-/// Whether `formula` is one [`auto_formula`] gives a row driving `field` for the Signal on
-/// `input`; `None` if it was typed by hand.
-fn made_from(field: &str, input: &ValueInput, inverted: bool, formula: &str) -> Option<Made> {
-    let piece = (input.value_type, input.name.as_str());
-    if input.value_type == ValueType::Boolean
-        && let Some(values) = ButtonValues::in_formula(&input.name, field, formula)
+/// Whether `formula` is one [`auto_formula`] gives a row driving `field` for `piece`, a Signal's type and its
+/// input's name; `None` if it was typed by hand.
+fn made_from(field: &str, piece: (ValueType, &str), inverted: bool, formula: &str) -> Option<Made> {
+    let (piece_type, name) = piece;
+    if piece_type == ValueType::Boolean
+        && let Some(values) = ButtonValues::in_formula(name, field, formula)
     {
         return Some(Made {
             row: values.row(),
@@ -656,7 +662,7 @@ fn made_from(field: &str, input: &ValueInput, inverted: bool, formula: &str) -> 
             let made = auto_formula((field, row), piece, inverted, goes_to);
             made.as_deref() == Some(formula)
         })?;
-        let blends = row == ValueType::Color && input.value_type != ValueType::Color;
+        let blends = row == ValueType::Color && piece_type != ValueType::Color;
         Some(Made {
             row,
             picked: picked.filter(|_| blends),
@@ -674,12 +680,14 @@ fn made_from(field: &str, input: &ValueInput, inverted: bool, formula: &str) -> 
 /// Variables stay.
 pub fn without_what_is_plugged_in(synapse: &Synapse) -> Synapse {
     let mut alone = synapse.clone();
-    when_pressed::turn_all_off(&mut alone);
+    when_pressed::clear(&mut alone);
     for row in &synapse.slots.rows {
         let formula = synapse.slots.formula(&row.field);
         let made = formula
             .zip(input_of(synapse, row.input))
-            .and_then(|(formula, input)| made_from(&row.field, input, row.inverted, formula));
+            .and_then(|(formula, input)| {
+                made_from(&row.field, piece_of(input), row.inverted, formula)
+            });
         if made.is_some() {
             alone.slots.set_formula(&row.field, None);
         }
@@ -991,8 +999,8 @@ pub fn drop_size(synapse: &mut Synapse, row: &PropertyRow, name: &str) -> Result
 /// Takes the Signal on `input` off its row (D48, ×). If the formula of another row reads it, it
 /// goes onto that row; else it is unplugged. A formula StarVizion made for it is made
 /// again for the next Signal on the row, or goes with the last one; one typed by hand stays, and
-/// shows what it no longer finds. Returns the Synapse, already in the library, or `None` if
-/// `input` is on no row.
+/// shows what it no longer finds. One of several buttons on WHEN PRESSED takes only its copy along (D100).
+/// Returns the Synapse, already in the library, or `None` if `input` is on no row.
 pub fn unplug_signal(
     graph: &mut Graph,
     library: &mut Library,
@@ -1007,7 +1015,15 @@ pub fn unplug_signal(
         .position(|row| row.input == input)?;
     let field = synapse.slots.rows[at].field.clone();
     if field == WHEN_PRESSED {
-        return take_rows_off(graph, library, node, &[field]);
+        if synapse.slots.row(&field).count() == 1 {
+            return take_rows_off(graph, library, node, &[field]);
+        }
+        synapse.slots.rows.remove(at);
+        when_pressed::follow_lost_button(&mut synapse);
+        let shown = shown_fields(graph, library, node, &synapse);
+        move_or_unplug(graph, &mut synapse, node, input, &shown);
+        library.insert_synapse(synapse.clone());
+        return Some(synapse);
     }
     let gone_type = input_of(&synapse, input).map(|input| input.value_type);
     let mut shown = rows_at(graph, library, node, &synapse).into_iter();
@@ -1019,7 +1035,7 @@ pub fn unplug_signal(
     let made = formula
         .filter(|_| was_first)
         .zip(input_of(&synapse, input))
-        .and_then(|(formula, input)| made_from(&field, input, gone.inverted, formula));
+        .and_then(|(formula, input)| made_from(&field, piece_of(input), gone.inverted, formula));
     if let Some(made) = made {
         let next = synapse.slots.rows.iter().position(|row| row.field == field);
         let formula = next.and_then(|next| {
@@ -1032,8 +1048,7 @@ pub fn unplug_signal(
             if Some(next.value_type) != gone_type {
                 picked.amount = before.first_amount();
             }
-            let piece = (next.value_type, next.name.as_str());
-            auto_formula((&field, made.row), piece, gone.inverted, picked)
+            auto_formula((&field, made.row), piece_of(next), gone.inverted, picked)
         });
         synapse.slots.set_formula(&field, formula.as_deref());
     }
@@ -1078,7 +1093,7 @@ fn clear_row(
     shown: &[String],
 ) {
     if field == WHEN_PRESSED {
-        when_pressed::turn_all_off(synapse);
+        when_pressed::clear(synapse);
     }
     let inputs: Vec<PinId> = synapse.slots.row(field).map(|row| row.input).collect();
     synapse.slots.rows.retain(|row| row.field != field);
@@ -1268,7 +1283,7 @@ fn typed_formula(synapse: &Synapse, field: &str) -> Option<String> {
     let formula = synapse.slots.formula(field)?;
     let made = synapse.slots.row(field).next().and_then(|row| {
         let input = input_of(synapse, row.input)?;
-        made_from(field, input, row.inverted, formula)
+        made_from(field, piece_of(input), row.inverted, formula)
     });
     made.is_none().then(|| formula.to_owned())
 }
@@ -1411,7 +1426,7 @@ fn with_numbers_changed(
     }
     let first = synapse.slots.row(field).next()?;
     let input = input_of(synapse, first.input)?;
-    let values = made_from(field, input, first.inverted, formula)?.values?;
+    let values = made_from(field, piece_of(input), first.inverted, formula)?.values?;
     Some(values.map_numbers(change).formula(&input.name, field))
 }
 
@@ -1613,11 +1628,12 @@ pub fn set_values(synapse: &mut Synapse, row: &PropertyRow, values: ButtonValues
 /// what `picked` holds. Without either it is emptied.
 fn remake(synapse: &mut Synapse, row: &PropertyRow, picked: Picked) {
     let first = row.signals.first();
+    let button = when_pressed::read_by(synapse, &row.field).filter(|_| row.when_pressed);
     let made = first
         .and_then(|signal| input_of(synapse, signal.input))
-        .or_else(|| when_pressed::button_on(synapse).filter(|_| row.when_pressed))
-        .and_then(|input| {
-            let piece = (input.value_type, input.name.as_str());
+        .map(piece_of)
+        .or(button.map(|name| (ValueType::Boolean, name)))
+        .and_then(|piece| {
             let target = (row.field.as_str(), row.value_type);
             auto_formula(target, piece, row.inverted, picked)
         });

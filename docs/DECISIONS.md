@@ -2182,6 +2182,7 @@ them*)
 - **Lines of one's own,** such as `Part = copy / copies`, work for the lines below them under the same Engram. One that nothing
   reads is an error, as it is most likely a mistyped property.
 - **The six words work only in the box,** and nothing else can have their names. `spread()` works in every formula.
+  *Since slice 40a* one line of the box can be read outside it: a property row reads `Pressed` ([D100](#d100-one-look-for-many-buttons)).
 - **A mistake leaves out as little as it can:** a wrong count draws that Engram once, a wrong line leaves its property as it
   is without the box, and a line that fails while it runs keeps the copy's last good value.
 - **Two Engrams of one name** are "Dot" and "Dot 2" in the box only. A new name is followed there, in the same step of Undo. The
@@ -3200,8 +3201,9 @@ with a wire of its own.
   with no inside (*Krondor*).
 - **What the user has on a row is never written over:** the effect's button is grey and says why. Fill in is grey on a Line and other shapes with no inside. A Signal
   dropped on a row an effect fills is refused.
-- **An axis is refused,** with the rows that take one. **A second button is refused** too: dropped on the first one's name it takes its place, with the effects
-  ([D97](#d97-a-node-can-be-duplicated-and-a-signal-dropped-on-another-takes-its-place)).
+- **An axis is refused,** with the rows that take one. A second button dropped on the first one's name takes its place, with the effects
+  ([D97](#d97-a-node-can-be-duplicated-and-a-signal-dropped-on-another-takes-its-place)). Dropped anywhere else on the Synapse it was refused; *since slice 40a* it makes a second
+  copy ([D100](#d100-one-look-for-many-buttons)).
 - **Two pictures,** Released and Pressed, are in one scale, with every other Signal at rest. They are worked out again only when something in the library changes, and not
   while the group is folded or the node is collapsed or out of view.
 - **"Filled only" hides the group** while it has no button.
@@ -3210,3 +3212,44 @@ with a wire of its own.
 on the thread that draws off screen. An idle graph does neither.
 
 In code: `crates/starvizion/src/when_pressed.rs`, `crates/starvizion/src/graph_editor/when_pressed_box.rs`.
+
+## D100. One look for many buttons
+
+*Krondor, 2026-12-28: a stick has two dozen buttons that look and behave the same, and all of it had to be made again for each. Krondor approved the plan with its five picks
+(marked). The rest is **(ours)**, for Alan and Krondor to change. Part 1 is built in Refactor slice 40a; part 2 is Arrange and one wire for a folded group.*
+
+**All the buttons of a stick are dragged onto a Synapse at once,** by the piece at the right of BUTTONS on its node, or of one group of eight. The Synapse then draws its Engram once
+for each button. The look is set once, in WHEN PRESSED ([D99](#d99-when-pressed-one-button-and-what-the-drawing-does)), and each copy follows its own button.
+
+**StarVizion writes the Multiplier box** ([D73](#d73-copies-and-the-multiplier)), which stays open to typing:
+
+```
+Capsule * 24
+  Pressed = pick(copy, Button1, Button2, ...)
+  Around = (copy - 1) / copies
+  OffsetX = 120 * sin(Around * 2 * pi)
+  OffsetY = -120 * cos(Around * 2 * pi)
+  Rotation = kinesis.Rotation + Around * 360 - 90
+```
+
+- **`pick(which, first, second, ...)`** gives the value at that place, from 1, in any formula. The values are of one type: numbers, on/off, colours or text. A place that is not there
+  is an error while it runs.
+- **`Pressed` is the button of the copy being drawn.** The effects read it as they read the button's name while there is one: `OuterGlow = Pressed ? 1 : glia.OuterGlow`. It is the only
+  line of the box that a property row can read. It is a reserved word, so a Signal of that name becomes `Pressed_2`. An Engram that is not copied has no `Pressed`, and keeps its
+  own values on those rows.
+- **Only the top Engram plugged straight in is copied** (*Krondor*). Others are drawn once.
+- **A second button dropped on the Synapse makes a second copy** (*Krondor*), one by one or a group at a time; one that is on it already is left out. × on a button takes its
+  copy along. × on the last one takes the effects and all that StarVizion wrote in the box.
+- **The first ring just fits the window.** The first copy is at the top, and the others follow clockwise.
+- **The copies turn with the ring** (*Krondor*), by their long side, unless the Engram is as wide as it is tall. A Kinesis is added if there is none, and its Rotation is
+  switched on In Synapse. If the user has something on Rotation, it is left alone and the copies stay upright.
+- **A line the user typed is never written over.** Which lines are StarVizion's is read back from the text, so the database is not changed. The count and the list of
+  `Pressed` follow the buttons.
+- **Refused, with the reason:** more than 100 buttons; an Engram with copies of its own in the box; a box switched off with lines in it; a Synapse whose drawing comes
+  only from another Synapse; buttons let go anywhere but on a Synapse.
+- **A device that is missing** has no such piece. Its buttons that are plugged in count as off.
+- **The two pictures show one copy,** without the ring, as they are about the look.
+
+**Not there:** places are in pixels, so the ring does not follow a window whose size is changed. Slice 40b settles that.
+
+In code: `crates/starvizion/src/many_buttons.rs`, `when_pressed.rs` and `graph_editor/when_pressed_box.rs`; `pick` and `Pressed` in `crates/starcalc`.

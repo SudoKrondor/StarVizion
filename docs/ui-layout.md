@@ -241,7 +241,8 @@ What a device's Signals do now is on its node, and nowhere else.
 - **Title:** the user's name for the device, or its model. A double-click names it, and a blank name takes the name away. × takes the node and its wires off this graph.
 - **Under the title:** whether it is connected, its model, and **In use only**, which shows only the Signals with a wire.
 - **AXES:** each axis with a bar that fills from the middle, its value and its piece. Folded, the line shows every axis as a small bar.
-- **BUTTONS:** each button with a lamp and its piece, in groups of eight that fold. A folded group has a lamp that is lit while a button in it is pressed. A hat's four directions are the last buttons. A new node has the first group open.
+- **BUTTONS:** each button with a lamp and its piece, in groups of eight that fold. A folded group has a lamp that is lit while a button in it is pressed. A hat's four directions are the last buttons. A new node has the first group open. *Refactor slice 40a, [D100](DECISIONS.md#d100-one-look-for-many-buttons):* at the right of BUTTONS and of each group is a piece that
+  takes all of its buttons at once, to drag onto a Synapse. A single button and a missing device have none.
 - **DEVICE INFO,** folded at first: device, VID, PID, serial, how many axes and buttons it has, and its icon.
 - A Signal with a wire always shows, whatever is folded, and the line then says how many are in use.
 - A device that is not connected shows its last values, greyed.
@@ -443,6 +444,8 @@ The text below describes what slice 3 built; where it differs, the list above ho
   Brighten, Grow, Appear. A grey one says why when pointed at. A row an effect fills says "when pressed" in place of a Signal, and has its Released and Pressed
   boxes. A button let go on the node beside the rows goes here too, and opens the group; an axis is refused. Folded, the title names the button.
   "Filled only" hides the group while it has no button.
+- **Many buttons on WHEN PRESSED** (*Refactor slice 40a, [D100](DECISIONS.md#d100-one-look-for-many-buttons)*): the row says "24 buttons" and is folded at first. Open, it has a line for each button, with its
+  hole and its ×, which takes that button's copy along. More buttons are dropped on that row or anywhere on the node. The two pictures show one copy.
 - **Released and Pressed** (*Refactor slice 39a, [D98](DECISIONS.md#d98-a-button-switches-a-row-between-a-released-and-a-pressed-value)*): a number, colour or list row that a button
   drives has two boxes on a line under it, or on two lines on a narrow node: number boxes with the unit, colour boxes or pickers. A value that follows the node
   is grey. Changed there, it counts in this Synapse only, and the × after Released puts the node's value back. The round button of Position X and Y
