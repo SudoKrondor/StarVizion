@@ -382,6 +382,35 @@ mod tests {
     }
 
     #[test]
+    fn a_wired_axis_turns_the_drawing_as_far_as_the_box_on_its_row_says() {
+        let mut plugged = Plugged::new();
+        let first = plugged.kinesis(plugged.first);
+        plugged.click(ids::switch(&first, Place::Node, "Rotation"));
+        let axis = plugged.bench.axis(1).piece;
+        let crate::graph_view::Piece::Output(axis) = axis else {
+            panic!("an axis is an output");
+        };
+        let (graph, library) = (
+            &mut plugged.bench.document.vizlet.graph,
+            &mut plugged.bench.library,
+        );
+        synapse_rows::plug_row(graph, library, (plugged.synapse, "Rotation"), axis, "Yaw").unwrap();
+        for _ in 0..3 {
+            plugged.bench.frame(Vec::new());
+        }
+        assert_eq!(
+            plugged.row("Rotation").formula.as_deref(),
+            Some("kinesis.Rotation + Yaw * 90"),
+            "nothing typed"
+        );
+
+        plugged.type_at(plugged.on_row("row_amount", "Rotation"), "450");
+        let row = plugged.row("Rotation");
+        assert_eq!(row.formula.as_deref(), Some("kinesis.Rotation + Yaw * 450"));
+        assert_eq!((row.amount, row.typed), (Some(450.0), false));
+    }
+
+    #[test]
     fn a_position_is_typed_as_a_percentage_and_a_pivot_may_lie_outside_the_box() {
         let mut plugged = Plugged::new();
         let first = plugged.kinesis(plugged.first);

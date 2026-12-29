@@ -648,6 +648,7 @@ fn form(drawn: &DrawnEngram, shape: &Shape, window: Vec2) -> Form {
             head_width: n("HeadWidth"),
             head_length: n("HeadLength"),
             shaft_thickness: on_off(engram, "Shaft").then(|| n("ShaftThickness")),
+            angle: n("Angle"),
         },
         Shape::Crosshair => Form::Crosshair {
             arm_length: n("ArmLength"),
@@ -1529,6 +1530,10 @@ mod tests {
                     // WHY: an ellipse's outline lay outside its edge then, which is Outside now
                     // (Krondor, 2026-12-26, Refactor 7a).
                     engram.look.outline_align = OutlineAlign::Outside;
+                }
+                if *engram.shape() == Shape::Arrow {
+                    // WHY: an arrow had no angle then, and pointed right (D96).
+                    engram.set_number("Angle", 0.0);
                 }
                 let mut drawn = off_centre(engram, degrees);
                 // WHY: the shadow an Engram had then, black at 60% 2 right and down.

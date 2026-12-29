@@ -430,9 +430,11 @@ The text below describes what slice 3 built; where it differs, the list above ho
   (*slice 25a; ours*).
 - **Synapse properties:** a row for each property the Synapse may change
   ([which, and what a Signal does there](signals-and-synapses.md#engrams-and-property-rows)). A row has its hole, its name
-  (on Position X and Y a button that inverts, on Fill colour the colour), "New Square only" when it does not change every Engram,
+  (on Position X and Y a button that inverts, on Rotation one that turns the other way, on Fill colour the colour), "New Square only" when it does not change every Engram,
   its first Signal, and at the right Fit / Pixels on Position X and Y and ƒ, which opens the formula. ƒ is red while the formula has
-  an error. A colour row with a Signal has the picked colour before ƒ.
+  an error. A colour row with a Signal has the picked colour before ƒ, and one in degrees or
+  pixels a box for how far the Signal goes (*[D95](DECISIONS.md#d95-a-signal-on-a-row-in-degrees-or-pixels-works-without-a-formula)*), which a node
+  too narrow for it leaves out.
 - **Vizlet Width and Vizlet Height** (*built 2026-12-25, Refactor slice 6*) are the first two rows, also without an Engram and with
   "Filled only" on: the size now, and "used by Rotation, Glow" or "not used". The number is dragged onto an empty row, or its
   name typed in a formula. Nothing plugs into them. Selected Node has them under VIZLET SIZE.

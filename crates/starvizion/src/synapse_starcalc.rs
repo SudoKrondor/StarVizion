@@ -1139,7 +1139,7 @@ mod tests {
         let typing = bench.typed(&synapse, "Width =", false);
         assert_eq!(typing.slots.formula("Width"), Some("Axis1 * 2"));
         let done = bench.typed(&synapse, "Width =", true);
-        assert_eq!(done.slots.formula("Width"), Some("Axis1"));
+        assert_eq!(done.slots.formula("Width"), Some("(Axis1 + 1) / 2 * 20"));
     }
 
     #[test]

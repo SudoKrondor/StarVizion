@@ -1104,6 +1104,63 @@ mod tests {
     }
 
     #[test]
+    fn an_axis_wired_to_rotation_turns_either_way_from_where_the_kinesis_has_it() {
+        let mut bench = Bench::new();
+        let node = chain(&mut bench, &changer("Yaw"), &[])[0];
+        bench.kinesis(node, |kinesis| {
+            kinesis.rotation = -90.0;
+            kinesis.set_in_synapse("Rotation", true);
+        });
+        let (from, port) = bench.axis(1);
+        let from = Endpoint { node: from, port };
+        let (graph, library) = (&mut bench.vizlet.graph, &mut bench.library);
+        let plug = crate::synapse_rows::plug_row;
+        let mut synapse = plug(graph, library, (node, "Rotation"), from, "Yaw").unwrap();
+        for ways in [[-90.0_f32, -45.0], [-90.0, -135.0]] {
+            bench.runtime.library_changed();
+            for (axis, degrees) in [0.0, 0.5].into_iter().zip(ways) {
+                bench.move_axis(1, axis);
+                bench.frame();
+                let layer = &bench.runtime.picture(bench.vizlet.id()).unwrap().layers[0];
+                let turned = layer.transform.unwrap().x_axis.angle().to_degrees();
+                assert!((turned - degrees).abs() < 1e-3, "{turned}, not {degrees}");
+            }
+            assert!(crate::synapse_rows::toggle_inverted(
+                &mut synapse,
+                "Rotation"
+            ));
+            bench.library.insert_synapse(synapse.clone());
+        }
+        assert_eq!(bench.problems(), []);
+    }
+
+    #[test]
+    fn an_axis_wired_to_a_size_takes_it_from_nothing_to_what_the_engram_has() {
+        let mut bench = Bench::new();
+        let wide = changer("Wide");
+        let dot = bench.circle(50.0);
+        let node = bench.synapse(&wide);
+        bench.wire((dot, Port::Fixed), (node, Port::Pin(wide.objects()[0])));
+        let layer = bench.neuronode(true);
+        bench.draw(node, layer);
+        bench.layers(vec![layer]);
+        for size in ["Width", "Height"] {
+            bench.switch_on(dot, size);
+            let (from, port) = bench.axis(1);
+            let from = Endpoint { node: from, port };
+            let (graph, library) = (&mut bench.vizlet.graph, &mut bench.library);
+            crate::synapse_rows::plug_row(graph, library, (node, size), from, "Throttle").unwrap();
+        }
+        bench.runtime.library_changed();
+        for (axis, radius) in [(-1.0, 0.0), (0.0, 25.0), (1.0, 50.0)] {
+            bench.move_axis(1, axis);
+            bench.frame();
+            assert_eq!(bench.circles()[0].1, radius, "at {axis}");
+        }
+        assert_eq!(bench.problems(), []);
+    }
+
+    #[test]
     fn a_property_changes_only_the_engram_it_is_switched_on_in() {
         let mut bench = Bench::new();
         let mut wide = changer("Wide");

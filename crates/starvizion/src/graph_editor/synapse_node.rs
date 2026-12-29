@@ -16,8 +16,8 @@ use eframe::egui::{
 };
 use egui_snarl::{InPinId, NodeId as SnarlId, OutPinId, Snarl};
 use starvizion_model::{
-    FIELD_CANVAS, FIELD_POSITION_X, FIELD_POSITION_Y, GradientProperty, Graph, Item, Library,
-    NodeId, PinId, Rgba, RowsView, Section, Units, ValueType,
+    FIELD_CANVAS, FIELD_POSITION_X, FIELD_POSITION_Y, FIELD_ROTATION, GradientProperty, Graph,
+    Item, Library, NodeId, PinId, Rgba, RowsView, Section, Units, ValueType,
 };
 
 use super::engram_node::section_id;
@@ -31,6 +31,7 @@ use crate::multiplier;
 use crate::number_box;
 use crate::pieces::{self, NIB_SIZE, PieceLook, PinState};
 use crate::plugins::{self, Plugins};
+use crate::signal_reach::{self, Reach};
 use crate::synapse_check::{ErrorCache, FormulaErrors};
 use crate::synapse_rows::{self, ListRow, NodeOf, NodeValue, Picks, PropertyRow, SizeRow};
 use crate::theme;
@@ -47,6 +48,11 @@ const SIGNAL_INDENT: f32 = 30.0;
 const PICKS_HEIGHT: f32 = 26.0;
 /// How wide each of the two pickers is.
 const PICK_WIDTH: f32 = 64.0;
+/// How much of a row is left of ƒ when it has the box of how far its Signal goes: the box and its unit, the
+/// row's name, and enough of the Signal's.
+const ROOM_FOR_AMOUNT: f32 = number_box::WIDTH + 100.0 + SMALLEST_CHIP;
+/// What "New Square only" leaves for the chip of the Signal after it.
+const SMALLEST_CHIP: f32 = 60.0;
 /// A round bevelled button's size across.
 pub const ROUND: f32 = 24.0;
 /// The Fit / Pixels button's size across.
@@ -718,6 +724,12 @@ impl Viewer<'_> {
                     synapse_rows::set_picked(synapse, row, picked);
                 });
             }
+            // WHY: a node too narrow for it leaves it out, so the Signal's name still fits.
+            if let Some(reach) = Reach::of(&row.field).zip(row.amount)
+                && ui.available_width() >= ROOM_FOR_AMOUNT
+            {
+                self.amount_box(ui, model, row, reach);
+            }
             self.live_value(ui, model, row);
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 self.row_button(ui, model, row);
@@ -725,7 +737,11 @@ impl Viewer<'_> {
                     let text = RichText::new(only)
                         .small()
                         .color(theme::palette(ui.ctx()).note);
-                    ui.add(egui::Label::new(text).truncate());
+                    // WHY: a scope of its own, so a long name is cut short and the Signal still fits.
+                    ui.scope(|ui| {
+                        ui.set_max_width((ui.available_width() - SMALLEST_CHIP).max(0.0));
+                        ui.add(egui::Label::new(text).truncate());
+                    });
                 }
                 match view.plugged.first() {
                     Some(plugged) => self.signal_chip(ui, pin, model, plugged),
@@ -735,8 +751,29 @@ impl Viewer<'_> {
         });
     }
 
-    /// The row's round button: Position X and Y turn their Signal the other way, Fill colour shows its
-    /// colour; the rest show their name until they get icons (Render 13f).
+    /// How far the Signal on a row in degrees or pixels goes: a box and its unit (D95).
+    fn amount_box(
+        &mut self,
+        ui: &mut Ui,
+        model: NodeId,
+        row: &PropertyRow,
+        (reach, amount): (Reach, f64),
+    ) {
+        let id = self.row_id("row_amount", model, &row.field);
+        let mut wanted = amount;
+        ui.label(RichText::new(signal_reach::unit(&row.field)).small().weak());
+        let numbers = signal_reach::numbers(&row.field);
+        let (response, changed) = number_box::show(ui, id, &mut wanted, &numbers, None);
+        response.on_hover_text(reach.help());
+        if changed {
+            self.edit_synapse(model, |synapse| {
+                synapse_rows::set_amount(synapse, row, wanted);
+            });
+        }
+    }
+
+    /// The row's round button: Position X and Y and Rotation turn their Signal the other way, Fill colour
+    /// shows its colour; the rest show their name until they get icons (Render 13f).
     fn row_button(&mut self, ui: &mut Ui, model: NodeId, row: &PropertyRow) {
         let units = match row.units {
             Some(Units::Fit) => "Fit",
@@ -751,6 +788,22 @@ impl Viewer<'_> {
                     paint_double_arrow(painter, rect, ink, vertical);
                 })
                 .on_hover_text(format!("{} ({units}): {state}", row.label));
+                if response.clicked() {
+                    self.edit_synapse(model, |synapse| {
+                        synapse_rows::toggle_inverted(synapse, &row.field);
+                    });
+                }
+            }
+            FIELD_ROTATION => {
+                let way = if row.inverted {
+                    "counterclockwise"
+                } else {
+                    "clockwise"
+                };
+                let response = round_button(ui, row.inverted, |painter, rect, ink| {
+                    paint_turn_arrow(painter, rect, ink, row.inverted);
+                })
+                .on_hover_text(format!("{}: {way}", row.label));
                 if response.clicked() {
                     self.edit_synapse(model, |synapse| {
                         synapse_rows::toggle_inverted(synapse, &row.field);
@@ -1273,6 +1326,26 @@ fn paint_double_arrow(painter: &Painter, rect: Rect, ink: Color32, vertical: boo
     for (tip, back) in [(a, along), (b, -along)] {
         painter.line_segment([tip, tip + back * head + across * head], stroke);
         painter.line_segment([tip, tip + back * head - across * head], stroke);
+    }
+}
+
+/// Most of a circle with an arrowhead at its end, going clockwise, or `counter` clockwise.
+fn paint_turn_arrow(painter: &Painter, rect: Rect, ink: Color32, counter: bool) {
+    let stroke = Stroke::new(1.8, ink);
+    let radius = rect.width() * 0.45;
+    let side = if counter { -1.0 } else { 1.0 };
+    let at = |angle: f32| rect.center() + radius * vec2(side * angle.cos(), angle.sin());
+    let (start, sweep) = (-0.25 * std::f32::consts::PI, 1.5 * std::f32::consts::PI);
+    let points: Vec<Pos2> = (0..=16)
+        .map(|step| at(start + sweep * step as f32 / 16.0))
+        .collect();
+    let tip = points[16];
+    let back = (points[14] - tip).normalized();
+    let across = vec2(-back.y, back.x);
+    painter.add(Shape::line(points, stroke));
+    let head = rect.width() * 0.3;
+    for across in [across, -across] {
+        painter.line_segment([tip, tip + back * head + across * head], stroke);
     }
 }
 

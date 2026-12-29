@@ -320,8 +320,10 @@ w = HeadWidth / 2
 k = l - HeadLength
 s = Shaft ? ShaftThickness / 2 : 0
 b = Shaft ? -l : k
-x = walkx(t, b, -s, k, -s, k, -w, l, 0, k, w, k, s, b, s)
-y = walky(t, b, -s, k, -s, k, -w, l, 0, k, w, k, s, b, s)"
+px = walkx(t, b, -s, k, -s, k, -w, l, 0, k, w, k, s, b, s)
+py = walky(t, b, -s, k, -s, k, -w, l, 0, k, w, k, s, b, s)
+x = px * cos(rad(Angle)) - py * sin(rad(Angle))
+y = px * sin(rad(Angle)) + py * cos(rad(Angle))"
         }
         Shape::Heart => {
             "a = t * 2 * pi

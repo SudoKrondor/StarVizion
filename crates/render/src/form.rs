@@ -92,6 +92,7 @@ pub enum Form {
         head_width: f32,
         head_length: f32,
         shaft_thickness: Option<f32>,
+        angle: f32,
     },
     /// Each arm runs from `centre_gap` to `centre_gap + arm_length`; the dot is twice
     /// `thickness` across.
@@ -305,7 +306,12 @@ impl Form {
                 head_width,
                 head_length,
                 shaft_thickness,
-            } => arrow(*length, *head_width, *head_length, *shaft_thickness),
+                angle,
+            } => arrow(
+                (*length, *head_width, *head_length),
+                *shaft_thickness,
+                *angle,
+            ),
             Form::Crosshair {
                 arm_length,
                 thickness,
@@ -566,15 +572,23 @@ fn cross(arm: f32, thickness: f32, angle: f32) -> Figure {
         (-t, -t),
         (-t, -arm),
     ];
-    let turn = Vec2::angled(angle.to_radians());
-    area(
-        plus.iter()
-            .map(|&(x, y)| pos2(x * turn.x - y * turn.y, x * turn.y + y * turn.x))
-            .collect(),
-    )
+    area(turned(plus.map(|(x, y)| pos2(x, y)), angle))
 }
 
-fn arrow(length: f32, head_width: f32, head_length: f32, shaft: Option<f32>) -> Figure {
+/// `points` turned clockwise around the origin by `angle` degrees.
+fn turned(points: impl IntoIterator<Item = Pos2>, angle: f32) -> Vec<Pos2> {
+    let turn = Vec2::angled(angle.to_radians());
+    points
+        .into_iter()
+        .map(|Pos2 { x, y }| pos2(x * turn.x - y * turn.y, x * turn.y + y * turn.x))
+        .collect()
+}
+
+fn arrow(
+    (length, head_width, head_length): (f32, f32, f32),
+    shaft: Option<f32>,
+    angle: f32,
+) -> Figure {
     let length = length.max(0.0);
     let (tip, tail) = (length / 2.0, -length / 2.0);
     let base = tip - head_length.clamp(0.0, length);
@@ -594,7 +608,7 @@ fn arrow(length: f32, head_width: f32, head_length: f32, shaft: Option<f32>) -> 
             ]
         }
     };
-    area(outline)
+    area(turned(outline, angle))
 }
 
 fn crosshair(arm: f32, thickness: f32, gap: f32, dot: bool) -> Figure {
@@ -1204,13 +1218,17 @@ mod tests {
     }
 
     #[test]
-    fn an_arrow_points_right_and_a_chevron_is_its_head() {
-        let with_shaft = |shaft_thickness| Form::Arrow {
+    fn an_arrow_points_right_at_0_and_up_at_270_and_a_chevron_is_its_head() {
+        let pointing = |shaft_thickness, angle| Form::Arrow {
             length: 40.0,
             head_width: 16.0,
             head_length: 12.0,
             shaft_thickness,
+            angle,
         };
+        let up = outline(&pointing(None, 270.0));
+        assert_all_near(&up, &[pos2(-8.0, -8.0), pos2(0.0, -20.0), pos2(8.0, -8.0)]);
+        let with_shaft = |shaft_thickness| pointing(shaft_thickness, 0.0);
         let arrow = with_shaft(Some(4.0));
         let edge = outline(&arrow);
         assert!(edge.contains(&pos2(20.0, 0.0)) && edge.contains(&pos2(-20.0, 2.0)));

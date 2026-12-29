@@ -14,8 +14,8 @@ use starvizion_model::{
     FIELD_FILL_ALPHA, FIELD_GRID_SIZE, FIELD_GRID_STYLE, FIELD_LINES_ALIGN, FIELD_LINES_GROW,
     FIELD_OUTLINE, FIELD_OUTLINE_ALIGN, FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR,
     FIELD_OUTLINE_ON, FIELD_OUTLINE_STYLE, FIELD_TEXT, FIELD_VISIBLE, GridSize, GridStyle, Look,
-    OutlineAlign, OutlineStyle, PRESETS, Setting, SettingValue, Shape, ShapeKind, Size, Text,
-    TextAlignment, TextGrowth, point_of_coordinate,
+    OutlineAlign, OutlineStyle, PRESETS, Preset, Setting, SettingValue, Shape, ShapeKind, Size,
+    Text, TextAlignment, TextGrowth, point_of_coordinate,
 };
 
 use crate::colour_picker::{self, Alpha};
@@ -581,7 +581,7 @@ impl EngramRows<'_> {
             .selected_text(pieces::fitting(ui, &shown, room))
             .height(400.0)
             .show_ui(ui, |ui| {
-                for preset in PRESETS {
+                for preset in by_name() {
                     let selected = preset.name() == engram.preset();
                     if ui.selectable_label(selected, preset.name()).clicked() {
                         picked = Some(preset);
@@ -1091,7 +1091,8 @@ fn added_numbers(value: f64) -> Numbers {
     }
 }
 
-fn setting_numbers(name: &str) -> Numbers {
+/// The numbers the box of the setting called `name` takes.
+pub(crate) fn setting_numbers(name: &str) -> Numbers {
     let range = setting_range(name);
     match name {
         "Sides" | "PointCount" | "Count" | "Steps" | "Columns" | "Rows" | "Subdivisions"
@@ -1126,6 +1127,13 @@ fn setting_range(name: &str) -> RangeInclusive<f64> {
         name if point_of_coordinate(name).is_some() => -LONGEST..=LONGEST,
         _ => 0.0..=LONGEST,
     }
+}
+
+/// Every shape and familiar name, from A to Z, as the shape list has them.
+fn by_name() -> Vec<&'static Preset> {
+    let mut presets: Vec<&Preset> = PRESETS.iter().collect();
+    presets.sort_by_key(|preset| preset.name());
+    presets
 }
 
 /// What the font list calls the bundled font.
@@ -1217,5 +1225,13 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_shape_list_has_every_shape_from_a_to_z() {
+        let names: Vec<&str> = by_name().into_iter().map(Preset::name).collect();
+        assert_eq!(names.len(), PRESETS.len());
+        assert!(names.is_sorted());
+        assert_eq!(names[..2], ["Arc", "Arc band"]);
     }
 }

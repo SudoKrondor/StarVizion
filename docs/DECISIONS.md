@@ -3052,3 +3052,50 @@ does not rest at exactly 0 does, and what happens to the angle when the Synapse 
 - `starvizion-provider-api` is not changed.
 
 **Replaces:** that the next Super Chat or membership replaces the last at once (D53), and that Super Chats are not in the history (D56).
+
+## D95. A Signal on a row in degrees or pixels works without a formula
+
+*Krondor, 2026-12-28: a wire from Yaw to Rotation seemed to do nothing, and nobody can know that it needs a formula, or which. The same for
+the rows of sizes and angles. How it is solved is ours, for Alan and Krondor to change.*
+
+**Why nothing happened:** the row got the formula `Yaw`, −1 to 1. Rotation is in degrees and Width in pixels, so a full axis changed them by 1.
+
+**How it is built**
+
+| Row | An axis | A button | Starts with |
+|---|---|---|---|
+| Rotation | `kinesis.Rotation + Yaw * 90` | `kinesis.Rotation + (Fire ? 90 : 0)` | 90° |
+| Angles: Start angle, Angle, the gradient's Angle | `engram.StartAngle + Yaw * 90` | `engram.StartAngle + (Fire ? 90 : 0)` | 90° |
+| Bend amount, Top offset | `engram.BendAmount + Yaw * 20` | `engram.BendAmount + (Fire ? 20 : 0)` | 20 px |
+| Sizes: widths, heights, lengths, radii, thicknesses, gaps, Font size, Wrap width, an arc's Sweep, the Glia's sizes in pixels | `(Throttle + 1) / 2 * 100` | `Fire ? 200 : engram.Width` | an axis: the size on the node; a button: twice that; 10 at least |
+
+- **A size goes from nothing to full,** so a throttle on a Bar's Width fills it as it is drawn, and a centred stick shows half. It never goes
+  below 0.
+- **Rotation, an angle, a bend and an offset go either way from the value on the node,** so a star keeps pointing up while the stick is centred,
+  and an Engram turned on its Kinesis stays so (*Krondor, 2026-12-28, for Rotation*).
+- **A box on the row sets the amount,** with "°" or "px", and is written into the formula, as the picked colour of a colour row is (D48). A
+  formula typed by hand has no box, and emptying it brings the made one back. A node too narrow for the box leaves it out.
+- **Rotation's round button turns the other way,** as on Position X and Y: `kinesis.Rotation - Yaw * 90`. Its icon is a round arrow in place of the name. Below 0 in
+  the box of an angle, a bend or an offset does the same there. A size has no such button.
+- **Only Signals get an amount.** The Vizlet's width or height, or a Variable that is a number, dropped on such a row is taken as degrees or
+  pixels.
+- An axis by itself on one of these rows, `Yaw`, still works but has no box. Emptying the formula gives the new one.
+- The drawing follows the axis and turns back with it. To keep turning while a stick is held is `spin()`
+  ([D93](#d93-spin-adds-up-over-time)).
+
+**Not changed:** the points of a Line or a Path, the shadow's offset, Position in Pixels, the Kinesis's effects, and counts such as Sides still
+get the Signal's own value.
+
+In code: `crates/starvizion/src/signal_reach.rs`. The database is not changed.
+
+## D96. An Arrow has an Angle and points up, and the shape list is from A to Z
+
+*Krondor, 2026-12-28.*
+
+- **An Arrow points up at first.** It has an `Angle` for that, as the Cross has: 270 is up, and 0 points right as every angle does (D33). A
+  Chevron, an Arrow with no shaft, has it too. A Signal can drive it.
+- **An Arrow made before points up as well,** as a setting a shape gains loads with its starting value
+  ([D57](#d57-a-text-has-a-box-the-window-or-its-wrapwidth-its-lines-aligned-and-wrapped-inside-it-a-setting-a-shape-gains-loads-with-its-default)).
+  Set Angle to 0 to have it point right again. The database is not changed.
+- **The Shape list on an Engram is sorted by name,** the familiar names among the shapes. The tiles of the Engram editor keep their groups, and the
+  Library its order.

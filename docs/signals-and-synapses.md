@@ -310,10 +310,16 @@ no input pins. A Synapse is where it is moved and changed:
 | Row | An axis or a number | A button | Text | A colour |
 |---|---|---|---|---|
 | Number | the value | 0 or 1 | refused | refused |
+| Rotation | up to 90° either way from the Kinesis's, `kinesis.Rotation + Yaw * 90` | 90° from it while pressed | refused | refused |
+| Angle, bend or offset | either way from the node's value, `engram.StartAngle + Yaw * 90` | that far while pressed | refused | refused |
+| Size | from nothing to the size on the node, `(Throttle + 1) / 2 * 100` | twice the size while pressed, `Fire ? 200 : engram.Width` | refused | refused |
 | On/off | on above 0 | on while pressed | refused | refused |
 | Colour | from the Engram's colour (−1) to the picked one (1) | the picked colour while pressed | refused | the colour |
 | Text, Canvas | the number with two decimals | "on" or "off" | the text | refused |
 
+- **Rows in degrees or pixels** (*2026-12-28, [D95](DECISIONS.md#d95-a-signal-on-a-row-in-degrees-or-pixels-works-without-a-formula)*): how far the
+  Signal goes has a box on the row, which writes it into the formula. Rotation also has a round button that turns the other way. For a
+  steering wheel of 900° in all, set 450.
 - **Text and Canvas** (*Refactor slice 10, [D68](DECISIONS.md#d68-text-box-and-text-canvas)*). A Text box has a Text row, a Text canvas a Canvas
   row. The Canvas row starts empty, and without a formula the canvas draws nothing. Switched off, it keeps a typed formula.
   *Since Refactor slice 14 (2026-12-26, D72):* the items switched on in the plugins plugged in are buttons under the Canvas row.

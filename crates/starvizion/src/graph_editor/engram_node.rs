@@ -639,6 +639,21 @@ mod tests {
         let list = drawn_at(&mut bench, "Text canvas");
         bench.click_screen(list);
         bench.frame(Vec::new());
+        // WHY: the list is from A to Z, so it is scrolled down to T.
+        let first = drawn_at(&mut bench, "Arc band");
+        bench.frame(vec![
+            egui::Event::PointerMoved(first),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: vec2(0.0, -5000.0),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Wheel,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ]);
+        for _ in 0..20 {
+            bench.frame(Vec::new());
+        }
         let entry = drawn_at(&mut bench, "Text box");
         bench.click_screen(entry);
 

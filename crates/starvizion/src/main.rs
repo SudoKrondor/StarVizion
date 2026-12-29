@@ -55,6 +55,7 @@ mod screen_pointer;
 mod settings_dialog;
 mod settings_file;
 mod shell;
+mod signal_reach;
 mod signal_table;
 mod size_lock;
 mod starcalc_area;

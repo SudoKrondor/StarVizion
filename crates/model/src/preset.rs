@@ -212,6 +212,7 @@ fn own_settings(shape: &Shape) -> &'static [(&'static str, SettingValue)] {
             ("HeadLength", Number(12.0)),
             ("Shaft", OnOff(true)),
             ("ShaftThickness", Number(4.0)),
+            ("Angle", Number(270.0)),
         ],
         Shape::Crosshair => &[
             ("ArmLength", Number(12.0)),

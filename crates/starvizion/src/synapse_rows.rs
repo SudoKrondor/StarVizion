@@ -17,13 +17,14 @@ use starvizion_model::{
     Endpoint, Engram, EngramId, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_FILL,
     FIELD_FILL_ALPHA, FIELD_OUTER_GLOW_COLOUR, FIELD_OUTLINE, FIELD_OUTLINE_ALIGN,
     FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_POSITION_X,
-    FIELD_POSITION_Y, FIELD_TEXT, FIELD_VISIBLE, Glia, Gradient, GradientProperty, Graph,
-    KINESIS_PROPERTIES, Kinesis, Library, Node, NodeId, NodeKind, PinId, PinType, Port, Renumbered,
-    Rgba, RowInput, RowsView, SettingValue, Shape, Synapse, Units, ValueInput, ValueType,
-    WindowSize, is_glia_property, list_options, point_of_coordinate,
+    FIELD_POSITION_Y, FIELD_ROTATION, FIELD_TEXT, FIELD_VISIBLE, Glia, Gradient, GradientProperty,
+    Graph, KINESIS_PROPERTIES, Kinesis, Library, Node, NodeId, NodeKind, PinId, PinType, Port,
+    Renumbered, Rgba, RowInput, RowsView, SettingValue, Shape, Synapse, Units, ValueInput,
+    ValueType, WindowSize, is_glia_property, list_options, point_of_coordinate,
 };
 use starvizion_starcalc::{self as starcalc, VIZLET_HEIGHT, VIZLET_WIDTH, VizletSize};
 
+use crate::signal_reach::{Amount, Reach};
 use crate::starcalc_area::{self, Piece};
 use crate::synapse_check::{
     PluggedNodes, PluginInput, engram_fields, engram_takes, filled_slots, suggest_name,
@@ -53,7 +54,7 @@ pub struct PropertyRow {
     pub only_here: Option<NodeValue>,
     /// The Signals and values plugged on, the first one the one its formula was made for.
     pub signals: Vec<RowSignal>,
-    /// Position X and Y: the first Signal runs the other way.
+    /// Position X and Y, and Rotation: the first Signal runs the other way.
     pub inverted: bool,
     /// Position X and Y: what 1 means, as the Kinesis says.
     pub units: Option<Units>,
@@ -63,6 +64,12 @@ pub struct PropertyRow {
     pub typed: bool,
     /// A colour row whose Signal goes between the Engram's own colour and this one.
     pub picked: Option<Rgba>,
+    /// A row in degrees or pixels, while its first Signal has the formula StarVizion made for it: how far that
+    /// Signal goes (D95).
+    pub amount: Option<f64>,
+    /// The number the property has on the node of the first Engram it changes, or on the Kinesis or the
+    /// Glia; 0 if it is none. An amount starts from it.
+    own_number: f64,
     /// A setting picked from a list (D66): its options, and the two a button picks between.
     pub list: Option<ListRow>,
 }
@@ -126,6 +133,8 @@ struct Picked {
     colour: Rgba,
     /// On a list row: the two options a button picks between. `None` starts them on the first.
     options: Option<Picks>,
+    /// On a row in degrees or pixels: how far the Signal goes.
+    amount: Amount,
 }
 
 impl Picked {
@@ -133,6 +142,7 @@ impl Picked {
         Picked {
             colour,
             options: None,
+            amount: Amount::Plain,
         }
     }
 
@@ -145,6 +155,7 @@ impl Picked {
         Picked {
             colour: row.picked.unwrap_or(FIRST_PICKED),
             options,
+            amount: row.amount.map_or(row.first_amount(), Amount::Set),
         }
     }
 }
@@ -271,6 +282,13 @@ impl PropertyRow {
         GradientProperty::named(&self.field)
     }
 
+    /// How far a Signal put on it goes at first.
+    fn first_amount(&self) -> Amount {
+        Amount::First {
+            own: self.own_number,
+        }
+    }
+
     /// Whether something is on the row: a Signal, a value or a formula.
     pub fn in_use(&self) -> bool {
         !self.signals.is_empty() || self.formula.is_some()
@@ -362,6 +380,7 @@ fn row(
         picks: made.and_then(|made| made.picks),
     });
     let on_node = on_node(field, plugged, taking);
+    let own_number = own_number(field, on_node.as_ref(), taking);
     let only_here = (on_node.as_ref().zip(formula.as_deref()))
         .filter(|_| signals.is_empty())
         .and_then(|(on_node, formula)| on_node.value.written_in(field, formula));
@@ -377,6 +396,8 @@ fn row(
         units: kinesis.and_then(|kinesis| kinesis.units(field)),
         typed: !signals.is_empty() && formula.is_some() && made.is_none(),
         picked: made.and_then(|made| made.picked),
+        amount: made.and_then(|made| made.amount),
+        own_number,
         list,
         formula,
         signals: signals
@@ -418,6 +439,20 @@ fn on_node(field: &str, plugged: PluggedNodes, engrams: &[&Engram]) -> Option<On
         name: glia.name.clone(),
         value,
     })
+}
+
+/// The number of `field` on the Kinesis or the Glia, or else on the first of `engrams`; 0 if it is none.
+fn own_number(field: &str, on_node: Option<&OnNode>, engrams: &[&Engram]) -> f64 {
+    if let Some(NodeValue::Number(number)) = on_node.map(|on_node| on_node.value) {
+        return number;
+    }
+    let first = engrams.first();
+    let number = first.and_then(|engram| match field {
+        FIELD_OUTLINE => Some(engram.look.outline_thickness),
+        FIELD_DASH_SPACING => Some(engram.look.dash_spacing),
+        _ => engram.number(field).map(|number| number.value),
+    });
+    number.unwrap_or_default()
 }
 
 fn input_of(synapse: &Synapse, input: PinId) -> Option<&ValueInput> {
@@ -516,7 +551,8 @@ fn words(name: &str) -> String {
 }
 
 /// The formula a row gets for its first Signal, `piece` being its type and its input's name: the
-/// value itself; a button as 0 or 1 on a number row and as a word on a text row; an axis as on
+/// value itself; a button as 0 or 1 on a number row and as a word on a text row; either of them as far as
+/// its amount on a row in degrees or pixels ([`Reach`]); an axis as on
 /// above 0 on an on/off row and with two decimals on a text row; and on a colour row either of
 /// them going from the Engram's own colour, or the Glia's, to `picked`; on a list row a button picking between
 /// two options, and nothing else (`docs/signals-and-synapses.md`, Engrams and property rows; D66).
@@ -531,26 +567,35 @@ fn auto_formula(
         let picks = (picked.options).unwrap_or_else(|| Picks::starting(options, options[0]));
         return (piece == ValueType::Boolean).then(|| picks.formula(name));
     }
-    let picked = picked.colour;
     // WHY: "the node's own colour" is the Glia's for a colour of the Glia, the Engram's otherwise.
     let owner = if is_glia_property(field) {
         "glia"
     } else {
         "engram"
     };
+    let Picked { colour, amount, .. } = picked;
     let value = match (row, piece) {
-        (ValueType::Number, ValueType::Number) => name.to_owned(),
-        (ValueType::Number, ValueType::Boolean) => format!("({name} ? 1 : 0)"),
+        (ValueType::Number, ValueType::Number | ValueType::Boolean) => {
+            let is_button = piece == ValueType::Boolean;
+            let reach = Reach::of(field);
+            let made =
+                reach.and_then(|reach| reach.formula(field, (name, is_button), (amount, inverted)));
+            match made {
+                Some(made) => return Some(made),
+                None if is_button => format!("({name} ? 1 : 0)"),
+                None => name.to_owned(),
+            }
+        }
         (ValueType::Boolean, ValueType::Number) => return Some(format!("{name} > 0")),
         (ValueType::Text, ValueType::Number) => return Some(format!("format({name}, 2)")),
         (ValueType::Text, ValueType::Boolean) => {
             return Some(format!("{name} ? \"on\" : \"off\""));
         }
         (ValueType::Color, ValueType::Number) => {
-            return Some(format!("lerp({owner}.{field}, {picked}, ({name} + 1) / 2)"));
+            return Some(format!("lerp({owner}.{field}, {colour}, ({name} + 1) / 2)"));
         }
         (ValueType::Color, ValueType::Boolean) => {
-            return Some(format!("{name} ? {picked} : {owner}.{field}"));
+            return Some(format!("{name} ? {colour} : {owner}.{field}"));
         }
         (row, piece) if row == piece => return Some(name.to_owned()),
         _ => return None,
@@ -558,13 +603,14 @@ fn auto_formula(
     Some(if inverted { format!("-{value}") } else { value })
 }
 
-/// A formula StarVizion made: the type of the row it was made for, and the colour or the two
-/// options picked in it.
+/// A formula StarVizion made: the type of the row it was made for, and the colour, the two
+/// options or the amount picked in it.
 #[derive(Debug, Clone, Copy)]
 struct Made {
     row: ValueType,
     picked: Option<Rgba>,
     picks: Option<Picks>,
+    amount: Option<f64>,
 }
 
 /// Whether `formula` is one [`auto_formula`] gives a row driving `field` for the Signal on
@@ -577,9 +623,12 @@ fn made_from(field: &str, input: &ValueInput, inverted: bool, formula: &str) -> 
             row: ValueType::Text,
             picked: None,
             picks: Some(picks),
+            amount: None,
         });
     }
     let picked = colour_in(formula);
+    let amount = Reach::of(field).and_then(|_| Reach::amount_in(field, formula));
+    let amounts = [amount.map(Amount::Set), Some(Amount::Plain)];
     [
         ValueType::Number,
         ValueType::Boolean,
@@ -588,13 +637,23 @@ fn made_from(field: &str, input: &ValueInput, inverted: bool, formula: &str) -> 
     ]
     .into_iter()
     .find_map(|row| {
-        let colour = Picked::colour(picked.unwrap_or(FIRST_PICKED));
-        let made = auto_formula((field, row), piece, inverted, colour)?;
+        let amount = amounts.into_iter().flatten().find(|&amount| {
+            let goes_to = Picked {
+                amount,
+                ..Picked::colour(picked.unwrap_or(FIRST_PICKED))
+            };
+            let made = auto_formula((field, row), piece, inverted, goes_to);
+            made.as_deref() == Some(formula)
+        })?;
         let blends = row == ValueType::Color && input.value_type != ValueType::Color;
-        (made == formula).then_some(Made {
+        Some(Made {
             row,
             picked: picked.filter(|_| blends),
             picks: None,
+            amount: match amount {
+                Amount::Set(amount) if row == ValueType::Number => Some(amount),
+                _ => None,
+            },
         })
     })
 }
@@ -817,9 +876,17 @@ pub fn unplug_signal(
     input: PinId,
 ) -> Option<Synapse> {
     let mut synapse = synapse_at(graph, library, node).ok()?;
+    let at = synapse
+        .slots
+        .rows
+        .iter()
+        .position(|row| row.input == input)?;
+    let field = synapse.slots.rows[at].field.clone();
+    let gone_type = input_of(&synapse, input).map(|input| input.value_type);
+    let shown = rows_at(graph, library, node, &synapse);
+    let first_amount = (shown.iter().find(|row| row.field == field))
+        .map_or(Amount::Plain, PropertyRow::first_amount);
     let rows = &mut synapse.slots.rows;
-    let at = rows.iter().position(|row| row.input == input)?;
-    let field = rows[at].field.clone();
     let was_first = rows.iter().position(|row| row.field == field) == Some(at);
     let gone = rows.remove(at);
     let formula = synapse.slots.formula(&field);
@@ -837,6 +904,11 @@ pub fn unplug_signal(
             let picked = Picked {
                 colour: made.picked.unwrap_or(FIRST_PICKED),
                 options: made.picks,
+                // WHY: as far as an axis takes a size is where a button starts from, so it would do nothing.
+                amount: match made.amount {
+                    Some(amount) if Some(next.value_type) == gone_type => Amount::Set(amount),
+                    _ => first_amount,
+                },
             };
             let piece = (next.value_type, next.name.as_str());
             auto_formula((&field, made.row), piece, gone.inverted, picked)
@@ -1127,12 +1199,13 @@ fn reads(formula: &str, name: &str) -> bool {
     starcalc::rename_names(formula, &[(name, "_")]).is_some()
 }
 
-/// Turns the first Signal on the Position X or Y row the other way, its formula made again (D48). Returns
-/// whether anything changed: nothing does on a row with nothing plugged on.
+/// Turns the first Signal on the Position X or Y row, or on Rotation, the other way, its formula made
+/// again (D48). Returns whether anything changed: nothing does on a row with nothing plugged on.
 pub fn toggle_inverted(synapse: &mut Synapse, field: &str) -> bool {
-    if !matches!(field, FIELD_POSITION_X | FIELD_POSITION_Y) {
+    if !matches!(field, FIELD_POSITION_X | FIELD_POSITION_Y | FIELD_ROTATION) {
         return false;
     }
+    let formula = synapse.slots.formula(field).map(str::to_owned);
     let Some(at) = synapse.slots.rows.iter().position(|row| row.field == field) else {
         return false;
     };
@@ -1144,7 +1217,14 @@ pub fn toggle_inverted(synapse: &mut Synapse, field: &str) -> bool {
     };
     let piece = (input.value_type, input.name.as_str());
     let target = (field, ValueType::Number);
-    let formula = auto_formula(target, piece, inverted, Picked::colour(FIRST_PICKED));
+    let made = formula.and_then(|formula| made_from(field, input, !inverted, &formula));
+    let picked = Picked {
+        amount: made
+            .and_then(|made| made.amount)
+            .map_or(Amount::First { own: 0.0 }, Amount::Set),
+        ..Picked::colour(FIRST_PICKED)
+    };
+    let formula = auto_formula(target, piece, inverted, picked);
     synapse.slots.set_formula(field, formula.as_deref());
     true
 }
@@ -1302,7 +1382,13 @@ pub fn put_piece(synapse: &mut Synapse, row: &PropertyRow, piece: &Piece) -> Res
         Some(value_type) if is_first || is_words => {
             let target = (row.field.as_str(), row.value_type);
             let value = (value_type, inside.as_str());
-            let formula = auto_formula(target, value, false, Picked::on(row));
+            // WHY: a Signal goes from -1 to 1 or is on or off; any other number may be in the row's unit.
+            let is_signal = synapse.inputs().iter().any(|input| input.name == *inside);
+            let mut picked = Picked::on(row);
+            if !is_signal && value_type != ValueType::Boolean {
+                picked.amount = Amount::Plain;
+            }
+            let formula = auto_formula(target, value, false, picked);
             let formula = formula.ok_or_else(|| refusal(row).to_owned())?;
             match value_type {
                 // WHY: a `+` after it would be part of its last choice.
@@ -1361,6 +1447,16 @@ pub fn set_picked(synapse: &mut Synapse, row: &PropertyRow, picked: Rgba) {
             ..Picked::on(row)
         },
     );
+}
+
+/// Gives `row`, one in degrees or pixels, the formula made for its first Signal, going as far as
+/// `amount`.
+pub fn set_amount(synapse: &mut Synapse, row: &PropertyRow, amount: f64) {
+    let picked = Picked {
+        amount: Amount::Set(amount),
+        ..Picked::on(row)
+    };
+    remake(synapse, row, picked);
 }
 
 /// Gives `row` the formula made for its first Signal, a button, picking between the two options
@@ -2153,6 +2249,140 @@ mod tests {
     }
 
     #[test]
+    fn a_signal_on_rotation_turns_a_quarter_turn_until_other_degrees_are_set() {
+        let ring = [("Ring", "Ring")];
+        for (is_axis, first, wheel, inverted) in [
+            (true, "In * 90", "In * 450", "- In * 450"),
+            (false, "(In ? 90 : 0)", "(In ? 450 : 0)", "- (In ? 450 : 0)"),
+        ] {
+            let mut bench = bench(&ring);
+            let from = if is_axis { bench.axis } else { bench.button };
+            let mut synapse = bench.plug("Rotation", from, "In").unwrap();
+            let from_kinesis = |way: &str| Some(format!("kinesis.Rotation {way}"));
+            let on_row = |synapse: &Synapse| synapse.slots.formula("Rotation").map(str::to_owned);
+            assert_eq!(on_row(&synapse), from_kinesis(&format!("+ {first}")));
+            let row = bench.row("Rotation");
+            assert_eq!((row.amount, row.typed), (Some(90.0), false));
+
+            set_amount(&mut synapse, &row, 450.0);
+            assert_eq!(on_row(&synapse), from_kinesis(&format!("+ {wheel}")));
+            assert!(toggle_inverted(&mut synapse, "Rotation"));
+            assert_eq!(on_row(&synapse), from_kinesis(inverted));
+            bench.library.insert_synapse(synapse.clone());
+            let row = bench.row("Rotation");
+            assert_eq!(
+                (row.amount, row.inverted, row.typed),
+                (Some(450.0), true, false)
+            );
+
+            set_row_formula(&mut synapse, &row, "In * 45 + 5");
+            bench.library.insert_synapse(synapse.clone());
+            let row = bench.row("Rotation");
+            assert_eq!((row.amount, row.typed), (None, true));
+            set_row_formula(&mut synapse, &row, "");
+            let made = synapse.slots.formula("Rotation").unwrap();
+            assert!(made.contains("90"), "{made}");
+        }
+    }
+
+    #[test]
+    fn a_signal_on_a_size_starts_from_what_the_engram_has_and_is_set_in_its_box() {
+        let mut bench = bench(&[("Throttle", "Bar"), ("Dot", "Circle")]);
+        for engram in [0, 1] {
+            bench.switch(engram, "Width", true);
+        }
+        bench.plug("Width", bench.axis, "Axis1").unwrap();
+        let mut synapse = bench.plug("Width", bench.button, "Fire").unwrap();
+        let row = bench.row("Width");
+        assert_eq!(row.formula.as_deref(), Some("(Axis1 + 1) / 2 * 100"));
+        assert_eq!((row.amount, row.typed), (Some(100.0), false));
+
+        set_amount(&mut synapse, &row, 250.0);
+        assert_eq!(
+            synapse.slots.formula("Width"),
+            Some("(Axis1 + 1) / 2 * 250")
+        );
+        bench.library.insert_synapse(synapse);
+        assert_eq!(bench.row("Width").amount, Some(250.0));
+
+        let synapse = bench.unplug("Width", 0);
+        let made = synapse.slots.formula("Width");
+        assert_eq!(made, Some("Fire ? 200 : engram.Width"), "a button's own");
+    }
+
+    #[test]
+    fn the_formula_made_for_every_row_of_every_shape_works() {
+        use crate::synapse_check::formula_messages;
+        let names: Vec<&str> = starvizion_model::PRESETS.iter().map(Preset::name).collect();
+        for name in names {
+            let mut bench = bench(&[(name, name)]);
+            let mut numbers = Vec::new();
+            bench.edit(0, |engram| {
+                let settings = engram.used_settings();
+                let own = settings.filter(|setting| engram.number(setting.name()).is_some());
+                numbers = own.map(|setting| setting.name().to_owned()).collect();
+                numbers.extend([FIELD_OUTLINE, FIELD_DASH_SPACING].map(str::to_owned));
+                for name in &numbers {
+                    engram.set_in_synapse(name, true);
+                }
+            });
+            for from in [bench.axis, bench.button] {
+                for field in &numbers {
+                    bench.plug(field, from, "In").unwrap();
+                    let row = bench.row(field);
+                    assert_eq!(row.amount.is_some(), Reach::of(field).is_some(), "{field}");
+                    assert!(!row.typed, "{field}");
+                }
+                let engrams = engrams_reaching(&bench.graph, bench.synapse, &bench.library);
+                let plugged = plugged_on(&bench.graph, bench.synapse, &bench.library);
+                let wrong = formula_messages(bench.synapse(), &engrams, (plugged, &[]));
+                assert!(wrong.is_empty(), "{name}: {wrong:?}");
+                for field in &numbers {
+                    bench.unplug(field, 0);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_axis_by_itself_on_rotation_gives_way_to_the_formula_that_shows() {
+        let mut bench = bench(&[("Ring", "Ring")]);
+        let mut synapse = bench.plug("Rotation", bench.axis, "Axis1").unwrap();
+        synapse.slots.set_formula("Rotation", Some("Axis1"));
+        bench.library.insert_synapse(synapse);
+        let row = bench.row("Rotation");
+        assert_eq!((row.amount, row.typed), (None, false));
+
+        bench.unplug("Rotation", 0);
+        let synapse = bench.plug("Rotation", bench.axis, "Axis1").unwrap();
+        let made = synapse.slots.formula("Rotation");
+        assert_eq!(made, Some("kinesis.Rotation + Axis1 * 90"));
+    }
+
+    #[test]
+    fn only_a_signals_name_put_on_rotation_is_given_degrees() {
+        let mut bench = bench(&[("Ring", "Ring")]);
+        let mut synapse = bench.plug("PositionX", bench.axis, "Axis1").unwrap();
+        let row = bench.row("Rotation");
+        for (name, formula) in [
+            ("Axis1", "kinesis.Rotation + Axis1 * 90"),
+            ("Heading", "Heading"),
+        ] {
+            let piece = Piece {
+                label: name.to_owned(),
+                hint: String::new(),
+                value_type: Some(ValueType::Number),
+                inside: Some(name.to_owned()),
+                alone: None,
+            };
+            assert_eq!(put_piece(&mut synapse, &row, &piece), Ok(()));
+            assert_eq!(synapse.slots.formula("Rotation"), Some(formula));
+        }
+        assert_eq!(drop_size(&mut synapse, &row, "VizletWidth"), Ok(()));
+        assert_eq!(synapse.slots.formula("Rotation"), Some("VizletWidth"));
+    }
+
+    #[test]
     fn a_typed_number_goes_along_with_the_kinesis_units_and_a_formula_stays() {
         let size = VizletSize {
             width: 300.0,
@@ -2353,14 +2583,16 @@ mod tests {
         }
         let mut synapse = synapse_at(graph, library, node).unwrap();
         assert!(synapse.slots.formula(FIELD_COLOUR).is_some());
-        synapse.slots.set_formula("Rotation", Some("Axis1 * 45"));
+        synapse
+            .slots
+            .set_formula("Rotation", Some("Axis1 * 45 + 5"));
 
         let alone = without_what_is_plugged_in(&synapse);
 
         assert!(alone.inputs().is_empty() && alone.objects().is_empty());
         assert!(alone.slots.rows.is_empty());
         assert_eq!(alone.slots.formula(FIELD_COLOUR), None);
-        assert_eq!(alone.slots.formula("Rotation"), Some("Axis1 * 45"));
+        assert_eq!(alone.slots.formula("Rotation"), Some("Axis1 * 45 + 5"));
         assert_eq!(alone.name, synapse.name);
     }
 

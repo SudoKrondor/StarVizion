@@ -311,6 +311,14 @@ pub fn has_rows(kinesis: &Kinesis, section: Section) -> bool {
     fields.iter().any(|field| kinesis.in_synapse(field))
 }
 
+/// The degrees the box of a Signal on the Rotation row takes: inverting it turns the other way.
+pub fn turns() -> Numbers {
+    Numbers {
+        step: 5.0,
+        ..Numbers::within(0.0..=FURTHEST)
+    }
+}
+
 /// The numbers the box of the Kinesis property `field` takes, in `units` if it is a position.
 pub fn numbers(field: &str, units: Option<Units>) -> Numbers {
     debug_assert!(KINESIS_PROPERTIES.contains(&field), "{field}");
