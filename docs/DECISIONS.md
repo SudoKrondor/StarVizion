@@ -1279,7 +1279,7 @@ Chats, memberships, subs, raids) trigger animations and later sounds. Built by C
   made-up examples, and "Type your own" sends a made-up event with exactly the text typed. None reaches YouTube.
 
 **Open:** a queue, so a burst of events (a raid, then ten gift subs) each shows for its time in turn instead of
-overwriting the last (*decided 2026-12-28 for YouTube: [D94](#d94-super-chats-and-memberships-take-turns-and-super-chats-are-in-the-chat-history)*); and sounds, a new capability, probably a node a true/false value fires.
+overwriting the last (*decided 2026-12-28 for YouTube: [D94](#d94-super-chats-and-memberships-take-turns-and-super-chats-are-in-the-chat-history)*); and sounds, a new capability, probably a node a true/false value fires. *Sounds are slice 44 since 2026-12-29 ([D104](#d104-triggers-sound-and-a-plugin-that-reacts-to-an-event)).*
 
 ## D54. A Synapse takes any value for its formulas: "drop a Signal or value here"
 
@@ -3000,8 +3000,8 @@ Fill; every other shape keeps its proportions.
 
 ## D93. `spin()` adds up over time
 
-*Alan, 2026-12-28, passed on by Krondor. To be built in Refactor slice 22c. Three questions are open:
-[Questions-for-Alan-22c.md](decisions/Questions-for-Alan-22c.md).*
+*Alan, 2026-12-28, passed on by Krondor. To be built in Refactor slice 22c. Alan answered the three questions in
+[Questions-for-Alan-22c.md](decisions/Questions-for-Alan-22c.md) on 2026-12-29: 1A 2A 3A ([Alan's words](decisions/Requests-2026-12-29.md)).*
 
 **Asked for by Alan:** a way in StarCalc to keep turning while a stick is held. Alan is building a Vizlet with a tunnel of squares that shows
 pitch, yaw and roll; while roll is held the tunnel should keep rolling, not lean to an angle and stop.
@@ -3016,11 +3016,19 @@ time is a large number by then.
 - It starts at 0 when the Vizlet opens, and goes by the real time between frames, so it is as fast at any frame rate.
 - **It remembers its angle inside the function,** as `smooth()` and `rising()` do. Variables still remember nothing (D33). Each Engram and each
   copy has its own memory (D41, D73).
-- It wraps around by itself without a visible jump, so it can run for hours.
+- It can run for hours without a visible jump.
 - **For Synapses only,** in property rows and in the Multiplier box, also around `smooth()`: `Rotation = spin(smooth(Roll, Lag), 180)`.
 
-**Fits** D33, which keeps memory in built-in functions. **Open:** whether its number wraps at 360 or only the drawing does, what a stick that
-does not rest at exactly 0 does, and what happens to the angle when the Synapse is changed.
+**Decided by Alan, 2026-12-29**
+
+- **The number keeps counting past 360,** and below 0 the other way, as a ship keeps rolling for as long as the stick is held. Who wants 0 to 360 writes
+  `% 360`. How fast it rolls is `speed`.
+- **`deadzone(value, size)` comes with it,** for a stick that does not rest at exactly 0: it gives 0 while the value is within `size` of 0, and grows from 0
+  after that, without a step. `spin(deadzone(Roll, 0.05), 180)`. The question called it `deadband`; Alan is fine with either, and players know "dead zone" from
+  their games. `spin()` itself takes the value as it is.
+- **The angle goes back to 0 when the Synapse is changed,** as the other functions forget what they remembered. Alan is fine with either way.
+
+**Fits** D33, which keeps memory in built-in functions.
 
 ## D94. Super Chats and memberships take turns, and Super Chats are in the chat history
 
@@ -3335,3 +3343,76 @@ behind it, and the buttons on top.
 
 In code: `crates/starvizion/src/button_blocks.rs` reads and writes the blocks, `each_button.rs` changes them, `graph_editor/buttons_tab.rs` is the tab; `show_on` in `when_pressed.rs`. Place buttons is
 `graph_editor/place_buttons.rs`, in the preview of `graph_editor/synapse_preview.rs`.
+
+## D102. The Synapse node: one drop zone, and Copies that fold
+
+*Alan, 2026-12-29, in [Requests-2026-12-29.md](decisions/Requests-2026-12-29.md), with a picture; Krondor agrees. To be built in Refactor slice 41.*
+
+**Decided, for attaching**
+
+- **One drop zone, "drop here to attach",** at the end of the Synapse's list takes the place of the empty rows "drop an Engram here", "drop a Kinesis here", "drop a Glia here" and "drop a Plugin here".
+- **It takes an Engram, a Synapse's drawing, a Kinesis, a Glia or a plugin,** which joins the list above it as a row of its own. The drop zone stays for the next one.
+- **Every rule stays:** one Kinesis and one Glia for a Synapse, and what an attached row does.
+- *Alan's Claude's reading:* Signals still go on the property rows, and a second Kinesis or Glia asks what it asks today (D69, D70).
+
+**Decided, for Copies:** it folds and opens as the other sections of the node do.
+
+**Suggested by Alan's Claude, for Alan to change**
+
+- The Copies line is the header, with the fold arrow, and its switch stays on it.
+- Folding hides the box only: the copies are still drawn, and the text is kept.
+- Folded, the header still says what the box gives, such as "10 Tunnel", and has a clear mark if a line has a mistake.
+- Switching Copies on opens it. After that StarVizion remembers whether it is open, saved with the Vizlet.
+
+**Ours, for Alan and Krondor to change**
+
+- The list keeps its order: Engrams and drawings, the Kinesis, the Glia, the plugins. The order of the Engrams is still what is in front.
+- Several plugins can still be attached, but not two nodes of one plugin (D83).
+- When buttons dropped on a Synapse switch Copies on ([D100](#d100-one-look-for-many-buttons)), it stays folded, as the user did not ask for the box.
+
+**Replaces, once built:** a socket for each kind (D48, D69, D70, D71, D83), and the box that always shows while Copies is on (D73).
+
+## D103. A gradient can lie over the whole Vizlet
+
+*Alan, 2026-12-29, in [Requests-2026-12-29.md](decisions/Requests-2026-12-29.md). To be built in Refactor slice 17d.*
+
+**Asked for by Alan:** a bar that grows up or down from the centre of the Vizlet with a stick, and uncovers colours that stay in place: green in the centre, yellow further out, red at both ends.
+
+**Suggested by Alan's Claude, for Alan to change:** one more setting in the Glia's GRADIENT, **Stretch over**, as two buttons:
+
+- **Shape,** as it works now (D88), and the default.
+- **Vizlet:** the gradient covers the whole Vizlet and stays there. The shape shows the part it is on top of, wherever it moves and however big it is.
+
+It works the same with the gradient's In Synapse switch on or off.
+
+**Ours, for Alan and Krondor to change**
+
+- With Vizlet, the gradient does not turn, scale, slide or wave with the shape. Copies, and the letters of words, show the colour of the place they are at.
+- Linear goes over the box of the Vizlet, and Radial from its centre to its farther side, as both do over a shape.
+- In the Synapse it is a row as Type is, `GradientOver` in formulas (`Fire ? Vizlet : Shape`). In a chain it goes with the gradient it belongs to.
+
+**Until it is built** the bar can be made with formulas that work the colours out again as it grows. They are in [Questions-for-Alan-42.md](decisions/Questions-for-Alan-42.md). *Checked 2026-12-29 in a test that was not
+kept:* at 13 places of the stick, every colour was within 2 of 255 of a fixed gradient's.
+
+## D104. Triggers, sound, and a plugin that reacts to an event
+
+*Krondor, 2026-12-29, in [Requests-2026-12-29.md](decisions/Requests-2026-12-29.md). To be built in Refactor slices 43 and 44.*
+
+**Decided**
+
+- **A trigger is a concept, not an animation:** something happens on a stream, such as a follow, a sub, a raid or a Super Chat, and it starts what the user made. It works much as a button does.
+- **Triggers do not wait for moving pictures.** The "dancing hamster" stands for any animation.
+- **StarVizion should play sound.** It has no audio playback today.
+
+**Probably, and final once Krondor has used it:** a trigger is on for the seconds set on the Plugin node, and triggers are built before the templates.
+
+**Wanted for later:** a trigger that goes to a third-party plugin, which picks what is shown, perhaps with sound, by the amount given. Third-party plugins do not run yet (D8), and nothing goes from StarVizion to a plugin
+in the contract so far. It is an open question in [plugin-development.md](plugin-development.md#open-questions).
+
+**Ours, for Krondor and Alan to change**
+
+- A trigger is the Showing an event has already (D53), with a piece that goes wherever a button goes. There is no new kind of value.
+- The simple case needs no plugin: what is shown can depend on the Super Chat's tier in a Synapse, which slice 43 makes easy to set.
+- Sound is a slice of its own, 44, after the triggers and in 0.5 (D84).
+
+**Changes, once built:** that a plugin's items are not wired onto rows (D83), for triggers; and that sounds are out of scope for 0.5 (the plan, 2.6).

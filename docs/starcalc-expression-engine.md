@@ -325,7 +325,7 @@ In addition to the standard math functions above, StarCalc provides:
 | `spread(which, how many, distance)` | An even space between things around the middle: `(which - (how many + 1) / 2) * distance / how many`. `spread(column, columns, VizletWidth)` spaces columns over the Vizlet (*Refactor slice 20, 2026-12-27*) |
 | `pick(which, first, second, ...)` | The value at that place, from 1: `pick(copy, Button1, Button2)`. Numbers, on/off, colours or text, all of one type. Only the one picked is worked out. Any other `which`, 1.5 too, is an error while it runs (`EvalError::NothingToPick`) (*Refactor slice 40a, 2026-12-28*) |
 
-*Planned, Refactor slice 22c (Alan, 2026-12-28, [D93](DECISIONS.md#d93-spin-adds-up-over-time)):* `spin(value, speed)`, an angle that adds up over time, `speed` degrees a second when `value` is 1. For Synapses only.
+*Planned, Refactor slice 22c (Alan, 2026-12-28, [D93](DECISIONS.md#d93-spin-adds-up-over-time)):* `spin(value, speed)`, an angle that adds up over time, `speed` degrees a second when `value` is 1. Its number keeps counting past 360. For Synapses only. With it comes `deadzone(value, size)` (Alan, 2026-12-29): 0 while the value is within `size` of 0, and growing from 0 after that.
 
 *`length`, `rising` and `dark`: Alan, 2026-12-06 ([D33](DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings)).*
 `rising()` keeps state the way `smooth()` does: each call remembers whether its value was on last time, and a formula

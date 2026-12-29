@@ -306,6 +306,7 @@ Text typed in a Text box never appears in a canvas. Switching shape keeps the si
 - An unwired property row shows the value it takes from its node. A property row from a Kinesis or a Glia has the same number box there as on the node: one value in two places, and changing either changes both (Alan, 2026-12-23). A Signal or a formula on the property row takes over in that Synapse only **(ours)**.
   - *Replaced (Alan, 2026-12-27, [D88](DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)):* a number changed on a Kinesis's or Glia's property row counts in that Synapse only, and the node keeps its own.
 - The Synapse has sockets: "drop an Engram here", and one each for Kinesis, Glia and Plugin. Any number of Engrams, one Kinesis, one Glia. Each plugged-in item has its own notch with ×.
+  - *Replaced in slice 41 (Alan, 2026-12-29, [D102](DECISIONS.md#d102-the-synapse-node-one-drop-zone-and-copies-that-fold)):* one drop zone under the list takes them all.
 - **One Synapse does the same thing to all its Engrams.** Different behaviour, or a different place, needs a separate Synapse (Alan, 2026-12-17). Copies can differ from each other through the Multiplier.
 - **Only the drawing comes out of a Synapse.** In the app today a Synapse can also send out values, such as a number, a text, a colour or on/off, from its Outputs side. All of those are removed in this refactor, and nothing replaces them for now (Alan, 2026-12-23). Alan may come back to the idea after 0.5, see "Wanted next" in 2.8.
 - **Variables.** A Variable is a line the user adds to a Synapse's formulas to work something out once and then use it in several property rows. For example, with a Throttle Signal on the Synapse, the user adds `Half = Throttle / 2`, and then writes `Width = Half * 100` and `Height = Half * 40`. To change both, the user changes the one line. The app has these today and calls them Locals. They stay **(ours)**, and are called Variables from now on (Alan, 2026-12-23). Only the Synapse a Variable is in can use it. Another Synapse cannot see it, so it is not an output. The older docs also use the word "variable" for the name a formula has for a Signal. In this plan, Variable means only the lines described here.
@@ -323,7 +324,7 @@ Text typed in a Text box never appears in a canvas. Switching shape keeps the si
 
 **Copies and the Multiplier**
 
-- A Synapse with an Engram in it has a **Copies** switch. Switched on, it shows the **Multiplier** box, with a button for every Engram plugged in (Alan, 2026-12-22).
+- A Synapse with an Engram in it has a **Copies** switch. Switched on, it shows the **Multiplier** box, with a button for every Engram plugged in (Alan, 2026-12-22). From slice 41 it folds as the other sections do (Alan, 2026-12-29, [D102](DECISIONS.md#d102-the-synapse-node-one-drop-zone-and-copies-that-fold)).
 - Drag an Engram in and say how many. Under it, write what differs from copy to copy:
 
 ```
@@ -822,7 +823,7 @@ Still standing: a drawing is moved off the centre only by a Synapse (D26, D33), 
 
 ## 1.10 What is open
 
-**For Alan:** three questions on `spin()`, slice 22c ([Questions-for-Alan-22c.md](decisions/Questions-for-Alan-22c.md)). Nothing on the glows any more: both questions and the nine picks were answered on 2026-12-28 ([D92](DECISIONS.md#d92-every-engram-has-its-own-glows-and-words-have-both)). Nothing on the Grid either: both questions were answered on 2026-12-28 ([D91](DECISIONS.md#d91-a-grids-cells-and-a-polar-grid-that-fills-the-window)). Every earlier question has been answered too ([D81](DECISIONS.md#d81-alans-answers-on-the-05-plan)), and the answers are part of the design above.
+**For Alan:** one question on copying a node to another Vizlet, slice 42 ([Questions-for-Alan-42.md](decisions/Questions-for-Alan-42.md)). Nothing on `spin()` any more: the three questions were answered on 2026-12-29 ([D93](DECISIONS.md#d93-spin-adds-up-over-time)). Nothing on the glows any more: both questions and the nine picks were answered on 2026-12-28 ([D92](DECISIONS.md#d92-every-engram-has-its-own-glows-and-words-have-both)). Nothing on the Grid either: both questions were answered on 2026-12-28 ([D91](DECISIONS.md#d91-a-grids-cells-and-a-polar-grid-that-fills-the-window)). Every earlier question has been answered too ([D81](DECISIONS.md#d81-alans-answers-on-the-05-plan)), and the answers are part of the design above.
 
 What is left for Krondor to decide is how the database is built (section 1.6a), in slice 3, and how YouTube is shown (section 1.4, Plugin), in slice 21. Krondor also decides the Linux side (section 1.7a).
 
@@ -947,6 +948,7 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 | 11 | 20 Copies | 23f Width and Height lock, then 24 Grids | 17 Gradient |
 | 12 | 14 Plugin items | 25a Synapse editor: tab, live values, preview | 18 Glow and blur: a, b, d, e, then c |
 | 13 | 21 Chat history | 25b Synapse editor: StarCalc, then 25c: All formulas, Try it, then 22c `spin()`, then 26c New Vizlets easy to find | 19 Blend modes and the rest |
+| 13a | 38 to 44, and 17d: in [the brief](build-plan/refactor.md#the-order) | | |
 | 14 | 34 Cortexes in the graph | 29 Templates | |
 | 15 | 35 Cortexes in the Library | 30 New from template | |
 
@@ -1195,10 +1197,10 @@ The Selected Node panel shows the same values, here and in every later slice tha
 **Done when:** StarCalc 6's tests pass, the node of every shape that has a formula shows it, a stick moves one point of a Path and leaves the others, a name such as `Spike` in a custom shape changes the drawing from its box and from a Signal, a shape can follow the Vizlet's size, a Path's points can switch from an upright to a lying layout, and a property set in the text is the same value as on the node.
 **Depends on:** 5, 6.
 
-#### 22c. `spin()`: waiting for Alan
+#### 22c. `spin()`: todo
 
 *Asked for by Alan, 2026-12-28 ([D93](DECISIONS.md#d93-spin-adds-up-over-time)). [The brief](build-plan/refactor.md) has the slice, and
-[Questions-for-Alan-22c.md](decisions/Questions-for-Alan-22c.md) three questions.*
+[Questions-for-Alan-22c.md](decisions/Questions-for-Alan-22c.md) Alan's three answers.*
 
 #### 23. Engram editor: todo
 
@@ -1390,7 +1392,7 @@ The Selected Node panel shows the same values, here and in every later slice tha
 
 ## 2.6 Out of scope
 
-Changes to the line shapes (section 2.8), bitmap Engrams, tooltips and user documentation, the Excel-style formula helper, 3D, sounds or any other action, Elite Intel and Frameshift Command plugins (slice 13 prepares for them), and pulling editors off onto another monitor (Alan wants it after 0.5).
+Changes to the line shapes (section 2.8), bitmap Engrams, tooltips and user documentation, the Excel-style formula helper, 3D, any action but sound (sound is slice 44 since 2026-12-29, [D104](DECISIONS.md#d104-triggers-sound-and-a-plugin-that-reacts-to-an-event)), Elite Intel and Frameshift Command plugins (slice 13 prepares for them), and pulling editors off onto another monitor (Alan wants it after 0.5).
 
 ## 2.7 The prompts, for Krondor to paste
 

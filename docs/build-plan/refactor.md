@@ -276,7 +276,11 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 
 **On buttons (slices 38 to 40b):** Krondor approved them on 2026-12-28. 38, 39a, 39b, 40a and 40b are built. 40a and 40b change what a user sees on a Synapse, as 39b did, so Alan may want a say: of 40a, answers 2, 3 and 5 are the ones to show Alan, and that wired buttons now fold away on a device's node (D64 was Alan's).
 
-**On `spin()` (slice 22c):** three questions for Alan, in [Questions-for-Alan-22c.md](../decisions/Questions-for-Alan-22c.md): whether its number wraps at 360, a stick that does not rest at exactly 0, and what a change to the Synapse does to the angle.
+**On copying a node to another Vizlet (slice 42):** one question for Alan, in [Questions-for-Alan-42.md](../decisions/Questions-for-Alan-42.md): what comes along that was not selected.
+
+None on triggers (slice 43): Krondor answered the three on 2026-12-29 ([D104](../DECISIONS.md#d104-triggers-sound-and-a-plugin-that-reacts-to-an-event)). Sound (44) starts with a plan for Krondor.
+
+None on `spin()` (slice 22c) any more: Alan answered the three on 2026-12-29 ([D93](../DECISIONS.md#d93-spin-adds-up-over-time)).
 
 None on the glows (slice 18e) any more: Alan answered both, and the nine picks of its plan, on 2026-12-28 ([D92](../DECISIONS.md#d92-every-engram-has-its-own-glows-and-words-have-both)).
 
@@ -286,7 +290,7 @@ Alan answered the earlier ones on 2026-12-24 and 2026-12-25: [D81](../DECISIONS.
 
 ## The order
 
-**Go through the table row by row, each row from left to right.** Slice numbers are names, not the order. The order is **(ours)**, worked out from what each slice needs. Slice 25 is three sessions, a to c. Round 13a was added on 2026-12-28 (Krondor): its slices all change the Synapse, so they go one after the other, and before the templates (29), which use them. Slice 18 is five, and 18c comes last, after 18d and 18e, so that it draws the glows as they will be.
+**Go through the table row by row, each row from left to right.** Slice numbers are names, not the order. The order is **(ours)**, worked out from what each slice needs. Slice 25 is three sessions, a to c. Round 13a was added on 2026-12-28 (Krondor): its slices all change the Synapse, so they go one after the other, and before the templates (29), which use them. 41, 17d, 42, 43 and 44 joined it on 2026-12-29, from [Alan's and Krondor's requests](../decisions/Requests-2026-12-29.md). Slice 18 is five, and 18c comes last, after 18d and 18e, so that it draws the glows as they will be.
 
 The slices in one row do not depend on each other, so Krondor can also run a row side by side in separate branches. That is optional.
 
@@ -305,7 +309,7 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 | 11 | 20 Copies | 23f Width and Height lock, then 24 Grids | 17a to 17c Gradient |
 | 12 | 14 Plugin items | 25a Synapse editor: tab, live values, preview | 18a, 18b, 18d, 18e, then 18c Glow and blur |
 | 13 | 21 Chat history | 25b Synapse editor: StarCalc, then 25c: All formulas, Try it, then 22c `spin()`, then 26c New Vizlets easy to find | 19 Blend modes and the rest |
-| 13a | 38 Duplicate a node, then 39a Released and Pressed, then 39b When pressed, then 40a One look for many buttons, then 40b Each button its own place and shape | | |
+| 13a | 38 Duplicate a node, then 39a Released and Pressed, then 39b When pressed, then 40a One look for many buttons, then 40b Each button its own place and shape, then 41 One drop zone, and Copies that fold, then 17d Gradient over the Vizlet, then 42 The node's menu and Copy, then 43 Triggers, then 44 Sound | | |
 | 14 | 34 Cortexes in the graph | 29 Templates | 37 Backups |
 | 15 | 35 Cortexes in the Library | 30 New from template | 32 Twitch |
 | 16 | 31 HoloFrames | 36 Export and import | |
@@ -326,6 +330,13 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-29, no slice built: Alan's answers on `spin()` and new requests of Alan and Krondor are in the plan ([Requests-2026-12-29.md](../decisions/Requests-2026-12-29.md)).
+  - Decided: [D93](../DECISIONS.md#d93-spin-adds-up-over-time) is complete, so 22c waits for nobody; [D102](../DECISIONS.md#d102-the-synapse-node-one-drop-zone-and-copies-that-fold) and
+    [D103](../DECISIONS.md#d103-a-gradient-can-lie-over-the-whole-vizlet) are new.
+  - Also decided: [D104](../DECISIONS.md#d104-triggers-sound-and-a-plugin-that-reacts-to-an-event), Krondor's answers on triggers, and that StarVizion should play sound.
+  - New slices, all in round 13a **(ours)**: 41, 17d, 42, 43 and 44. 42 waits for Alan's answer on Copy, though its first part does not. 44 starts with a plan for Krondor.
+  - **Next is 22c,** which comes before 19 in round 13.
 
 - 2026-12-28, slice 40b part 2 built, as its approved plan says. fmt, clippy and all tests pass. **Nobody has used it in the app yet:** it ran only in tests, and the view was looked at in a picture
   a test drew.
@@ -2310,6 +2321,18 @@ a half see-through drawing look right, without a box or an edge around them.
 **Done when:** an axis moves one stop back and forth while the rest stays put, also past another stop, and an axis can drive the amount.
 **Depends on:** 17b.
 
+#### 17d. A gradient over the whole Vizlet: todo
+
+*Asked for by Alan, 2026-12-29 ([D103](../DECISIONS.md#d103-a-gradient-can-lie-over-the-whole-vizlet)). Its place, in round 13a after 41, is **(ours)**: it needs nothing that is not built.*
+
+**Today:** the gradient is stretched over the shape, so its colours move when the shape grows. Formulas can work them out again ([Questions-for-Alan-42.md](../decisions/Questions-for-Alan-42.md)), which nobody would find.
+**Produces:** "Stretch over" in the Glia's GRADIENT, on the node and in Selected Node, with the buttons Shape and Vizlet; its row `GradientOver` in the Synapse when the gradient is In Synapse, and its name in the Multiplier box; a column in the database, Shape on every Glia there is.
+**Removes or replaces:** Nothing.
+**Must keep working:** A gradient over the shape, as in 17b and 17c: it turns with its shape, and a letter keeps its colour as it moves. The effects of 18. A gradient that follows nothing costs an idle Vizlet nothing.
+**Done when:** Alan's bar, a Rectangle whose Height and Position Y follow a stick, uncovers a red, yellow, green, yellow, red gradient that stays where it is, with the In Synapse switch on and off; the same for a shape that moves, turns and scales, for copies, for words, and for an outline that is "same as fill"; it follows the window's size; the preview in the Synapse's editor and the cards show it as the Vizlet does.
+**For the plan of this slice:** `Laid::over` in `crates/render/src/gradient.rs` takes the box the gradient lies over. `layer.rs` colours the mesh before it applies the `Transform`, which is why the gradient turns with the shape; here the colour has to come from where each corner ends up. A driven Type is in `glia_gradient` in `synapse_step.rs`.
+**Depends on:** 17c. After 19 if both are open, as both change the Glia.
+
 #### 18a. Glow: **built** 2026-12-27, to be checked by hand
 
 *Built to the rule of [D88](../DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse): it works by its value, 0 is off.
@@ -2383,7 +2406,7 @@ Slice 18 was split in three with Krondor, 2026-12-27.*
 - **A chain.** A Glia on Synapse 2 works on the drawing of Synapse 1 as one picture (plan 1.4, **(ours)**). Whether its glows go to each Engram in that drawing is not said.
 **Depends on:** 18d.
 
-#### 19. Blend modes, tint, pulse and flicker: **next**
+#### 19. Blend modes, tint, pulse and flicker: todo
 
 *Built to the rule of [D88](../DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse): each works by its value; Blend mode starts at Normal.*
 
@@ -2434,16 +2457,16 @@ Slice 18 was split in three with Krondor, 2026-12-27.*
 **Done when:** StarCalc 6's tests pass, the node of every shape that has a formula shows it, a name such as `Spike` in a custom shape changes the drawing from its box and from a Signal, a shape can follow the Vizlet's size, and a property set in the text is the same value as on the node.
 **Depends on:** 22a.
 
-#### 22c. `spin()`: waiting for Alan's answers
+#### 22c. `spin()`: **next**
 
 *Asked for by Alan, 2026-12-28 ([D93](../DECISIONS.md#d93-spin-adds-up-over-time)). Its place, in round 13 before 26c, is **(ours)**: it needs nothing that is not built, and Alan can have it earlier.*
 
 **Today:** Rotation can only follow a stick's position. `time * Roll` jumps whenever the stick moves.
-**Produces:** `spin(value, speed)` in StarCalc, as D93 says, with its argument names, its place among the functions beside the Synapse's StarCalc text, and its help. With answer 2A also `deadband(value, size)`.
+**Produces:** `spin(value, speed)` in StarCalc, as D93 says, with its argument names, its place among the functions beside the Synapse's StarCalc text, and its help. Also `deadzone(value, size)`, for a stick that does not rest at exactly 0.
 **Removes or replaces:** Nothing.
 **Must keep working:** `smooth()` and `rising()`, for each Engram and each copy. A formula without `spin()` costs what it did.
-**Done when:** with `Rotation = spin(Roll, 180)` full stick turns 180 degrees a second at 60 and at 144 frames a second, half stick 90, a negative value turns the other way, and at 0 the angle stays; each Engram and each copy turns by itself; `spin(smooth(Roll, Lag), 180)` works, also in the Multiplier box; after hours of turning nothing jumps; in an Engram it is refused with a message. **To check on screen:** Alan's tunnel of squares.
-**Waits for:** [Questions-for-Alan-22c.md](../decisions/Questions-for-Alan-22c.md).
+**Done when:** with `Rotation = spin(Roll, 180)` full stick turns 180 degrees a second at 60 and at 144 frames a second, half stick 90, a negative value turns the other way, and at 0 the angle stays; each Engram and each copy turns by itself; `spin(smooth(Roll, Lag), 180)` and `spin(deadzone(Roll, 0.05), 180)` work, also in the Multiplier box; the number goes on past 360 and below 0; `deadzone` gives 0 within its size and has no step at its edge; a changed Synapse starts again at 0; after hours of turning nothing jumps; in an Engram it is refused with a message. **To check on screen:** Alan's tunnel of squares.
+**Answered by Alan** (2026-12-29): 1A 2A 3A, in [Questions-for-Alan-22c.md](../decisions/Questions-for-Alan-22c.md).
 **For the plan of this slice:** the memory is `Memory` in `crates/starcalc/src/evaluate.rs`, a slot for each call, given out in `compile.rs`. The argument names are in `synapse_starcalc.rs`. `placement.rs` already takes any angle within one turn. A Synapse that is changed gets new memory in `synapse_step.rs`.
 **Depends on:** 20, 25b.
 
@@ -2842,6 +2865,74 @@ No new dependency, no change to `starvizion-provider-api`.
 2. **W and H** are grey in this view, which has the Vizlet's own size.
 3. **The middle of a dragged button stops at the window's edge.** The boxes in BUTTONS go further.
 
+#### 41. One drop zone on the Synapse, and Copies that fold: todo
+
+*Asked for by Alan, 2026-12-29 ([D102](../DECISIONS.md#d102-the-synapse-node-one-drop-zone-and-copies-that-fold)), and Krondor agrees. Its place is **(ours)**. Both are small and on the same node, so they are one slice.*
+
+**Today:** a Synapse has an empty row for each kind it still takes, between the rows that are attached. With Copies on, its buttons and the Multiplier box always show.
+**Produces:**
+- **The drop zone,** "drop here to attach", at the end of the list, for an Engram, a drawing, a Kinesis, a Glia and a plugin, let go by its name, as a wire, as a plugin's icon or as a card from the Library, as far as the sockets take those today.
+- **Copies as a section** with the fold arrow and its switch on the header; folded, what the box gives or a mark for a mistake.
+
+**Removes or replaces:** The sockets "drop an Engram here", "drop a Kinesis here", "drop a Glia here" and "drop a Plugin here". The words of the messages that send the user to them.
+**Must keep working:** The question about a second Kinesis or Glia, from the drop zone and from a notch. A plugin dropped on a plugin's notch joins it, and a second node of one plugin is refused. The order of the Engrams. × and pulling a piece off. Buttons let go on the Synapse go on WHEN PRESSED, and other Signals on rows. A collapsed node, a narrow one, and the node in the Synapse's own editor. Copies in Selected Node.
+**Done when:** each of the five kinds lands in its place in the list from the one drop zone, which is still there after it; a Signal on it is refused, saying where it goes; Copies folds, keeps drawing and keeps its text; a mistake can be seen while it is folded; switching it on opens it; buttons dropped on a Synapse leave it folded; and the fold is there after a restart and in a duplicate.
+**For the plan of this slice:** the sockets are made in `synapse_pins`, `kinesis_slot`, `glia_slot` and `plugin_slots` in `graph_view.rs`, and what a drop does is picked there by the pin's role, not by what is dropped, so the one role `Socket` has to look at the piece. The question is `second_one.rs`. Folds are `Section` in `crates/model/src/graph.rs`, saved by name in `folded_sections`, so the database needs no upgrade. The result line is `Status` in `multiplier.rs`, shown by `copies_box.rs`.
+**Depends on:** 20, 40b.
+
+#### 42. The node's menu, and copying a node to another Vizlet: todo, its second part waits for Alan
+
+*Asked for by Alan, 2026-12-29: Duplicate and Add to Library on a right-click, and "maybe even copy", to take something to another Vizlet.*
+
+**Today:** a right-click on a node has Duplicate only (slice 38). Save to Library is in Selected Node. Something goes to another Vizlet by way of the Library, one item at a time and without its wires.
+**Produces:**
+- **Part 1:** Save to Library in the menu, under Duplicate. It keeps the name it has everywhere else.
+- **Part 2:** Copy in the menu and Ctrl+C, and Paste by a right-click on empty graph and Ctrl+V, in the same Vizlet or another. What is pasted has the settings, formulas, switches and folds of what was copied, a free name, the wires between the nodes copied together, and no link to the original (D44).
+
+**Not for** a Device, a NeuroNode and the Vizlet node, as for Duplicate **(ours)**.
+**Removes or replaces:** Nothing.
+**Must keep working:** Ctrl+C and Ctrl+V in a text field, a formula or the Multiplier box. Duplicate. The menu on a node's name. A right-click on a pin or a wire.
+**Done when:** a Synapse with its Engram, Kinesis and Glia is copied in one Vizlet and pasted into another, looks the same there, and changing one does not change the other; one Undo takes the paste back; and it is there after a restart.
+**Waits for:** Alan's answer in [Questions-for-Alan-42.md](../decisions/Questions-for-Alan-42.md), part 2 only.
+**For the plan of this slice:** the menu is `menu` in `graph_editor/duplicate.rs`; Save to Library is `edits.save` in `graph_editor.rs`. `duplicate` there wires copies inside one graph, so pasting needs its wiring for two.
+**Depends on:** 38.
+
+#### 43. Triggers: stream events that start something: todo
+
+*Asked for by Krondor, 2026-12-29: follows, subscriptions, raids, Super Chats and the like should work as a button does and start an animation, such as a dancing hamster. Their example: a Twitch raid happens, and something the user made shows on the screen. D83 left this for later.*
+
+**Today:** half of it is there. A Super Chat, a membership and a chat line each have a Showing, which is on for the seconds set on the node, "like a held button" (D53), and an Age that counts from when it began. But a plugin's items are only read by name in formulas (D83): `Visible = YouTubeSuperchatShowing` works when typed, and Showing cannot be dropped on a row or on WHEN PRESSED as a button can.
+**Produces,** the first as Krondor answered, the rest **(ours)**:
+- **A trigger is a Showing,** not a new kind of value. The Plugin node has a piece for each, which goes wherever a button goes: on a row with its Released and Pressed values, and on WHEN PRESSED.
+- **The Try buttons** of the plugin's connection start it, so it can be built without a stream.
+- Events that arrive together take turns, as Super Chats do (D94).
+
+**Removes or replaces:** "A plugin's items are not wired onto a Synapse's rows" (D83, chosen for the plan), for the triggers only.
+**Must keep working:** The items read by name. The plugin's one piece into the Synapse. WHEN PRESSED with buttons. An idle stream costs nothing. `starvizion-provider-api` changes only compatibly.
+**Done when:** Super Chat dropped on WHEN PRESSED makes a drawing appear, light up and grow for its seconds from "Try Super Chat", with no formula typed, and it goes back by itself.
+**What each platform has:** YouTube's live chat, which StarVizion reads, has Super Chats and memberships, and no follows or subscriptions. Follows, subs, raids and bits come with Twitch (32), which gets the same pieces.
+
+**Answered by Krondor, 2026-12-29** ([D104](../DECISIONS.md#d104-triggers-sound-and-a-plugin-that-reacts-to-an-event))
+
+1. **Triggers come first, without moving pictures.** The dancing hamster stands for any animation the user makes; nothing in StarVizion has to be one. Pictures stay out of 0.5.
+2. **A trigger is on for the seconds set on the Plugin node,** probably. Krondor wants to use it before that is final.
+3. **Before the templates** (29), probably.
+
+**For the plan of this slice:** by how much was given. `superchat.tier` is a number and can be compared in a formula today; `superchat.amount` is only text, as YouTube writes it. YouTube also sends it as a number (`amount_micros` in `stream_list.proto`), which could become an item. The tier compares across currencies, and the number does not. The plan says how a user picks a threshold without a formula, and shows it to Krondor.
+**Depends on:** 14, 39b, 41.
+
+#### 44. Sound: todo, starts with a plan for Krondor
+
+*Asked for by Krondor, 2026-12-29 ([D104](../DECISIONS.md#d104-triggers-sound-and-a-plugin-that-reacts-to-an-event)): "we also do not have audio playback. We should." Its place, after 43 and before the templates, is **(ours)**, so that an alert in a template can have a sound.*
+
+**Today:** StarVizion plays nothing. SDL3 is built without its audio (`no-sdl-audio` in `Cargo.toml`).
+**Produces:** a sound file of the user's that plays when a trigger or a button goes on. How it looks on the graph is open; D53 thought of a node that an on/off value fires.
+**Removes or replaces:** "Sounds" under "Out of scope".
+**Must keep working:** The Vizlet windows and the VR overlay run as smoothly while a sound loads and plays. An idle StarVizion costs nothing. Linux and Windows.
+**Done when:** "Try Super Chat" plays a sound together with the drawing it starts; a second one while it plays does what the plan says; a missing file is a Problem and not a crash; and it can be heard in a stream made with OBS on both systems.
+**The plan settles, with Krondor:** the node; the kinds of file, the volume, and a way to silence everything; the output device; what happens when events overlap; where the file is kept, so that it goes along with export (36) and backups (37); how OBS gets the sound, as it captures a Vizlet's window as a picture only; and which crate plays it, a new dependency.
+**Depends on:** 43.
+
 ### Stage D. Library and start screen
 
 #### 27. Start screen: **built** 2026-12-25, to be checked by hand
@@ -2898,7 +2989,7 @@ and Alan, 2026-12-26, D84), in round 16 **(ours)**: the talk with Alan comes fir
 **Depends on:** 13, 29, and a decision on whether Twitch is built in. It is Krondor's to build (Alan). It starts by checking what Twitch offers now, and Alan agrees the list. No other slice waits for it.
 
 *Krondor, 2026-12-26 (D83):* Twitch gets a plugin with its data like YouTube's, and Frameshift Command is left alone for now.
-Triggers for Twitch's events, such as raids, subs, follows and bits, are talked about later. The plugin says it can be used once,
+Triggers for Twitch's events, such as raids, subs, follows and bits, are talked about later (*2026-12-29: slice 43*). The plugin says it can be used once,
 and its names in formulas start with `Twitch`. *Krondor, 2026-12-26 (D84):* it is in 0.5, built in as YouTube is, which settles
 "whether Twitch is built in" above. It goes in round 15 **(ours)**, after slice 29 that it needs.
 
@@ -3035,4 +3126,4 @@ The settings are in columns now (D77), so the JSON is made from the rows. An exp
 
 ## Out of scope
 
-Changes to the line shapes (section 2.8), bitmap Engrams, tooltips and user documentation, the Excel-style formula helper, 3D, sounds or any other action, Elite Intel and Frameshift Command plugins (slice 13 prepares for them), and pulling editors off onto another monitor (Alan wants it after 0.5).
+Changes to the line shapes (section 2.8), bitmap Engrams, tooltips and user documentation, the Excel-style formula helper, 3D, any action but sound (sound is slice 44 since 2026-12-29), Elite Intel and Frameshift Command plugins (slice 13 prepares for them), and pulling editors off onto another monitor (Alan wants it after 0.5).

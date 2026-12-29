@@ -8,6 +8,8 @@ It is a small slice of its own, in round 13, right before the new Vizlets that a
 - **In a choice such as `Fire ? spin(Roll, 180) : 0`** it stands still while the other side is chosen, and goes on from the same angle, as `smooth()` does.
 - **It starts at 0** when the Vizlet opens. The angle is not saved.
 
+*Answered by Alan, 2026-12-29: 1A 2A 3A, with `deadzone` as the name in 2A. Alan's words are in [Requests-2026-12-29.md](Requests-2026-12-29.md), and the decision is [D93](../DECISIONS.md#d93-spin-adds-up-over-time).*
+
 **Three questions.** Reply like `1A 2A 3A`.
 
 **1. Does the number itself wrap at 360?**

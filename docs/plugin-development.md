@@ -530,6 +530,10 @@ will carry the real slices.
 - Per-plugin settings a pilot can change (an IP address, a units choice), and how the UI shows them.
 - Internet access, LAN access, the signing scheme, what "passing our validation" means, and update checks
   ([Security](#security)).
+- **A plugin that reacts to an event** (*Krondor, 2026-12-29, [D104](DECISIONS.md#d104-triggers-sound-and-a-plugin-that-reacts-to-an-event)*): a Super Chat comes in, and a third-party plugin
+  picks what is shown, perhaps with sound, by the amount given. The contract has no way for a plugin to receive anything from
+  StarVizion or from another plugin yet, so it needs one, with a permission of its own. The plugin would pick, and StarVizion
+  would still draw and play it. Controller input stays out of its reach (D12).
 - Whether feeding applications over a local socket become a supported tier (D8).
 - Whether a plugin can also ship Synapse and NeuroNode templates, not only Vizlet templates (CortexUnit is dropped;
   the Template Library covers templates, D23).
@@ -547,3 +551,4 @@ will carry the real slices.
 | 2026-11-26 | Rust is the supported plugin language; Python is not supported, and the spike is Rust only (D15). |
 | 2026-12-25 | A plugin's colours no longer come from the theme (D81, replaces D11). |
 | 2026-12-26 | The description: items in groups (Refactor 13a, D83), and a streaming plugin's connection (Refactor 13b). |
+| 2026-12-29 | Open question added: a plugin that reacts to an event (D104). |

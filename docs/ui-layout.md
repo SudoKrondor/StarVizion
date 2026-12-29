@@ -489,10 +489,10 @@ The text below describes what slice 3 built; where it differs, the list above ho
   of the words (`copy`, `copies`, `column`, `columns`, `row`, `rows`, `spread`) go where they are let go, or to the cursor
   with a double-click. Enter starts the next line two spaces in. Under the box is what it gives, or the first mistake in
   red with its line number. Switched off with text in it, it says "off, the box is kept". Selected Node has the switch and the
-  box under COPIES, without the buttons.
+  box under COPIES, without the buttons. *Planned, slice 41 ([D102](DECISIONS.md#d102-the-synapse-node-one-drop-zone-and-copies-that-fold)):* it folds, with its result on the header.
 - **Under the box:** the Engram notches, then "drop an Engram here", then the Kinesis or "drop a Kinesis here", then the Glia or
   "drop a Glia here" (*slice 15a*), then the plugins or "drop a Plugin here". A Kinesis's and a Glia's notch have a × that
-  unplugs it.
+  unplugs it. *Planned, slice 41 (D102):* one "drop here to attach" under them takes the place of the four.
 
 ### A Kinesis's Node
 
