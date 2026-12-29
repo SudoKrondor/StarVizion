@@ -67,6 +67,7 @@ impl SynapseEditor {
     /// One whose preview has its soft effects drawn by `off_screen`.
     pub(super) fn new(off_screen: Option<OffScreen>) -> SynapseEditor {
         SynapseEditor {
+            synapse_ui: SynapseUi::new(off_screen.clone()),
             preview: Preview::new(off_screen),
             ..SynapseEditor::default()
         }
@@ -137,7 +138,7 @@ impl SynapseEditor {
             let top = title.response.rect.left_bottom();
             viewer.synapse_body(ui, snarl, shown);
             let bottom = pos2(top.x + width, ui.min_rect().bottom());
-            viewer.refuse_off_row(ui, &snarl[shown], Rect::from_min_max(top, bottom));
+            viewer.drop_off_row(ui, snarl, shown, Rect::from_min_max(top, bottom));
         })
     }
 
@@ -502,7 +503,8 @@ enum TakeOff {
 fn tiles(graph: &Graph, snarl: &Snarl<GraphNode>, shown: SnarlId) -> Vec<Tile> {
     let mut tiles = signal_tiles(snarl, shown);
     for (input, pin) in snarl[shown].inputs.iter().enumerate() {
-        if pin.row.is_some() || pin.socket {
+        let is_signal = pin.row.is_some() || matches!(pin.role, PinRole::WhenPressed(_));
+        if is_signal || pin.socket {
             continue;
         }
         let id = InPinId { node: shown, input };
@@ -542,9 +544,15 @@ fn tiles(graph: &Graph, snarl: &Snarl<GraphNode>, shown: SnarlId) -> Vec<Tile> {
 /// A tile for each Signal on the rows of `shown`, one also for a Signal on several rows.
 fn signal_tiles(snarl: &Snarl<GraphNode>, shown: SnarlId) -> Vec<Tile> {
     let mut tiles: Vec<(Option<Endpoint>, Tile)> = Vec::new();
-    let rows = snarl[shown].synapse.iter().flat_map(|view| &view.rows);
-    let plugged = rows.flat_map(|row| row.plugged.iter().map(|plugged| (&row.row.label, plugged)));
-    for (row, plugged) in plugged {
+    let Some(view) = &snarl[shown].synapse else {
+        return Vec::new();
+    };
+    let button = (view.when_pressed.iter())
+        .filter_map(|group| group.plugged.as_ref())
+        .map(|plugged| ("WHEN PRESSED", plugged));
+    let on_rows = (view.rows.iter())
+        .flat_map(|row| (row.plugged.iter()).map(|plugged| (row.row.label.as_str(), plugged)));
+    for (row, plugged) in button.chain(on_rows) {
         let known = tiles
             .iter_mut()
             .find(|(from, _)| from.is_some() && *from == plugged.from);

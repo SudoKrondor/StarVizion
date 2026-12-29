@@ -287,7 +287,9 @@ no input pins. A Synapse is where it is moved and changed:
 - **Engram notches.** A Synapse takes one or more Engrams, or drawings of other Synapses. The first is drawn on top.
 - **In Synapse switches.** Each property of an Engram has a switch. On, it is a **property row** in the box Synapse
   properties, and the Synapse may change it. Off, the Engram's own value applies. A row changes only the Engrams whose
-  switch is on. The Synapse has no row of its own any more: its Opacity went to the Glia in slice 15a, and its Glow in slice 18a.
+  switch is on. The Synapse has no property
+  row of its own any more: its Opacity went to the Glia in slice 15a, and its Glow in slice 18a. The row its button is on in
+  WHEN PRESSED, below, changes nothing by itself.
 - **Kinesis** (*built 2026-12-25, Refactor slice 9, [D69](DECISIONS.md#d69-kinesis-placing-and-moving)*). One plugs into a Synapse, and
   one Kinesis can be in several. Its properties are `PositionX`, `PositionY`, `Rotation`, `ScaleX`, `ScaleY`, `PivotX` and `PivotY`, with
   the same switches. Without one, a drawing is in the centre.
@@ -321,6 +323,9 @@ no input pins. A Synapse is where it is moved and changed:
 - **Released and Pressed** (*Refactor slice 39a, [D98](DECISIONS.md#d98-a-button-switches-a-row-between-a-released-and-a-pressed-value)*): a button switches a number, a colour or an option between two values, each with a box
   under the row. Released is the value on the node, in grey, until another is set; a × goes back to it. Pressed starts at something that shows. A
   percentage or an alpha that is full on its node starts at 35% released and 100% pressed.
+- **WHEN PRESSED** (*Refactor slice 39b, [D99](DECISIONS.md#d99-when-pressed-one-button-and-what-the-drawing-does)*): one button for the whole Synapse, and what the drawing does
+  while it is pressed: Fill in, Change colour, Light up, Brighten, Grow, Appear. Each fills its rows with formulas that read the button by name, such as
+  `OuterGlow = Fire ? 1 : glia.OuterGlow`, and switches on what it needs In Synapse. A row with something of the user's on it is left alone.
 - **Rows in degrees or pixels** (*2026-12-28, [D95](DECISIONS.md#d95-a-signal-on-a-row-in-degrees-or-pixels-works-without-a-formula)*): how far the
   Signal goes has a box on the row, which writes it into the formula. Rotation also has a round button that turns the other way. For a
   steering wheel of 900° in all, set 450.

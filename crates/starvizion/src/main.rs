@@ -71,6 +71,7 @@ mod ui_layout;
 mod unplugged;
 mod vizlet_picture;
 mod vizlet_windows;
+mod when_pressed;
 mod window_panel;
 mod youtube_chat;
 

@@ -438,11 +438,16 @@ The text below describes what slice 3 built; where it differs, the list above ho
   an error. A colour row with an axis has the picked colour before ƒ, and one in degrees or
   pixels a box for how far the Signal goes (*[D95](DECISIONS.md#d95-a-signal-on-a-row-in-degrees-or-pixels-works-without-a-formula)*), which a node
   too narrow for it leaves out.
+- **WHEN PRESSED** (*Refactor slice 39b, [D99](DECISIONS.md#d99-when-pressed-one-button-and-what-the-drawing-does)*): a group at the top that folds, there once an Engram is plugged in. Its row
+  says "drop a button here". With a button on it there are two small pictures, Released and Pressed, and six buttons, lit while on: Fill in, Change colour, Light up,
+  Brighten, Grow, Appear. A grey one says why when pointed at. A row an effect fills says "when pressed" in place of a Signal, and has its Released and Pressed
+  boxes. A button let go on the node beside the rows goes here too, and opens the group; an axis is refused. Folded, the title names the button.
+  "Filled only" hides the group while it has no button.
 - **Released and Pressed** (*Refactor slice 39a, [D98](DECISIONS.md#d98-a-button-switches-a-row-between-a-released-and-a-pressed-value)*): a number, colour or list row that a button
   drives has two boxes on a line under it, or on two lines on a narrow node: number boxes with the unit, colour boxes or pickers. A value that follows the node
   is grey. Changed there, it counts in this Synapse only, and the × after Released puts the node's value back. The round button of Position X and Y
   swaps the two. Rotation, angles, bends and offsets keep their one box for how far the button goes.
-- **Vizlet Width and Vizlet Height** (*built 2026-12-25, Refactor slice 6*) are the first two rows, also without an Engram and with
+- **Vizlet Width and Vizlet Height** (*built 2026-12-25, Refactor slice 6*) are the first two rows under WHEN PRESSED, also without an Engram and with
   "Filled only" on: the size now, and "used by Rotation, Glow" or "not used". The number is dragged onto an empty row, or its
   name typed in a formula. Nothing plugs into them. Selected Node has them under VIZLET SIZE.
 - **Several Signals:** each further one has a line of its own under the row, with its hole and its ×.

@@ -306,6 +306,12 @@ mod tests {
                 port: starvizion_model::Port::Fixed,
             };
             let graph = &mut bench.document.vizlet.graph;
+            // WHY: a click only lands on the screen, and the box is at the node's lower end.
+            let up = starvizion_model::GraphPosition {
+                x: -300.0,
+                y: -430.0,
+            };
+            graph.move_node(synapse, up).unwrap();
             assert_eq!(
                 add_pin(graph, &mut bench.library, from, synapse).refused,
                 None

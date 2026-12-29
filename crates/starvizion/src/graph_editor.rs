@@ -39,6 +39,7 @@ mod synapse_node;
 pub mod synapse_preview;
 pub mod synapse_text;
 mod try_it;
+mod when_pressed_box;
 mod window_controls;
 mod wires;
 
@@ -355,7 +356,11 @@ impl GraphEditor {
             return false;
         };
         let place = self.places.get(&id).copied();
-        self.documents.push(Document::new(vizlet.clone(), place));
+        self.documents.push(Document::new(
+            vizlet.clone(),
+            place,
+            self.off_screen.clone(),
+        ));
         true
     }
 
@@ -1194,7 +1199,7 @@ impl Tabs<'_> {
 
 impl Document {
     /// `vizlet`, just opened, its view where it was left.
-    fn new(vizlet: Vizlet, left_at: Option<Place>) -> Document {
+    fn new(vizlet: Vizlet, left_at: Option<Place>, off_screen: Option<OffScreen>) -> Document {
         Document {
             vizlet,
             snarl: Snarl::new(),
@@ -1202,7 +1207,7 @@ impl Document {
             view: GraphView::new(left_at),
             going_to: None,
             naming: None,
-            synapse_ui: SynapseUi::default(),
+            synapse_ui: SynapseUi::new(off_screen),
             resizing: None,
             titles: HashMap::new(),
             list_drag: None,
@@ -1583,6 +1588,18 @@ fn carries_value(context: &egui::Context) -> bool {
             .is_some_and(|piece| matches!(piece.nib, Nib::Value(_)))
 }
 
+/// Whether a button is being dragged.
+fn carries_button(context: &egui::Context) -> bool {
+    let button = Nib::Value(starvizion_model::ValueType::Boolean);
+    let input = egui::DragAndDrop::payload::<DraggedInput>(context);
+    let is_signal = input.is_some_and(|input| {
+        matches!(*input, DraggedInput::Signal { kind, .. } if graph_view::signal_nib(kind) == button)
+    });
+    is_signal
+        || egui::DragAndDrop::payload::<DraggedPiece>(context)
+            .is_some_and(|piece| piece.nib == button)
+}
+
 /// The Selected Node panel for one node of `vizlet`'s graph. Returns the node's Synapse, Engram,
 /// Kinesis, Glia or NeuroNode if it was edited, not yet in the library; for a plugin's node, the Vizlet
 /// with its graph changed.
@@ -1711,6 +1728,19 @@ fn insert_item(library: &mut Library, item: Item) {
     }
 }
 
+/// Whether the two are the same item, perhaps with other settings.
+fn is_same(one: &Item, other: &Item) -> bool {
+    match (one, other) {
+        (Item::Synapse(one), Item::Synapse(other)) => one.id() == other.id(),
+        (Item::Engram(one), Item::Engram(other)) => one.id() == other.id(),
+        (Item::Kinesis(one), Item::Kinesis(other)) => one.id() == other.id(),
+        (Item::Glia(one), Item::Glia(other)) => one.id() == other.id(),
+        (Item::NeuroNode(one), Item::NeuroNode(other)) => one.id() == other.id(),
+        (Item::Vizlet(one), Item::Vizlet(other)) => one.id() == other.id(),
+        _ => false,
+    }
+}
+
 /// What one frame's edits did.
 #[derive(Default)]
 struct Edits {
@@ -1768,6 +1798,14 @@ impl Edits {
         }
         if other.duplicate.is_some() {
             self.duplicate = other.duplicate;
+        }
+    }
+
+    /// Adds `items`, each in the place of an earlier copy of the same one, which would be saved over it.
+    fn keep_newest(&mut self, items: Vec<Item>) {
+        for item in items {
+            self.items.retain(|old| !is_same(old, &item));
+            self.items.push(item);
         }
     }
 
@@ -2380,6 +2418,7 @@ impl Viewer<'_> {
                     Err(reason) => Edits::refused(reason),
                 }
             }
+            DropEdit::WhenPressed { from, node } => self.plug_when_pressed(node, (from, label)),
             DropEdit::PlaceLayer { node, at } => {
                 Edits::from_result(graph_view::place_layer(self.graph, node, at, self.library))
             }
@@ -2530,11 +2569,19 @@ impl Viewer<'_> {
         }
     }
 
-    /// A Signal or a value let go on a Synapse but not on one of its rows: refused, saying where
+    /// A Signal or a value let go on a Synapse but not on one of its rows. A button goes onto WHEN PRESSED
+    /// (D99). Anything else is refused, saying where
     /// it goes, rather than left as a loose Signal node on top of the Synapse. Its rows, slots and
     /// sockets were drawn before this and took what was let go over them. A Synapse showing only
     /// its rows in use shows every row again, so there is somewhere to drop it.
-    fn refuse_off_row(&mut self, ui: &Ui, shown: &GraphNode, rect: Rect) {
+    fn drop_off_row(
+        &mut self,
+        ui: &Ui,
+        snarl: &Snarl<GraphNode>,
+        node: egui_snarl::NodeId,
+        rect: Rect,
+    ) {
+        let shown = &snarl[node];
         let Some(view) = &shown.synapse else {
             return;
         };
@@ -2551,6 +2598,14 @@ impl Viewer<'_> {
         let value = egui::DragAndDrop::has_payload_of_type::<DraggedInput>(ui.ctx())
             || carries_value(ui.ctx());
         if !(released && over && value) {
+            return;
+        }
+        if carries_button(ui.ctx())
+            && let Some(button) = when_pressed_box::pin(shown, node)
+        {
+            if let Some(dropped) = take_dropped(ui.ctx()) {
+                self.drop(snarl, dropped, button);
+            }
             return;
         }
         let dropped = egui::DragAndDrop::take_payload::<DraggedInput>(ui.ctx());
@@ -2579,6 +2634,7 @@ impl Viewer<'_> {
             let rows: Vec<&str> = view
                 .rows
                 .iter()
+                .filter(|row| row.row.list.is_none())
                 .take(3)
                 .map(|row| row.row.label.as_str())
                 .collect();
@@ -3217,7 +3273,7 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
         self.drag_line(ui, source, rect);
         self.double_click_on_body(ui, (node, source), rect);
         if !(collapsed && self.open_on_drop(ui, &snarl[node], rect)) {
-            self.refuse_off_row(ui, &snarl[node], rect);
+            self.drop_off_row(ui, snarl, node, rect);
             self.refuse_on_kinesis(ui, &snarl[node], rect);
             self.refuse_on_glia(ui, &snarl[node], rect);
             self.take_device(ui, &snarl[node], rect);
@@ -3389,7 +3445,7 @@ mod tests {
             library.insert_vizlet(vizlet.clone());
             let mut bench = Bench {
                 context: egui::Context::default(),
-                document: Document::new(vizlet, Some(Place::full_size(vec2(525.0, 440.0)))),
+                document: Document::new(vizlet, Some(Place::full_size(vec2(525.0, 440.0))), None),
                 library,
                 names: names_with_stick(),
                 table: SignalTable::default(),
@@ -6597,10 +6653,19 @@ mod tests {
         assert_eq!(bench.shown_number(window_controls::Number::Y), "56");
     }
 
-    /// The "Synapse properties" heading of the Synapse at `node`, just above its first row.
+    /// The "Synapse properties" heading of the Synapse at `node`, above WHEN PRESSED if that is there.
     fn heading_of(bench: &Bench, node: NodeId) -> Pos2 {
         let (_, first) = size_rects(bench, node, "VizletWidth");
-        pos2(first.center().x, first.top() - 8.0)
+        let snarl = &bench.document.snarl;
+        let mut nodes = snarl.node_ids();
+        let shown = nodes.find(|(_, shown)| shown.source == Source::Node(node));
+        let button = shown.and_then(|(id, shown)| when_pressed_box::pin(shown, id));
+        let Some(button) = button else {
+            return pos2(first.center().x, first.top() - 8.0);
+        };
+        // WHY: the group's own title is between the heading and the button's row.
+        let over = 42.0 * bench.document.view.to_screen().scaling;
+        pos2(first.center().x, bench.row_rect(button).top() - over)
     }
 
     /// The number on the row of the Vizlet size `name` on the Synapse at `node`, and the row.

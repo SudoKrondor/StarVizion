@@ -110,6 +110,7 @@ words!(Section {
     Section::Buttons => "buttons",
     Section::DeviceInfo => "device_info",
     Section::MatchSignals => "match_signals",
+    Section::WhenPressed => "when_pressed",
     Section::Node => "node",
 });
 

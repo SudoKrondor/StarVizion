@@ -2630,6 +2630,62 @@ mod tests {
     }
 
     #[test]
+    fn a_button_let_go_on_a_synapse_and_each_effect_are_one_undo_and_last_through_a_restart() {
+        let mut bench = Bench::new("synapse-when-pressed");
+        let (id, engram, node) = a_synapse_in_its_tab(&mut bench);
+        let stick = plug_in_a_stick(&mut bench);
+        bench.click("⏵ Input sources");
+        bench.click("Gladiator");
+        let before = bench.app.library.vizlet(id).unwrap().graph.clone();
+        let in_synapse = |bench: &Bench, field: &str| {
+            let engram = bench.app.library.engram(engram).unwrap();
+            engram.in_synapse(field)
+        };
+
+        let first = std::num::NonZeroU16::MIN;
+        let button = starvizion_input::SignalKind::Button;
+        let from = on_screen(&bench, input_sources::signal_id(&stick, button, first));
+        let to = row_of_the_node(&bench, "Synapse properties");
+        drag_from(&mut bench, from, to);
+        let at = (id, node);
+        assert_eq!(formula(&bench, at, "Fill").as_deref(), Some("Button1"));
+        assert!(in_synapse(&bench, "Fill"));
+        assert_eq!(devices_on(&bench, id), 1);
+
+        let light_up = row_of_the_node(&bench, "Light up");
+        click_at(&mut bench, light_up);
+        let glia = |bench: &Bench| {
+            let graph = &bench.app.library.vizlet(id).unwrap().graph;
+            graph.glia_on(node)
+        };
+        let shines = "Button1 ? 1 : glia.OuterGlow";
+        assert_eq!(formula(&bench, at, "OuterGlow").as_deref(), Some(shines));
+        assert!(glia(&bench).is_some());
+
+        bench.undo();
+        assert_eq!(formula(&bench, at, "OuterGlow"), None);
+        assert!(glia(&bench).is_none(), "the Glia went with it");
+        assert!(formula(&bench, at, "Fill").is_some());
+        bench.undo();
+        assert_eq!(formula(&bench, at, "Fill"), None);
+        assert!(!in_synapse(&bench, "Fill"));
+        assert_eq!(bench.app.library.vizlet(id).unwrap().graph, before);
+
+        let from = on_screen(&bench, input_sources::signal_id(&stick, button, first));
+        drag_from(&mut bench, from, to);
+        let kept = formula(&bench, at, "Fill");
+        assert!(kept.is_some());
+        bench.restart();
+        let synapse = bench
+            .app
+            .library
+            .vizlet(id)
+            .map(|vizlet| vizlet.graph.clone());
+        assert!(synapse.is_some());
+        assert_eq!(formula(&bench, at, "Fill"), kept);
+    }
+
+    #[test]
     fn a_signal_dropped_on_another_takes_its_place_with_its_formula_and_one_undo_takes_it_back() {
         let mut bench = Bench::new("synapse-signal-swap");
         let (id, _, node) = a_synapse_in_its_tab(&mut bench);

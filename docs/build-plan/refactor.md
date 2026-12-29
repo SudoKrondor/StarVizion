@@ -252,10 +252,14 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/button_values.rs` | `ButtonValues`: a row's Released and Pressed value, what they start with, and how they are written into the formula and read back | 39a |
 | `crates/starvizion/src/synapse_rows.rs` | `PropertyRow::values`, `now` and `numbers`: the two values, what the node has and what the box takes; `set_values` | 39a |
 | `crates/starvizion/src/graph_editor/synapse_node.rs` | `values_lines`: Released and Pressed under a row a button drives, in place of Off = and On = | 39a |
+| `crates/starvizion/src/when_pressed.rs` | `Effect`: the six effects of WHEN PRESSED; `state`, `turn_on`, `turn_off`, `plug`: read from and written into the Synapse's formulas | 39b |
+| `crates/starvizion/src/graph_editor/when_pressed_box.rs` | The group on the node: its row, `Pictures` of Released and Pressed, the six buttons, and the Glia or Kinesis an effect adds | 39b |
+| `crates/starvizion/src/graph_editor.rs`, `graph_view.rs` | `drop_off_row`: a button let go on a Synapse beside its rows; `PinRole::WhenPressed`, `DropEdit::WhenPressed` | 39b |
+| `crates/model/src/engram.rs`, `graph.rs` | `Engram::has_inside`; `Section::WhenPressed` | 39b |
 
 ## Open questions
 
-**On buttons (slices 38 to 40b):** Krondor approved them on 2026-12-28. 38 and 39a are built, and the plan of 39b is approved. 39b, 40a and 40b change what a user sees on a Synapse, so Alan may want a say before each is planned.
+**On buttons (slices 38 to 40b):** Krondor approved them on 2026-12-28. 38, 39a and 39b are built. 40a and 40b change what a user sees on a Synapse, as 39b did, so Alan may want a say before each is planned.
 
 **On `spin()` (slice 22c):** three questions for Alan, in [Questions-for-Alan-22c.md](../decisions/Questions-for-Alan-22c.md): whether its number wraps at 360, a stick that does not rest at exactly 0, and what a change to the Synapse does to the angle.
 
@@ -308,6 +312,26 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 
 Hand-off notes, newest first:
 
+- 2026-12-28, slice 39b built, as its approved plan says. fmt, clippy and all tests pass. **Nobody has used it in the app yet:** it ran only in tests, and the node was looked at
+  in a picture a test drew.
+  - Decided: [D99](../DECISIONS.md#d99-when-pressed-one-button-and-what-the-drawing-does), where what is not Krondor's is **(ours)**. `ui-layout.md` and `signals-and-synapses.md` follow it. No new dependency; the
+    database and `starvizion-provider-api` are not changed.
+  - **Found and fixed in `off_screen.rs`:** a picture of only a part of the window came out empty if that part was farther from the window's corner than the image is large.
+    The close-up in the Synapse editor's preview draws glows the same way. No test looked at such a part; one does now, but it needs a graphics card, so the build
+    server does not run it.
+  - "Done when", by tests: a drop and one click give an outline that fills and glows, and what is drawn on an idle, folded, collapsed or unseen node (`when_pressed_box.rs`); each
+    effect on, off and on again, five effects on one wire, rows of the user's (`when_pressed.rs`); Undo and a restart (`app.rs`).
+  - **Measured,** 24 Synapses in view, release build: 3.3 ms to work the pictures out after a change, about 25 ms to draw 48 on their own thread. While a number is dragged the first is
+    paid each frame. The two tests that print it are `pictures_of_24_synapses` and `forty_eight_small_pictures`.
+  - **Not there:** a wire pulled from a nib and let go on the Synapse's body, not on a hole, does nothing, as before. The button dragged by its name works.
+  - **For slice 40a:** the button is one input on the row `WhenPressed`, and `button_on` gives the first. `plug` refuses a second one, which is where many would come in.
+  - **Next is 40a** in this branch; its plan has to be made and approved first. 19 is still open in round 13, and 22c waits for Alan's answers.
+  - **To check by hand** (Krondor):
+    - with a person who has not read the docs: a new Engram and Synapse, a button let go on it, then "make it glow too".
+    - whether the pictures come in the app, and how the graph feels with many Synapses while a number is dragged.
+    - Grow, whose Kinesis is a tall node, on a graph with little room left of the Synapse.
+    - the light theme, and a node made narrow.
+
 - 2026-12-28, slice 39a built. Krondor approved the plan of 39 and took all picks (1A 2A 3A 4A). fmt, clippy and all tests pass. **Nobody has used it in
   the app yet:** it ran only in tests, which draw the graph without a window. 38 was not committed yet when it was built.
   - Decided: [D98](../DECISIONS.md#d98-a-button-switches-a-row-between-a-released-and-a-pressed-value), where what is **(ours)** is marked. `ui-layout.md` and
@@ -320,7 +344,6 @@ Hand-off notes, newest first:
   - "Must keep working": the tests of axes, the amount boxes of D95 and typed formulas pass; those that expected `(Button1 ? 1 : 0)` expect the two values now.
   - **For slice 39b:** its effects can fill rows through `ButtonValues::formula`. A row's values are read back only for the Signal on that row
     (`made_from`), so rows that read the button by name need their own way to be recognised.
-  - **Next is 39b** in this branch. 19 is still open in round 13, and 22c waits for Alan's answers.
   - **To check by hand** (Krondor):
     - a button on Opacity, on the outer glow and on Fill colour: whether Released and Pressed are found and understood without a manual.
     - whether grey reads as "follows the node", in the light and the dark theme.
@@ -2525,7 +2548,7 @@ No new dependency, no change to the database or to `starvizion-provider-api`.
 
 **Answered by Krondor** (2026-12-28), as picked: a copied Synapse draws 20 pixels to the right and down, and a swap goes for every row of the Synapse the old Signal is on. How both are built is under [D97](../DECISIONS.md#d97-a-node-can-be-duplicated-and-a-signal-dropped-on-another-takes-its-place).
 
-#### 39. Released and Pressed: **39a built** 2026-12-28, to be checked by hand; **39b next**, its plan approved 2026-12-28
+#### 39. Released and Pressed: **39a and 39b built** 2026-12-28, to be checked by hand
 
 *Asked for by Krondor, 2026-12-28: that an outline fills when a button is pressed works, but nobody finds it without a manual. How it is solved is **(ours)**.*
 
@@ -2568,7 +2591,7 @@ No new dependency, no change to the database or to `starvizion-provider-api`.
 **Done when:** an Opacity row with a button is at 35% released and 100% pressed without a formula; every kind of row keeps both values through a rename and a swap of the button, ×
 and a second Signal, Undo and a restart; a formula made before draws as it did.
 
-**39b. WHEN PRESSED: next**, plan approved 2026-12-28
+**39b. WHEN PRESSED: built** 2026-12-28, to be checked by hand ([D99](../DECISIONS.md#d99-when-pressed-one-button-and-what-the-drawing-does))
 
 - **A group at the top of Synapse properties,** there as soon as an Engram is plugged in, with one row: "drop a button here". A button dropped there, or anywhere on the
   Synapse but on a row or a socket, goes onto it. An axis dropped there is refused, saying which rows take one.
@@ -2597,7 +2620,7 @@ and a second Signal, Undo and a restart; a formula made before draws as it did.
 | Where the button is kept | `Slots::rows` with a name of its own, `WhenPressed`, in the table `synapse_rows`, which takes any name: **no change to the database** |
 | Its row, chip, × and swap | `row_line`, `signal_chip`, `swap_at` (`synapse_node.rs`), `plug_row`, `unplug_signal`, `swap_signal` (`synapse_rows.rs`) |
 | Keeping it while no Engram takes such a row | `drop_rows_without_engram`, to change |
-| A drop on the Synapse itself | `refuse_off_row` (`graph_editor.rs`), which refuses it today |
+| A drop on the Synapse itself | `drop_off_row` (`graph_editor.rs`), which refused it before |
 | The switches | `set_in_synapse` on an Engram, a Kinesis and a Glia |
 | Adding a Glia or a Kinesis | `add_part`, `new_part` (`graph_editor.rs`), `plug_one` (`second_one.rs`) |
 | What each picture shows | `Runtime::preview` with the button held by `TriedSignals`, as Try it does |
@@ -2625,7 +2648,7 @@ No new dependency, no change to `starvizion-provider-api`.
    stay as they are (D88).
 4. **A button dropped on the Synapse with no effect on yet:** Fill in goes on at once, or Light up for a shape with no inside, so the user sees that it works.
 
-#### 40a. One look for many buttons: todo, approved 2026-12-28
+#### 40a. One look for many buttons: **next**, approved 2026-12-28; its plan is still to be made and approved
 
 *Asked for by Krondor, 2026-12-28: a stick has two dozen buttons that look and behave the same, and the user has to repeat all of it for each. How it is solved is **(ours)**. Split in two when Krondor added that buttons go anywhere on the Vizlet and can have different shapes (40b).*
 

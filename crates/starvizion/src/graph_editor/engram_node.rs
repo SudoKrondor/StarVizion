@@ -181,6 +181,7 @@ pub fn title(section: Section) -> &'static str {
         Section::Axes => "AXES",
         Section::Buttons => "BUTTONS",
         Section::DeviceInfo => "DEVICE INFO",
+        Section::WhenPressed => "WHEN PRESSED",
         Section::MatchSignals => "MATCH SIGNALS",
         // WHY: never a section line: the whole node folds by its title bar.
         Section::Node => "",

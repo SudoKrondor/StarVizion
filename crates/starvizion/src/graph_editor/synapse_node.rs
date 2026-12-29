@@ -22,7 +22,10 @@ use starvizion_model::{
 };
 
 use super::engram_node::section_id;
-use super::{DraggedPiece, Dropped, Edits, NameField, Viewer, collapse, synapse_at};
+use super::when_pressed_box::Pictures;
+use super::{
+    DraggedPiece, Dropped, Edits, NameField, Viewer, collapse, synapse_at, when_pressed_box,
+};
 use crate::button_values::{ButtonValues, When};
 use crate::colour_picker;
 use crate::gradient_bar::{self, Editing};
@@ -32,6 +35,7 @@ use crate::graph_view::{
 use crate::input_sources::DraggedInput;
 use crate::multiplier;
 use crate::number_box;
+use crate::off_screen::OffScreen;
 use crate::pieces::{self, NIB_SIZE, PieceLook, PinState};
 use crate::plugins::{self, Plugins};
 use crate::signal_reach::{self, Reach};
@@ -43,7 +47,7 @@ use crate::{glia_rows, kinesis_rows};
 /// The narrowest the draw piece in the title bar gets, its name cut short.
 pub(super) const SMALLEST_PIECE: f32 = 56.0;
 /// How tall a property row is (D48).
-const ROW_HEIGHT: f32 = 34.0;
+pub(super) const ROW_HEIGHT: f32 = 34.0;
 /// How tall the line of a second or later Signal on a row is, and how far in its chip starts.
 const SIGNAL_HEIGHT: f32 = 28.0;
 const SIGNAL_INDENT: f32 = 30.0;
@@ -74,8 +78,9 @@ const INK: Color32 = Color32::from_rgb(0x1D, 0x23, 0x30);
 /// A button's face.
 const FACE: Color32 = Color32::from_rgb(0xF4, 0xF5, 0xF7);
 
-/// What the Synapse nodes of one graph keep between frames: which ƒ lines are open, where each draw piece sits, and the formula errors.
-#[derive(Debug, Default)]
+/// What the Synapse nodes of one graph keep between frames: which ƒ lines are open, where each draw piece
+/// sits, the formula errors and the pictures of WHEN PRESSED.
+#[derive(Default)]
 pub struct SynapseUi {
     /// The ƒ lines opened or closed since they were first drawn, by Synapse and field.
     toggled: HashSet<(NodeId, String)>,
@@ -83,9 +88,19 @@ pub struct SynapseUi {
     /// Synapse's draw piece, and a collapsed node's piece.
     draw_pieces: HashMap<NodeId, Vec2>,
     errors: ErrorCache,
+    /// Released and Pressed in each WHEN PRESSED.
+    pub(super) pictures: Pictures,
 }
 
 impl SynapseUi {
+    /// One whose pictures of WHEN PRESSED are drawn by `off_screen`.
+    pub(super) fn new(off_screen: Option<OffScreen>) -> SynapseUi {
+        SynapseUi {
+            pictures: Pictures::new(off_screen),
+            ..SynapseUi::default()
+        }
+    }
+
     /// Where the nib tip of the piece on the title bar of the node at `model` was last drawn,
     /// from the node's corner.
     pub(super) fn header_piece(&self, model: NodeId) -> Option<Vec2> {
@@ -291,7 +306,9 @@ impl Viewer<'_> {
             }
             ui.add_space(4.0);
             for (index, pin) in shown.inputs.iter().enumerate() {
-                if pin.row.is_some() || pin.role == PinRole::Body {
+                let is_in_the_box =
+                    pin.row.is_some() || matches!(pin.role, PinRole::WhenPressed(_));
+                if is_in_the_box || pin.role == PinRole::Body {
                     continue;
                 }
                 let id = InPinId { node, input: index };
@@ -328,6 +345,7 @@ impl Viewer<'_> {
                 .strong()
                 .color(pieces::colour(ui.ctx(), Nib::Engram)),
         );
+        self.when_pressed(ui, snarl, (node, model), view);
         for size in &view.sizes {
             self.size_row(ui, model, view, size);
         }
@@ -392,7 +410,7 @@ impl Viewer<'_> {
         let used = !size.used_by.is_empty();
         pieces::paint_row(ui.painter(), rect, NUMBER, used, fill);
         // WHY: with rows hidden, the whole node takes the drop and shows them again
-        // (`refuse_off_row`).
+        // (`drop_off_row`).
         let hides_rows = view.has_engram && view.rows_view == RowsView::Filled;
         let released = ui.input(|input| input.pointer.any_released());
         if self.pointer_on(&row) && released && !hides_rows {
@@ -685,7 +703,7 @@ impl Viewer<'_> {
 
     /// One line of a row, `height` tall, with the hole of `plugged` or of what the row takes. It
     /// takes a piece let go over it. Returns the line to fill.
-    fn row_line(
+    pub(super) fn row_line(
         &mut self,
         ui: &mut Ui,
         snarl: &Snarl<GraphNode>,
@@ -802,6 +820,7 @@ impl Viewer<'_> {
                 }
                 match view.plugged.first() {
                     Some(plugged) => self.signal_chip(ui, pin, model, plugged),
+                    None if row.when_pressed => when_pressed_box::follows(ui, row),
                     None => self.resting(ui, model, row),
                 }
             });
@@ -895,7 +914,13 @@ impl Viewer<'_> {
     }
 
     /// A Signal on a row, as a chip with × (drag it to pull it off, click its name to rename it).
-    fn signal_chip(&mut self, ui: &mut Ui, pin: InPinId, model: NodeId, plugged: &Plugged) {
+    pub(super) fn signal_chip(
+        &mut self,
+        ui: &mut Ui,
+        pin: InPinId,
+        model: NodeId,
+        plugged: &Plugged,
+    ) {
         let field = NameField::Slot(pin);
         if self.naming_at(field) {
             let id = self.id("name_field", field);

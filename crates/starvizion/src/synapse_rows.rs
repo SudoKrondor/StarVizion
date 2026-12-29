@@ -31,6 +31,7 @@ use crate::starcalc_area::{self, Piece};
 use crate::synapse_check::{
     PluggedNodes, PluginInput, engram_fields, engram_takes, filled_slots, suggest_name,
 };
+use crate::when_pressed::{self, WHEN_PRESSED};
 use crate::{engram_rows, glia_rows, kinesis_rows, multiplier, pin_names};
 
 /// The colour a Signal on a colour row goes to until another is picked.
@@ -72,6 +73,8 @@ pub struct PropertyRow {
     /// A row in degrees or pixels, while its first Signal has the formula StarVizion made for it: how far that
     /// Signal goes (D95).
     pub amount: Option<f64>,
+    /// An effect of WHEN PRESSED fills it, reading the button there by its name (D99).
+    pub when_pressed: bool,
     /// The number, colour or option the property has on the Kinesis or the Glia, or on the node of the
     /// first Engram it changes. `None` on an on/off row and for words.
     pub now: Option<NodeValue>,
@@ -244,6 +247,11 @@ impl PropertyRow {
         GradientProperty::named(&self.field)
     }
 
+    /// The two values a button puts on it at first (D98).
+    pub fn starting_values(&self) -> Option<ButtonValues> {
+        self.first_values(FIRST_PICKED)
+    }
+
     /// How far a Signal put on it goes at first.
     fn first_amount(&self) -> Amount {
         let own = match self.now {
@@ -344,10 +352,13 @@ fn row(
         .row(field)
         .filter_map(|row| Some((row, input_of(synapse, row.input)?)))
         .collect();
-    let made = signals
-        .first()
+    let when_pressed = when_pressed::is_filled(synapse, field);
+    let button = when_pressed::button_on(synapse).filter(|_| when_pressed);
+    let first = signals.first().map(|(row, input)| (*input, row.inverted));
+    let made = first
+        .or(button.map(|button| (button, false)))
         .zip(formula.as_deref())
-        .and_then(|((row, input), formula)| made_from(field, input, row.inverted, formula));
+        .and_then(|((input, inverted), formula)| made_from(field, input, inverted, formula));
     let names: Vec<&str> = taking.iter().map(|engram| engram.name.as_str()).collect();
     let list = list_options(field).map(|options| ListRow {
         options,
@@ -383,6 +394,7 @@ fn row(
         picked: made.and_then(|made| made.picked),
         values: made.and_then(|made| made.values),
         amount: made.and_then(|made| made.amount),
+        when_pressed,
         now,
         list,
         formula,
@@ -519,7 +531,7 @@ pub fn input_label(synapse: &Synapse, input: PinId) -> Option<String> {
 }
 
 /// What a row is called: as on the Engram's node.
-fn label(field: &str) -> String {
+pub fn label(field: &str) -> String {
     match field {
         _ if KINESIS_PROPERTIES.contains(&field) => kinesis_rows::label(field),
         _ if is_glia_property(field) => glia_rows::row_label(field),
@@ -662,6 +674,7 @@ fn made_from(field: &str, input: &ValueInput, inverted: bool, formula: &str) -> 
 /// Variables stay.
 pub fn without_what_is_plugged_in(synapse: &Synapse) -> Synapse {
     let mut alone = synapse.clone();
+    when_pressed::turn_all_off(&mut alone);
     for row in &synapse.slots.rows {
         let formula = synapse.slots.formula(&row.field);
         let made = formula
@@ -728,19 +741,53 @@ pub fn plugged_on<'a>(graph: &Graph, synapse: NodeId, library: &'a Library) -> P
     }
 }
 
-/// The rows of the Synapse at `node`, as it is now.
-fn rows_at(graph: &Graph, library: &Library, node: NodeId, synapse: &Synapse) -> Vec<PropertyRow> {
+/// The rows of the Synapse at `node`, being `synapse` now.
+pub fn rows_at(
+    graph: &Graph,
+    library: &Library,
+    node: NodeId,
+    synapse: &Synapse,
+) -> Vec<PropertyRow> {
     let engrams = engrams_reaching(graph, node, library);
     property_rows(synapse, &engrams, plugged_on(graph, node, library))
 }
 
-fn synapse_at(graph: &Graph, library: &Library, node: NodeId) -> Result<Synapse, String> {
+/// The Synapse of the node `node`.
+///
+/// # Errors
+///
+/// Why there is none.
+pub fn synapse_at(graph: &Graph, library: &Library, node: NodeId) -> Result<Synapse, String> {
     match graph.node(node).map(|node| &node.kind) {
         Some(NodeKind::Synapse(id)) => library
             .synapse(*id)
             .cloned()
             .ok_or_else(|| format!("{} is not in the library", graph.label(node, library))),
         _ => Err("only a Synapse has rows".to_owned()),
+    }
+}
+
+/// The type of the value the piece at `from` gives.
+///
+/// # Errors
+///
+/// Where it goes instead, if it is not a value.
+pub fn value_type_at(
+    graph: &Graph,
+    library: &Library,
+    from: Endpoint,
+) -> Result<ValueType, String> {
+    match graph.output_type(from, library) {
+        Ok(PinType::Value(piece)) => Ok(piece),
+        Ok(PinType::Object) => {
+            Err("an Engram or a drawing goes into \"drop an Engram here\"".to_owned())
+        }
+        Ok(PinType::Kinesis) => Err("a Kinesis goes into \"drop a Kinesis here\"".to_owned()),
+        Ok(PinType::Glia) => Err("a Glia goes into \"drop a Glia here\"".to_owned()),
+        Ok(PinType::Plugin) => {
+            Err("a plugin goes into \"drop a Plugin here\"; its items are read by name".to_owned())
+        }
+        Err(error) => Err(error.to_string()),
     }
 }
 
@@ -768,24 +815,13 @@ pub fn plug_row(
     else {
         return Err("nothing on this Synapse has that property switched on".to_owned());
     };
-    let piece = match graph.output_type(from, library) {
-        Ok(PinType::Value(piece)) => piece,
-        Ok(PinType::Object) => {
-            return Err("an Engram or a drawing goes into \"drop an Engram here\"".to_owned());
-        }
-        Ok(PinType::Kinesis) => {
-            return Err("a Kinesis goes into \"drop a Kinesis here\"".to_owned());
-        }
-        Ok(PinType::Glia) => {
-            return Err("a Glia goes into \"drop a Glia here\"".to_owned());
-        }
-        Ok(PinType::Plugin) => {
-            return Err(
-                "a plugin goes into \"drop a Plugin here\"; its items are read by name".to_owned(),
-            );
-        }
-        Err(error) => return Err(error.to_string()),
-    };
+    if row.when_pressed {
+        return Err(format!(
+            "{} follows the button on WHEN PRESSED: take that off there first",
+            row.label
+        ));
+    }
+    let piece = value_type_at(graph, library, from)?;
     let end = |input| Endpoint {
         node,
         port: Port::Pin(input),
@@ -970,6 +1006,9 @@ pub fn unplug_signal(
         .iter()
         .position(|row| row.input == input)?;
     let field = synapse.slots.rows[at].field.clone();
+    if field == WHEN_PRESSED {
+        return take_rows_off(graph, library, node, &[field]);
+    }
     let gone_type = input_of(&synapse, input).map(|input| input.value_type);
     let mut shown = rows_at(graph, library, node, &synapse).into_iter();
     let before = shown.find(|row| row.field == field);
@@ -1038,6 +1077,9 @@ fn clear_row(
     field: &str,
     shown: &[String],
 ) {
+    if field == WHEN_PRESSED {
+        when_pressed::turn_all_off(synapse);
+    }
     let inputs: Vec<PinId> = synapse.slots.row(field).map(|row| row.input).collect();
     synapse.slots.rows.retain(|row| row.field != field);
     synapse.slots.set_formula(field, None);
@@ -1109,7 +1151,7 @@ pub fn drop_rows_without_engram(graph: &mut Graph, library: &mut Library) -> Vec
         let plugged = plugged_on(graph, node, library);
         let taken = |field: &str| {
             let mut engrams = engrams.iter();
-            engrams.any(|engram| engram_takes(field, engram, plugged))
+            engrams.any(|engram| field == WHEN_PRESSED || engram_takes(field, engram, plugged))
         };
         let switched_off = |field: &str| match plugged.in_synapse(field) {
             Some(on) => !on,
@@ -1567,12 +1609,13 @@ pub fn set_values(synapse: &mut Synapse, row: &PropertyRow, values: ButtonValues
     remake(synapse, row, picked);
 }
 
-/// Gives `row` the formula made for its first Signal, going to what `picked` holds. Without a
-/// Signal it is emptied.
+/// Gives `row` the formula made for its first Signal, or for the button of WHEN PRESSED that fills it, going to
+/// what `picked` holds. Without either it is emptied.
 fn remake(synapse: &mut Synapse, row: &PropertyRow, picked: Picked) {
     let first = row.signals.first();
     let made = first
         .and_then(|signal| input_of(synapse, signal.input))
+        .or_else(|| when_pressed::button_on(synapse).filter(|_| row.when_pressed))
         .and_then(|input| {
             let piece = (input.value_type, input.name.as_str());
             let target = (row.field.as_str(), row.value_type);

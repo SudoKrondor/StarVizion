@@ -126,6 +126,8 @@ pub enum Section {
     DeviceInfo,
     /// The MATCH SIGNALS of a device that took another's place (D65).
     MatchSignals,
+    /// A Synapse's WHEN PRESSED: its button, and what that does (D99).
+    WhenPressed,
     /// The whole node, down to its title bar (D85).
     Node,
 }

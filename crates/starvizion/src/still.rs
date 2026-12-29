@@ -119,7 +119,7 @@ fn measured(window: WindowSize, most_enlarged: f32) -> (Vec2, f32, [usize; 2]) {
 /// `picture` with every drawing there as it settles, and those on their way out gone.
 ///
 /// WHY: a still of a drawing half arrived, or caught mid-wave, says less than one of all of it.
-fn settled(picture: &Picture) -> Picture {
+pub fn settled(picture: &Picture) -> Picture {
     let mut picture = picture.clone();
     for layer in &mut picture.layers {
         if let Drawn::Text { letters, .. } = &mut layer.primitive {

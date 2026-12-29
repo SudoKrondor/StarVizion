@@ -38,7 +38,7 @@ pub struct Preview {
 
 /// The picture with its soft effects, which `off_screen.rs` draws: here a little later than it is asked for.
 #[derive(Default)]
-struct Softened {
+pub(super) struct Softened {
     /// `None` if there is nothing to draw it with.
     off_screen: Option<OffScreen>,
     /// What was asked for last.
@@ -61,9 +61,16 @@ struct Asked {
 }
 
 impl Softened {
+    pub(super) fn new(off_screen: Option<OffScreen>) -> Softened {
+        Softened {
+            off_screen,
+            ..Softened::default()
+        }
+    }
+
     /// The newest image there is of `picture`, which has soft effects, and has the next one drawn if that is
     /// of something else.
-    fn image(
+    pub(super) fn image(
         &mut self,
         context: &egui::Context,
         picture: &Picture,
@@ -80,7 +87,7 @@ impl Softened {
         self.image.as_ref()
     }
 
-    fn can_draw(&self) -> bool {
+    pub(super) fn can_draw(&self) -> bool {
         self.off_screen.is_some() && !self.failed
     }
 
@@ -180,10 +187,7 @@ impl Preview {
     /// One whose soft effects `off_screen` draws.
     pub fn new(off_screen: Option<OffScreen>) -> Preview {
         Preview {
-            softened: Softened {
-                off_screen,
-                ..Softened::default()
-            },
+            softened: Softened::new(off_screen),
             ..Preview::default()
         }
     }

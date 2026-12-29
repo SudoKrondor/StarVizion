@@ -174,7 +174,10 @@ impl Artist {
             let mut output = self.egui.run_ui(input, |ui| {
                 // WHY: moved and enlarged as a whole, as the preview does with a picture without effects.
                 ui.ctx().set_transform_layer(ui.layer_id(), to_image);
-                let onto = ui.painter().with_clip_rect(view.shown);
+                // WHY: `with_clip_rect` would also cut it to the image's own size, before the layer is moved, and
+                // a part far from the window's corner came out empty.
+                let mut onto = ui.painter().clone();
+                onto.set_clip_rect(view.shown);
                 onto.rect_filled(view.shown, 0.0, picture.background);
                 let face_of = |font: &_| fonts::face(ui.ctx(), fonts, font);
                 paint_picture(&onto, view.shown, picture, &face_of);
@@ -313,6 +316,44 @@ pub(crate) mod tests {
         for ((x, y), there) in there {
             let place = format!("at {x}, {y}");
             assert_close(at(image, x, y), there.map(i32::from), 1, &place);
+        }
+    }
+
+    #[test]
+    #[ignore = "needs a graphics card, which the build server has none of"]
+    fn a_part_farther_from_the_corner_than_the_image_is_large_is_drawn() {
+        let orange = Color32::from_rgb(0xFF, 0x70, 0);
+        let around = Rect::from_min_max(pos2(70.0, 127.0), pos2(230.0, 173.0));
+        let part = view([320, 92], 2.0, around, 1.0);
+        for soft in [soft_glow(), SoftEffects::default()] {
+            let picture = picture_of(vec![square(140.0, 160.0, orange)], soft);
+            let image = &images(&picture, &[part])[0];
+            assert_close(at(image, 160, 46), [0xFF, 0x70, 0, 0xFF], 2, "its middle");
+            assert_eq!(at(image, 4, 4)[3], 0, "its corner");
+        }
+    }
+
+    fn soft_glow() -> SoftEffects {
+        SoftEffects {
+            glow: glow(8.0, None),
+            ..SoftEffects::default()
+        }
+    }
+
+    /// How long Released and Pressed of 24 Synapses take, as large as WHEN PRESSED shows them and all with soft
+    /// effects: `cargo test --release -- --ignored --nocapture forty_eight`.
+    #[test]
+    #[ignore = "needs a graphics card, measures and prints"]
+    fn forty_eight_small_pictures() {
+        let picture = glowing();
+        let small = view([292, 92], 2.0, window(), 0.25);
+        for _ in 0..3 {
+            let start = std::time::Instant::now();
+            let drawn = images(&picture, &[small; 48]);
+            let took = start.elapsed().as_secs_f64() * 1000.0;
+            let is_lit = |image: &ColorImage| image.pixels.iter().any(|pixel| pixel.a() > 0);
+            assert!(drawn.len() == 48 && drawn.iter().all(is_lit));
+            println!("48 pictures, the graphics card made ready first: {took:.1} ms");
         }
     }
 

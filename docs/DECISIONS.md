@@ -3168,3 +3168,45 @@ the database is not changed.
 (D95).
 
 In code: `crates/starvizion/src/button_values.rs`.
+
+## D99. When pressed: one button, and what the drawing does
+
+*Krondor, 2026-12-28: an outline that fills in when a button is pressed worked, but nobody found it without a manual. Krondor approved the plan with its four picks (marked). The
+rest is **(ours)**, for Alan and Krondor to change. Built in Refactor slice 39b.*
+
+**Why:** the user had to know to switch on In Synapse for Fill on the Engram, and then to drop the button on the row that came. Each further effect took the same again,
+with a wire of its own.
+
+**WHEN PRESSED** is a group at the top of Synapse properties, there while an Engram reaches the Synapse. One button goes on it, and six buttons say what happens:
+
+| Effect | Row | Released, then Pressed |
+|---|---|---|
+| Fill in | Fill | an outline, then filled |
+| Change colour | Colour | the Engram's, then red until another is picked |
+| Light up | Outer glow | the Glia's, then 100% |
+| Brighten | Opacity | 35%, then 100% |
+| Grow | Scale X and Y | the Kinesis's, then 1.3 times that |
+| Appear | Visible | hidden, then shown |
+
+- **An effect is only formulas** ([D98](#d98-a-button-switches-a-row-between-a-released-and-a-pressed-value)) that read the button by its name, so there is one wire. Which effects are
+  on is read back from the formulas. The button is on a row called `WhenPressed`, which no formula can read. The database is not changed.
+- **A click turns an effect on, another takes it off,** and its rows are as before. The In Synapse switches stay on, and so does a Glia or a Kinesis it added.
+  × on the button takes all of it off.
+- **Switches:** if no Engram on the Synapse has the switch on, it goes on for all the effect shows on. If one has, that choice of the user's stays.
+- **Fill in keeps an outline on in this Synapse only** where the Engram has none (*Krondor*;
+  [D88](#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)). Its formula is `Fire ? true : true`, and not `true`, which could be the user's own and would be
+  taken off with the effect.
+- **A button let go anywhere on the Synapse** but on a row or a socket goes on WHEN PRESSED and opens it. With no effect on yet, Fill in goes on at once, or Light up for a shape
+  with no inside (*Krondor*).
+- **What the user has on a row is never written over:** the effect's button is grey and says why. Fill in is grey on a Line and other shapes with no inside. A Signal
+  dropped on a row an effect fills is refused.
+- **An axis is refused,** with the rows that take one. **A second button is refused** too: dropped on the first one's name it takes its place, with the effects
+  ([D97](#d97-a-node-can-be-duplicated-and-a-signal-dropped-on-another-takes-its-place)).
+- **Two pictures,** Released and Pressed, are in one scale, with every other Signal at rest. They are worked out again only when something in the library changes, and not
+  while the group is folded or the node is collapsed or out of view.
+- **"Filled only" hides the group** while it has no button.
+
+**Measured** in a release build on Krondor's Linux computer, 24 Synapses in view: 3.3 ms to work out all the pictures after a change, 3.7 ms at worst, and about 25 ms to draw 48 of them with glows,
+on the thread that draws off screen. An idle graph does neither.
+
+In code: `crates/starvizion/src/when_pressed.rs`, `crates/starvizion/src/graph_editor/when_pressed_box.rs`.

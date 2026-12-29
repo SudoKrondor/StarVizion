@@ -349,6 +349,9 @@ mod tests {
             port: Port::Pin(object_of(graph, library, second)),
         };
         graph.connect(fixed(engram), object, library).unwrap();
+        // WHY: clear of the first Synapse, which would take the clicks on it.
+        let beside = GraphPosition { x: 60.0, y: -130.0 };
+        graph.move_node(engram, beside).unwrap();
         for synapse in [first, second] {
             graph
                 .connect(fixed(synapse), fixed(neuronode), library)

@@ -698,6 +698,33 @@ impl Engram {
             || self.words_property() == Some(name)
     }
 
+    /// Whether it has an inside, which its Fill fills. What is only a stroke has none (D92): a Line, a Path or a
+    /// shape of the user's own that is not closed, and the shapes made of lines.
+    pub fn has_inside(&self) -> bool {
+        match &self.shape {
+            Shape::Path(_) | Shape::Custom(_) => {
+                self.setting("Closed") == Some(SettingValue::OnOff(true))
+            }
+            Shape::Line(_)
+            | Shape::Crosshair
+            | Shape::TickMarks
+            | Shape::BracketCorners
+            | Shape::Grid(_) => false,
+            Shape::Ellipse
+            | Shape::Rectangle
+            | Shape::Triangle
+            | Shape::Polygon
+            | Shape::Trapezoid
+            | Shape::Star
+            | Shape::Arc
+            | Shape::Cross
+            | Shape::Arrow
+            | Shape::Heart
+            | Shape::TextBox(_)
+            | Shape::TextCanvas(_) => true,
+        }
+    }
+
     /// Whether it has an In Synapse switch called `name`: every property has one, but the two
     /// coordinates of a point share the point's (`P5`).
     fn has_switch(&self, name: &str) -> bool {
@@ -1436,6 +1463,39 @@ mod tests {
 
     fn names(engram: &Engram) -> Vec<&str> {
         engram.settings().iter().map(Setting::name).collect()
+    }
+
+    #[test]
+    fn what_is_only_a_stroke_has_no_inside_until_it_is_closed() {
+        let without: Vec<&str> = (PRESETS.iter())
+            .filter(|preset| {
+                let engram = Engram::new("Shape", preset, Look::solid(Rgba::WHITE));
+                !engram.has_inside()
+            })
+            .map(|preset| preset.name())
+            .collect();
+        for name in [
+            "Line",
+            "Path",
+            "Crosshair",
+            "Tick marks",
+            "Bracket corners",
+            "Grid",
+        ] {
+            assert!(without.contains(&name), "{name}: {without:?}");
+        }
+        for name in ["Circle", "Capsule", "Closed outline", "Arc", "Text box"] {
+            assert!(!without.contains(&name), "{name}: {without:?}");
+        }
+        let mut path = Engram::new(
+            "Path",
+            Preset::named("Path").unwrap(),
+            Look::solid(Rgba::WHITE),
+        );
+        let mut settings = path.settings_mut().iter_mut();
+        let closed = settings.find(|setting| setting.name() == "Closed").unwrap();
+        closed.set(SettingValue::OnOff(true)).unwrap();
+        assert!(path.has_inside());
     }
 
     #[test]

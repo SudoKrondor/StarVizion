@@ -33,6 +33,7 @@ use crate::devices::{self, Devices, Presence};
 use crate::engram_formulas;
 
 use crate::synapse_rows::{self, PropertyRow, SizeRow};
+use crate::when_pressed::{self, Effect};
 
 /// One node as the graph shows it.
 #[derive(Debug, Clone, PartialEq)]
@@ -67,6 +68,17 @@ pub struct SynapseView {
     pub has_engram: bool,
     /// Which rows show: all, or those in use ("Filled only").
     pub rows_view: RowsView,
+    /// The group over the rows; `None` without an Engram.
+    pub when_pressed: Option<WhenPressedView>,
+}
+
+/// WHEN PRESSED on a Synapse (D99).
+#[derive(Debug, Clone, PartialEq)]
+pub struct WhenPressedView {
+    /// Its button.
+    pub plugged: Option<Plugged>,
+    /// How things are with each of [`Effect::ALL`].
+    pub effects: Vec<(Effect, when_pressed::State)>,
 }
 
 /// One row of the Synapse properties box.
@@ -227,6 +239,8 @@ pub enum PinRole {
     /// A row of the Synapse properties box with nothing plugged on, by its place in
     /// [`SynapseView::rows`]. A Signal on a row is its input's [`PinRole::Port`].
     Row(usize),
+    /// The row of a Synapse's WHEN PRESSED, with the input of its button if it has one. A pin of no row.
+    WhenPressed(Option<PinId>),
     /// What draws a whole node: a Synapse's first input, or a device's first output. No place of
     /// its own and no wire.
     Body,
@@ -250,6 +264,11 @@ pub enum DropEdit {
         from: Endpoint,
         node: NodeId,
         row: usize,
+    },
+    /// Plug the button onto WHEN PRESSED of the Synapse at `node` (D99).
+    WhenPressed {
+        from: Endpoint,
+        node: NodeId,
     },
     /// Plug the Kinesis into the Synapse at `node`, or ask what to do if it has one (D69).
     Kinesis {
@@ -386,6 +405,9 @@ pub fn drop_edit(snarl: &Snarl<GraphNode>, piece: Piece, to: InPinId) -> DropEdi
         (Piece::Layer(_), _, _) => {
             DropEdit::Refuse("a NeuroNode's layer goes only into the Vizlet node")
         }
+        (Piece::Output(from), Source::Node(node), PinRole::WhenPressed(_)) => {
+            DropEdit::WhenPressed { from, node }
+        }
         (Piece::Output(from), Source::Node(node), PinRole::Port(Port::Kinesis)) => {
             DropEdit::Kinesis { from, node }
         }
@@ -425,6 +447,9 @@ pub fn unwire(snarl: &Snarl<GraphNode>, to: InPinId) -> Option<Unwire> {
     let pin = &node.inputs[to.input];
     match (node.source, pin.role) {
         (Source::Node(node), PinRole::Port(Port::Pin(input))) if pin.row.is_some() => {
+            Some(Unwire::Signal { node, input })
+        }
+        (Source::Node(node), PinRole::WhenPressed(Some(input))) => {
             Some(Unwire::Signal { node, input })
         }
         (Source::Node(node), PinRole::Port(port)) => Some(Unwire::Input(Endpoint { node, port })),
@@ -513,15 +538,17 @@ fn lay_wires(snarl: &mut Snarl<GraphNode>, graph: &Graph, shown: &HashMap<Source
             pin_index(pins, PinRole::Port(graph.current(wire.from).port))
         });
         let to = find_pin(snarl, shown, wire.to.node, |pins| {
-            pin_index(
-                pins,
-                match wire.to.port {
-                    // WHY: a NeuroNode's list is the only fixed input.
-                    Port::Fixed => PinRole::Drawing(wire.from),
-                    Port::Plugin => PinRole::Plugin(wire.from),
-                    port => PinRole::Port(port),
-                },
-            )
+            let role = match wire.to.port {
+                // WHY: a NeuroNode's list is the only fixed input.
+                Port::Fixed => PinRole::Drawing(wire.from),
+                Port::Plugin => PinRole::Plugin(wire.from),
+                port => PinRole::Port(port),
+            };
+            let when_pressed = match wire.to.port {
+                Port::Pin(input) => pin_index(pins, PinRole::WhenPressed(Some(input))),
+                _ => None,
+            };
+            pin_index(pins, role).or(when_pressed)
         });
         // WHY: a wire to a pin the Synapse no longer has (its file was edited by hand, or is
         // missing and was reported at load) stays in the model but cannot be drawn.
@@ -840,7 +867,7 @@ fn body(nib: Nib) -> GraphPin {
 
 /// A Synapse's pins and its box (D48). Inputs: the hidden pin drawing it all, one per empty row
 /// and per Signal on a row, the Engram notches, then "drop an Engram here", the places of its
-/// Kinesis and its Glia, and its plugins. Its one output is the drawing, if it takes an Engram, shown in
+/// Kinesis and its Glia, its plugins, and the button of WHEN PRESSED. Its one output is the drawing, if it takes an Engram, shown in
 /// the title bar.
 fn synapse_pins(
     synapse: &starvizion_model::Synapse,
@@ -864,29 +891,33 @@ fn synapse_pins(
                 }
         })
     };
+    let plugged = |input: PinId| {
+        let from = wire_into(input).map(|wire| wire.from);
+        let mut inputs = synapse.inputs().iter();
+        let input = inputs.find(|found| found.id() == input)?;
+        Some(Plugged {
+            input: input.id(),
+            from,
+            label: input.name.clone(),
+            nib: Nib::Value(input.value_type),
+            name_of: from.and_then(|from| name_of_output(graph, from)),
+        })
+    };
     let on_it = synapse_rows::plugged_on(graph, node, library);
+    let when_pressed = has_engram.then(|| WhenPressedView {
+        plugged: when_pressed::button_on(synapse).and_then(|button| plugged(button.id())),
+        effects: Effect::ALL
+            .map(|effect| {
+                let state = when_pressed::state(synapse, &engrams, on_it, effect);
+                (effect, state)
+            })
+            .into(),
+    });
     let rows: Vec<RowView> = synapse_rows::property_rows(synapse, &engrams, on_it)
         .into_iter()
         .map(|row| {
-            let plugged = row
-                .signals
-                .iter()
-                .map(|signal| {
-                    let from = wire_into(signal.input).map(|wire| wire.from);
-                    let value_type = synapse
-                        .inputs()
-                        .iter()
-                        .find(|input| input.id() == signal.input)
-                        .map_or(row.value_type, |input| input.value_type);
-                    Plugged {
-                        input: signal.input,
-                        from,
-                        label: signal.name.clone(),
-                        nib: Nib::Value(value_type),
-                        name_of: from.and_then(|from| name_of_output(graph, from)),
-                    }
-                })
-                .collect();
+            let signals = row.signals.iter();
+            let plugged = signals.filter_map(|signal| plugged(signal.input)).collect();
             RowView { row, plugged }
         })
         .collect();
@@ -930,6 +961,7 @@ fn synapse_pins(
     inputs.push(kinesis_slot(graph, library, node));
     inputs.push(glia_slot(graph, library, node));
     inputs.extend(plugin_slots(graph, library, node));
+    inputs.extend(when_pressed.as_ref().map(when_pressed_slot));
     let mut outputs = Vec::new();
     if synapse.draws() {
         outputs.push(GraphPin {
@@ -948,8 +980,22 @@ fn synapse_pins(
         rows_view: graph
             .node(node)
             .map_or(RowsView::All, |shown| shown.rows_view),
+        when_pressed,
     };
     (inputs, outputs, view)
+}
+
+/// Where a Synapse takes the button of its WHEN PRESSED.
+fn when_pressed_slot(view: &WhenPressedView) -> GraphPin {
+    let plugged = view.plugged.as_ref();
+    GraphPin {
+        label: "When pressed".to_owned(),
+        nib: Nib::Value(ValueType::Boolean),
+        role: PinRole::WhenPressed(plugged.map(|plugged| plugged.input)),
+        socket: false,
+        name_of: plugged.and_then(|plugged| plugged.name_of.clone()),
+        row: None,
+    }
 }
 
 /// Where a Synapse takes its one Kinesis: the notch of the one plugged in, or the socket for it.
@@ -1298,7 +1344,8 @@ mod tests {
                 "drop an Engram here",
                 "Move",
                 "drop a Glia here",
-                "drop a Plugin here"
+                "drop a Plugin here",
+                "When pressed"
             ]
         );
         assert_eq!(labels(&xy.outputs), ["XY Position"]);
@@ -1377,7 +1424,14 @@ mod tests {
             (&xy_names[..3], &xy_names[circle..]),
             (
                 &[None, signal(1), None][..],
-                &[item(chain.circle), None, item(chain.kinesis), None, None][..]
+                &[
+                    item(chain.circle),
+                    None,
+                    item(chain.kinesis),
+                    None,
+                    None,
+                    None
+                ][..]
             ),
             "the X row is named after its Signal; empty rows and sockets rename nothing"
         );
