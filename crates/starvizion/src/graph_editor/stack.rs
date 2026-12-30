@@ -187,11 +187,8 @@ mod tests {
     #[test]
     fn several_selected_nodes_all_come_over_the_others() {
         let mut bench = Bench::new();
-        let [first, engram, neuronode, second] = bench.pile_up();
-        for [a, b, c, d] in [
-            [first, engram, neuronode, second],
-            [neuronode, second, first, engram],
-        ] {
+        let [first, engram, glia, second] = bench.pile_up();
+        for [a, b, c, d] in [[first, engram, glia, second], [glia, second, first, engram]] {
             bench.document.selected.pick(Some(Source::Node(a)));
             bench.document.selected.add(Source::Node(b));
             bench.settle();

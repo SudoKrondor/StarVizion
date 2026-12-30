@@ -12,8 +12,8 @@ use std::num::NonZeroU16;
 use eframe::egui::{self, Id, Key, Response, RichText, TextEdit, Ui, WidgetText};
 use starvizion_model::{
     Copies, DeviceIdentity, DeviceNode, Endpoint, Engram, GLIA_GROUPS, Glia, GliaProperty, Graph,
-    KINESIS_PROPERTIES, Kinesis, Library, Local, NeuroNode, NeuroNodeMode, NodeId, NodeKind,
-    PluginNode, Port, SignalKind, Slots, Synapse, Vizlet, is_glia_property,
+    KINESIS_PROPERTIES, Kinesis, Library, Local, NodeId, NodeKind, PluginNode, Port, SignalKind,
+    Slots, Synapse, Vizlet, is_glia_property,
 };
 use starvizion_starcalc::VizletSize;
 
@@ -259,44 +259,6 @@ pub fn kinesis(ui: &mut Ui, kinesis: &mut Kinesis, used_by: &[String], size: Viz
     });
 }
 
-/// A NeuroNode: its name, whether it is shown, its mode and its drawings, top first. `mode` is `None`
-/// when the graph cannot be analysed (a loop in a hand-edited file).
-pub fn neuronode(
-    ui: &mut Ui,
-    neuronode: &mut NeuroNode,
-    mode: Option<NeuroNodeMode>,
-    drawings: &[String],
-) {
-    kind_card(ui, "NEURONODE", |ui| {
-        name_field(ui, &mut neuronode.name);
-    });
-    section(ui, "LAYER", |ui| {
-        let mode = match mode {
-            Some(NeuroNodeMode::Live) => "LIVE (data reaches it)",
-            Some(NeuroNodeMode::Static) => "STATIC (no data)",
-            None => "unknown: the graph has a loop",
-        };
-        read_only_rows(ui, "neuronode_layer", &[("Mode", mode.to_owned())]);
-        ui.checkbox(&mut neuronode.shown, "Shown");
-    });
-    section(ui, "DRAWN BY (TOP TO BOTTOM)", |ui| {
-        if drawings.is_empty() {
-            ui.weak("Nothing yet: drop an Engram or a Synapse on the NeuroNode.");
-            return;
-        }
-        let rows: Vec<(String, String)> = drawings
-            .iter()
-            .enumerate()
-            .map(|(at, name)| (format!("Drawing {}", at + 1), name.clone()))
-            .collect();
-        read_only_rows(ui, "neuronode_drawings", &rows);
-    });
-    ui.weak(
-        "A NeuroNode is a blank pane the size of the Vizlet window: whatever is plugged in is \
-         drawn on it, the top of the list in front.",
-    );
-}
-
 /// The Vizlet node's name, `name` until something is typed. `typing` keeps the text while the
 /// field has the focus. Returns the text once Enter or a click elsewhere keeps it; Escape drops it.
 ///
@@ -332,7 +294,7 @@ pub fn vizlet_node(ui: &mut Ui, vizlet: &Vizlet, library: &Library) -> bool {
     let graph = &vizlet.graph;
     section(ui, "LAYERS (TOP TO BOTTOM)", |ui| {
         if graph.layers().is_empty() {
-            ui.weak("No layers yet: wire a NeuroNode's Layer into the Vizlet node.");
+            ui.weak("Nothing yet: drop a Synapse or an Engram on the Vizlet node.");
             return;
         }
         let rows: Vec<(String, String)> = graph
@@ -410,21 +372,15 @@ pub(crate) fn engrams_reaching<'a>(
     engrams
 }
 
-/// What a node's fixed output feeds in this graph, by name: the Synapses an Engram feeds.
+/// What a node's fixed output feeds in this graph, by name: the Synapses an Engram feeds, and the Vizlet.
 pub fn fed_by(graph: &Graph, node: NodeId, library: &Library) -> Vec<String> {
-    graph
-        .wires()
-        .iter()
+    let wires = graph.wires().iter();
+    let synapses = wires
         .filter(|wire| wire.from.node == node && wire.from.port == Port::Fixed)
-        .map(|wire| graph.label(wire.to.node, library))
-        .collect()
-}
-
-/// The drawings on a NeuroNode by name, the one in front first.
-pub fn drawing_names(graph: &Graph, node: NodeId, library: &Library) -> Vec<String> {
-    graph
-        .drawings(node)
-        .map(|from| graph.label(from.node, library))
+        .map(|wire| graph.label(wire.to.node, library));
+    let vizlet = graph.layers().contains(&node);
+    synapses
+        .chain(vizlet.then(|| "the Vizlet".to_owned()))
         .collect()
 }
 

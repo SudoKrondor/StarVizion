@@ -173,7 +173,6 @@ fn pattern(start: &WireStart, patterns: bool, moving: bool) -> Option<&'static [
         Nib::Glia => Some(&[3.0, 5.0]),
         Nib::Plugin => Some(&[3.0, 3.0, 9.0, 3.0]),
         Nib::Drawing => Some(&[13.0, 3.0, 2.0, 3.0]),
-        Nib::Layer => Some(&[1.0, 5.0]),
     }
 }
 
@@ -362,7 +361,6 @@ mod tests {
             Nib::Kinesis,
             Nib::Glia,
             Nib::Drawing,
-            Nib::Layer,
         ];
         let patterns = kinds.map(|nib| {
             let start = WireStart {

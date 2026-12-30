@@ -24,14 +24,13 @@ const KEYS: &str = "Ctrl+D";
 const HELP: &str = "A copy with the same settings, wired in the same way (Ctrl+D)";
 /// What saving a node is called, in its menu and in Selected Node.
 pub(super) const SAVE_TO_LIBRARY: &str = "Save to Library";
-const NOT_THESE: &str = "a device, a NeuroNode and the Vizlet cannot be duplicated";
+const NOT_THESE: &str = "a device and the Vizlet cannot be duplicated";
 
 /// Whether a node can be duplicated: an Engram, a Synapse, a Kinesis, a Glia or a plugin's node.
 ///
-/// WHY: a NeuroNode is only a name, and a copy of it would draw everything twice. A second node of a device
-/// comes from Input sources.
+/// WHY: a second node of a device comes from Input sources.
 pub(super) fn can_duplicate(node: &NodeKind) -> bool {
-    !matches!(node, NodeKind::Device(_) | NodeKind::NeuroNode(_))
+    !matches!(node, NodeKind::Device(_))
 }
 
 /// The Duplicate button of Selected Node. Returns whether it was clicked.
@@ -176,11 +175,27 @@ impl Copies {
             node: copy,
             ..wire.from
         };
-        let result = match wire.to.port {
-            Port::Pin(_) => draw_into_synapse(graph, (from, wire.to), library, &mut self.edits),
-            _ => draw_into_neuronode(graph, (from, wire.from), wire.to, library),
-        };
+        let result = draw_into_synapse(graph, (from, wire.to), library, &mut self.edits);
         self.edits.merge(Edits::from_result(result));
+    }
+
+    /// Puts the drawing of `copy` on the Vizlet's list too if that of `original` is on it, just in front of it.
+    /// Returns whether it is.
+    pub(super) fn show_like(
+        &mut self,
+        graph: &mut Graph,
+        (original, copy): (NodeId, NodeId),
+        library: &Library,
+    ) -> bool {
+        let Some(place) = graph.layers().iter().position(|&layer| layer == original) else {
+            return false;
+        };
+        self.drawn.push(copy);
+        let mut layers = graph.layers().to_vec();
+        layers.insert(place, copy);
+        let result = graph.set_layers(layers, library);
+        self.edits.merge(Edits::from_result(result));
+        true
     }
 
     /// Moves what each copy draws a little in a Vizlet of `size`, so that it and the original's can both be seen.
@@ -266,6 +281,12 @@ fn duplicate(
     all.extend(cortexes.iter().flat_map(Cortex::members));
     let originals = Originals::of(graph, &all, library);
     let mut copies = originals.copy_to(graph, place, library);
+    for (original, copy) in copies.of.clone() {
+        // WHY: an Engram's copy is there to be plugged in somewhere else, as beside a Synapse.
+        if synapse_at(graph, library, original).is_some() {
+            copies.show_like(graph, (original, copy), library);
+        }
+    }
     copies.draw_beside(graph, library, size);
     let made = cortexes.iter().zip(corners).filter_map(|(cortex, corner)| {
         copies.put_in_cortex(graph, (cortex, place(corner)), library)
@@ -311,28 +332,6 @@ pub(super) fn free_step(graph: &Graph, places: &[GraphPosition], first: f32) -> 
 /// Whether two places are so near that one node would hide the other's title.
 fn is_near(a: GraphPosition, b: GraphPosition) -> bool {
     (a.x - b.x).abs() < BESIDE / 2.0 && (a.y - b.y).abs() < BESIDE / 2.0
-}
-
-/// Puts the drawing `copy` on the list of the NeuroNode at `list`, just in front of `original`.
-fn draw_into_neuronode(
-    graph: &mut Graph,
-    (copy, original): (Endpoint, Endpoint),
-    list: Endpoint,
-    library: &Library,
-) -> Result<(), starvizion_model::GraphError> {
-    graph.connect(copy, list, library)?;
-    let place = |of| graph.drawings(list.node).position(|drawing| drawing == of);
-    let (now, original) = (place(copy), place(original));
-    if let (Some(now), Some(original)) = (now, original) {
-        // WHY: taken from above the original, the copy leaves the original one place higher.
-        let to = if now < original {
-            original - 1
-        } else {
-            original
-        };
-        graph.move_drawing(list.node, copy, to);
-    }
-    Ok(())
 }
 
 /// Plugs the drawing `copy` into the Synapse the original's goes into at `original`, just in front of it.
@@ -469,8 +468,7 @@ impl Viewer<'_> {
     /// Whether a right-click on a node of this kind opens its menu.
     pub(super) fn has_menu(&self, kind: Kind) -> bool {
         // WHY: a Synapse's own editor shows that Synapse alone.
-        matches!(self.drawn_in, DrawnIn::Graph(_))
-            && !matches!(kind, Kind::Device | Kind::NeuroNode | Kind::Vizlet)
+        matches!(self.drawn_in, DrawnIn::Graph(_)) && !matches!(kind, Kind::Device | Kind::Vizlet)
     }
 
     /// The menu of the node or the Cortex `source`.
@@ -522,12 +520,12 @@ mod tests {
         }
     }
 
-    /// The bench's first Synapse with its Engram and a Kinesis, drawn into the bench's NeuroNode behind and in
-    /// front of the second Synapse's drawing: `[synapse, engram, neuronode, second]`.
+    /// The bench's first Synapse with its Engram and a Kinesis, on the Vizlet's list in front of the
+    /// second Synapse: `[synapse, engram, glia, second]`.
     fn drawn() -> (Bench, [NodeId; 4]) {
         let mut bench = Bench::new();
         let nodes = super::super::tests::bench_nodes(&bench);
-        let [first, engram, neuronode, second] = nodes;
+        let [first, engram, _, second] = nodes;
         plug_engram(&mut bench, first);
         let (graph, library) = (&mut bench.document.vizlet.graph, &mut bench.library);
         let object = Endpoint {
@@ -538,11 +536,7 @@ mod tests {
         // WHY: clear of the first Synapse, which would take the clicks on it.
         let beside = GraphPosition { x: 60.0, y: -130.0 };
         graph.move_node(engram, beside).unwrap();
-        for synapse in [first, second] {
-            graph
-                .connect(fixed(synapse), fixed(neuronode), library)
-                .unwrap();
-        }
+        graph.set_layers(vec![first, second], library).unwrap();
         for _ in 0..3 {
             bench.frame(Vec::new());
         }
@@ -637,8 +631,8 @@ mod tests {
     fn a_copied_synapse_is_wired_as_its_original_and_draws_just_in_front_of_it() {
         for original in [0, 3] {
             let (mut bench, nodes) = drawn();
-            let (original, neuronode) = (nodes[original], nodes[2]);
-            let before: Vec<Endpoint> = bench.graph().drawings(neuronode).collect();
+            let original = nodes[original];
+            let before = bench.layers();
             let graph = &mut bench.document.vizlet.graph;
             graph.toggle_section(original, Section::Copies).unwrap();
             let (_, copies) = bench.duplicate(&[original]);
@@ -654,10 +648,9 @@ mod tests {
             assert!(folded(original) && folded(copy));
             assert_eq!(into(bench.graph(), copy), into(bench.graph(), original));
             let mut expected = before.clone();
-            let at = before.iter().position(|end| end.node == original).unwrap();
-            expected.insert(at, fixed(copy));
-            let now: Vec<Endpoint> = bench.graph().drawings(neuronode).collect();
-            assert_eq!(now, expected);
+            let at = before.iter().position(|&node| node == original).unwrap();
+            expected.insert(at, copy);
+            assert_eq!(bench.layers(), expected);
         }
     }
 
@@ -703,7 +696,8 @@ mod tests {
 
     #[test]
     fn nodes_copied_together_are_wired_to_one_another_and_the_box_follows_the_new_name() {
-        let (mut bench, [first, engram, neuronode, _]) = drawn();
+        let (mut bench, [first, engram, ..]) = drawn();
+        let stick = bench.stick_node();
         let mut changed = synapse(&bench, first).clone();
         let name = multiplier::box_names(&multiplier::straight_engrams(
             bench.graph(),
@@ -714,8 +708,8 @@ mod tests {
         changed.copies.text = format!("{name} * 3");
         bench.library.insert_synapse(changed);
 
-        let (edits, copies) = bench.duplicate(&[neuronode, engram, first]);
-        assert!(edits.hint.is_some(), "the NeuroNode is left out");
+        let (edits, copies) = bench.duplicate(&[stick, engram, first]);
+        assert!(edits.hint.is_some(), "the stick is left out");
         let [engram_copy, copy] = copies[..] else {
             panic!("two: {copies:?}")
         };
@@ -746,7 +740,8 @@ mod tests {
 
     #[test]
     fn ctrl_d_copies_the_selected_node_and_selects_the_copy() {
-        let (mut bench, [_, engram, neuronode, _]) = drawn();
+        let (mut bench, [_, engram, ..]) = drawn();
+        let stick = bench.stick_node();
         let count = bench.graph().nodes().len();
         assert!(!bench.ctrl_d().graph_changed, "nothing is selected");
         bench.select(engram);
@@ -756,7 +751,7 @@ mod tests {
         assert_eq!(bench.document.selected.last(), Some(Source::Node(copy)));
 
         bench.frame(Vec::new());
-        bench.document.selected.pick(Some(Source::Node(neuronode)));
+        bench.document.selected.pick(Some(Source::Node(stick)));
         let edits = bench.ctrl_d();
         assert_eq!(edits.hint.as_deref(), Some(NOT_THESE));
         assert_eq!(bench.graph().nodes().len(), count + 1);
@@ -765,7 +760,7 @@ mod tests {
     #[test]
     fn a_duplicated_cortex_is_wired_as_the_first_and_draws_just_in_front_of_it() {
         let mut closed = super::super::cortex_box::tests::Closed::new();
-        let (id, first, neuronode) = (closed.id, closed.synapse, closed.neuronode);
+        let (id, first) = (closed.id, closed.synapse);
         let bench = &mut closed.bench;
         for open in [false, true] {
             let graph = &mut bench.document.vizlet.graph;
@@ -778,7 +773,7 @@ mod tests {
             }
             let graph = &bench.document.vizlet.graph;
             let original = graph.cortex(id).unwrap().clone();
-            let before: Vec<Endpoint> = graph.drawings(neuronode).collect();
+            let before = graph.layers().to_vec();
             bench.document.selected.pick(Some(Source::Cortex(id)));
             let edits = bench.ctrl_d();
             assert_eq!(edits.refused, None);
@@ -804,10 +799,9 @@ mod tests {
                 "two Signals and the Kinesis"
             );
             let mut expected = before.clone();
-            let at = before.iter().position(|end| end.node == first).unwrap();
-            expected.insert(at, fixed(synapse_copy));
-            let now: Vec<Endpoint> = bench.graph().drawings(neuronode).collect();
-            assert_eq!(now, expected);
+            let at = before.iter().position(|&node| node == first).unwrap();
+            expected.insert(at, synapse_copy);
+            assert_eq!(bench.layers(), expected);
         }
     }
 

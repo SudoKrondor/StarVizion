@@ -1,13 +1,12 @@
 //! The rules a Vizlet's graph follows: which wires it refuses, the order it evaluates in, and
-//! what it derives (Live or Static), shown on the mockup's Stick Dot chain.
+//! what the Vizlet shows, on the mockup's Stick Dot chain.
 
 use std::num::NonZeroU16;
 
 use starvizion_model::{
     DeviceIdentity, DeviceNode, Endpoint, Engram, Glia, Graph, GraphError, GraphPosition,
-    GraphSize, Kinesis, Library, Look, NeuroNode, NeuroNodeMode, NodeId, NodeKind, PinId, PinType,
-    PluginNode, Port, Preset, Rgba, Section, SignalKind, Synapse, ValueType, WayIn, WayOut, Wire,
-    button_group,
+    GraphSize, Kinesis, Library, Look, NodeId, NodeKind, PinId, PinType, PluginNode, Port, Preset,
+    Rgba, Section, SignalKind, Synapse, ValueType, WayIn, WayOut, Wire, button_group,
 };
 
 /// A library and an empty graph to build in.
@@ -53,20 +52,13 @@ impl Bench {
         self.add(NodeKind::Engram(id))
     }
 
-    fn neuronode(&mut self, name: &str) -> NodeId {
-        let neuronode = NeuroNode::new(name);
-        let id = neuronode.id();
-        self.library.insert_neuronode(neuronode);
-        self.add(NodeKind::NeuroNode(id))
-    }
-
     fn connect(&mut self, from: Endpoint, to: Endpoint) -> Result<(), GraphError> {
         self.graph.connect(from, to, &self.library)
     }
 
-    fn neuronode_mode(&self, node: NodeId) -> NeuroNodeMode {
-        let analysis = self.graph.analyse(&self.library).unwrap();
-        analysis.neuronode_mode(node).unwrap()
+    /// Puts the drawing of `node` on the Vizlet's list.
+    fn show(&mut self, node: NodeId) -> Result<(), GraphError> {
+        self.graph.add_layer(node, &self.library)
     }
 }
 
@@ -129,66 +121,6 @@ fn engram_changer(bench: &mut Bench, name: &str) -> (NodeId, PinId) {
 }
 
 #[test]
-fn a_signal_makes_the_neuronode_its_synapse_draws_on_live() {
-    let mut bench = Bench::new();
-    let axis = bench.signal(SignalKind::Axis, 1);
-    let xy = xy_position(&mut bench);
-    let circle = bench.engram("Orange Circle");
-    let stick_dot = bench.neuronode("Stick Dot");
-    bench.connect(axis, pin(xy.node, xy.x)).unwrap();
-    bench
-        .connect(fixed(circle), pin(xy.node, xy.object))
-        .unwrap();
-    bench.connect(fixed(xy.node), fixed(stick_dot)).unwrap();
-
-    assert_eq!(bench.neuronode_mode(stick_dot), NeuroNodeMode::Live);
-}
-
-#[test]
-fn a_neuronode_no_signal_reaches_stays_static() {
-    let mut bench = Bench::new();
-    let xy = xy_position(&mut bench);
-    let halo = bench.engram("Blue Halo");
-    let layer = bench.neuronode("Halo");
-    bench.connect(fixed(halo), pin(xy.node, xy.object)).unwrap();
-    bench.connect(fixed(xy.node), fixed(layer)).unwrap();
-
-    assert_eq!(bench.neuronode_mode(layer), NeuroNodeMode::Static);
-}
-
-#[test]
-fn a_synapse_without_a_signal_before_one_with_a_signal_leaves_the_neuronode_live() {
-    let mut bench = Bench::new();
-    let axis = bench.signal(SignalKind::Axis, 2);
-    let (tint, object) = engram_changer(&mut bench, "Tint");
-    let xy = xy_position(&mut bench);
-    let circle = bench.engram("Orange Circle");
-    let stick_dot = bench.neuronode("Stick Dot");
-    bench.connect(axis, pin(xy.node, xy.y)).unwrap();
-    bench.connect(fixed(circle), pin(tint, object)).unwrap();
-    bench.connect(fixed(tint), pin(xy.node, xy.object)).unwrap();
-    bench.connect(fixed(xy.node), fixed(stick_dot)).unwrap();
-
-    assert_eq!(bench.neuronode_mode(stick_dot), NeuroNodeMode::Live);
-}
-
-#[test]
-fn an_engram_never_makes_a_neuronode_live() {
-    let mut bench = Bench::new();
-    let (tint, object) = engram_changer(&mut bench, "Tint");
-    let circle = bench.engram("Orange Circle");
-    let grid = bench.engram("Radial Grid");
-    let tinted = bench.neuronode("Tinted");
-    let grid_layer = bench.neuronode("Grid Layer");
-    bench.connect(fixed(circle), pin(tint, object)).unwrap();
-    bench.connect(fixed(tint), fixed(tinted)).unwrap();
-    bench.connect(fixed(grid), fixed(grid_layer)).unwrap();
-
-    assert_eq!(bench.neuronode_mode(tinted), NeuroNodeMode::Static);
-    assert_eq!(bench.neuronode_mode(grid_layer), NeuroNodeMode::Static);
-}
-
-#[test]
 fn plugging_into_a_filled_slot_replaces_what_was_there() {
     let mut bench = Bench::new();
     let first = bench.signal(SignalKind::Axis, 1);
@@ -224,126 +156,88 @@ fn a_refused_plug_leaves_the_old_piece_in_place() {
     assert_eq!(bench.graph.wires()[0].from, axis);
 }
 
-/// A NeuroNode with the Engrams E1 and E2 and then the Synapses S1 and S2 plugged in: the list is
-/// S1, S2, E1, E2.
-fn list_of_four(bench: &mut Bench) -> (NodeId, [NodeId; 4]) {
-    let layer = bench.neuronode("Layer");
+/// The Engrams E1 and E2 and then the Synapses S1 and S2, put on the Vizlet's list: it is S1, S2, E1, E2.
+fn list_of_four(bench: &mut Bench) -> [NodeId; 4] {
     let engrams = ["E1", "E2"].map(|name| bench.engram(name));
     let synapses = ["S1", "S2"].map(|name| engram_changer(bench, name).0);
     for drawing in engrams.into_iter().chain(synapses) {
-        bench.connect(fixed(drawing), fixed(layer)).unwrap();
+        bench.show(drawing).unwrap();
     }
-    (layer, [synapses[0], synapses[1], engrams[0], engrams[1]])
-}
-
-fn drawings(bench: &Bench, layer: NodeId) -> Vec<NodeId> {
-    bench.graph.drawings(layer).map(|from| from.node).collect()
+    [synapses[0], synapses[1], engrams[0], engrams[1]]
 }
 
 #[test]
 fn a_new_synapse_lands_above_the_engrams_and_under_the_synapses_and_an_engram_at_the_bottom() {
     let mut bench = Bench::new();
-    let (layer, [s1, s2, e1, e2]) = list_of_four(&mut bench);
-    assert_eq!(drawings(&bench, layer), [s1, s2, e1, e2]);
+    let [s1, s2, e1, e2] = list_of_four(&mut bench);
+    assert_eq!(bench.graph.layers(), [s1, s2, e1, e2]);
 
     // With an Engram moved to the top, a new Synapse still lands above every Engram.
-    assert!(bench.graph.move_drawing(layer, fixed(e2), 0));
+    assert!(bench.graph.move_layer(e2, 0));
     let (s3, _) = engram_changer(&mut bench, "S3");
-    bench
-        .graph
-        .plug(fixed(s3), fixed(layer), &bench.library)
-        .unwrap();
-    assert_eq!(drawings(&bench, layer), [s3, e2, s1, s2, e1]);
+    bench.show(s3).unwrap();
+    assert_eq!(bench.graph.layers(), [s3, e2, s1, s2, e1]);
 }
 
 #[test]
-fn a_neuronode_takes_the_same_drawing_once() {
+fn the_vizlet_takes_a_drawing_once_and_only_from_an_engram_or_a_synapse() {
     let mut bench = Bench::new();
-    let (layer, [s1, _, e1, _]) = list_of_four(&mut bench);
+    let [s1, s2, e1, _] = list_of_four(&mut bench);
+    let kinesis = Kinesis::new("Sway");
+    let kind = NodeKind::Kinesis(kinesis.id());
+    bench.library.insert_kinesis(kinesis);
+    let kinesis = bench.add(kind);
+    let stick = bench.add(NodeKind::Device(stick()));
     let before = bench.graph.clone();
     for drawing in [s1, e1] {
-        let refused = bench
-            .graph
-            .plug(fixed(drawing), fixed(layer), &bench.library);
+        let refused = bench.show(drawing);
         assert!(
-            matches!(&refused, Err(GraphError::AlreadyDrawn { node, .. }) if node == "Layer"),
+            matches!(refused, Err(GraphError::AlreadyALayer { .. })),
             "{refused:?}"
         );
     }
+    for other in [kinesis, stick] {
+        let refused = bench.show(other);
+        assert!(
+            matches!(refused, Err(GraphError::NotADrawing { .. })),
+            "{refused:?}"
+        );
+    }
+    let (graph, library) = (&mut bench.graph, &bench.library);
+    let twice = graph.set_layers(vec![s2, s1, s2], library);
+    assert!(matches!(twice, Err(GraphError::AlreadyALayer { .. })));
+    let kinesis = graph.set_layers(vec![s2, kinesis], library);
+    assert!(matches!(kinesis, Err(GraphError::NotADrawing { .. })));
     assert_eq!(bench.graph, before);
 }
 
 #[test]
-fn a_drawing_moves_in_its_own_list_only_and_unplugging_one_leaves_the_rest() {
+fn a_drawing_moves_in_the_vizlets_list_and_taking_one_off_leaves_the_rest() {
     let mut bench = Bench::new();
-    let (layer, [s1, s2, e1, e2]) = list_of_four(&mut bench);
-    let other = bench.neuronode("Other");
-    for drawing in [e2, e1] {
-        bench.connect(fixed(drawing), fixed(other)).unwrap();
-    }
+    let [s1, s2, e1, e2] = list_of_four(&mut bench);
+    let loose = bench.engram("Loose");
+    let graph = &mut bench.graph;
+    assert!(graph.move_layer(s1, 2));
+    assert_eq!(graph.layers(), [s2, e1, s1, e2]);
+    assert!(graph.move_layer(s2, 99));
+    assert_eq!(graph.layers(), [e1, s1, e2, s2]);
+    assert!(!graph.move_layer(e1, 0));
+    assert!(!graph.move_layer(loose, 0));
 
-    assert!(bench.graph.move_drawing(layer, fixed(s1), 2));
-    assert_eq!(drawings(&bench, layer), [s2, e1, s1, e2]);
-    assert!(bench.graph.move_drawing(layer, fixed(s2), 99));
-    assert_eq!(drawings(&bench, layer), [e1, s1, e2, s2]);
-    assert!(!bench.graph.move_drawing(layer, fixed(e1), 0));
-    assert!(!bench.graph.move_drawing(other, fixed(s1), 0));
-
-    let wire = Wire {
-        from: fixed(e1),
-        to: fixed(layer),
-    };
-    assert!(bench.graph.unplug(wire));
-    assert!(!bench.graph.unplug(wire));
-    assert_eq!(drawings(&bench, layer), [s1, e2, s2]);
-    assert_eq!(drawings(&bench, other), [e2, e1]);
-}
-
-#[test]
-fn one_driven_drawing_among_several_makes_the_neuronode_live() {
-    let mut bench = Bench::new();
-    let (layer, _) = list_of_four(&mut bench);
-    assert_eq!(bench.neuronode_mode(layer), NeuroNodeMode::Static);
-    let axis = bench.signal(SignalKind::Axis, 1);
-    let xy = xy_position(&mut bench);
-    bench.connect(axis, pin(xy.node, xy.x)).unwrap();
-    bench.connect(fixed(xy.node), fixed(layer)).unwrap();
-    assert_eq!(bench.neuronode_mode(layer), NeuroNodeMode::Live);
-}
-
-#[test]
-fn a_chain_of_synapses_carries_data_through_to_the_neuronode() {
-    let mut bench = Bench::new();
-    let axis = bench.signal(SignalKind::Axis, 1);
-    let xy = xy_position(&mut bench);
-    let (edge_warning, object) = engram_changer(&mut bench, "Edge Warning");
-    let circle = bench.engram("Orange Circle");
-    let stick_dot = bench.neuronode("Stick Dot");
-    bench.connect(axis, pin(xy.node, xy.x)).unwrap();
-    bench
-        .connect(fixed(circle), pin(xy.node, xy.object))
-        .unwrap();
-    bench
-        .connect(fixed(xy.node), pin(edge_warning, object))
-        .unwrap();
-    bench
-        .connect(fixed(edge_warning), fixed(stick_dot))
-        .unwrap();
-
-    assert_eq!(bench.neuronode_mode(stick_dot), NeuroNodeMode::Live);
+    assert!(graph.remove_layer(e1));
+    assert!(!graph.remove_layer(e1));
+    assert_eq!(graph.layers(), [s1, e2, s2]);
+    assert!(graph.node(e1).is_some(), "only its place goes");
 }
 
 #[test]
 fn the_evaluation_order_puts_every_node_after_what_feeds_it() {
     let mut bench = Bench::new();
-    let stick_dot = bench.neuronode("Stick Dot");
     let (edge_warning, object) = engram_changer(&mut bench, "Edge Warning");
     let xy = xy_position(&mut bench);
     let axis = bench.signal(SignalKind::Axis, 1);
     let circle = bench.engram("Orange Circle");
-    bench
-        .connect(fixed(edge_warning), fixed(stick_dot))
-        .unwrap();
+    bench.show(edge_warning).unwrap();
     bench
         .connect(fixed(xy.node), pin(edge_warning, object))
         .unwrap();
@@ -355,7 +249,7 @@ fn the_evaluation_order_puts_every_node_after_what_feeds_it() {
     let analysis = bench.graph.analyse(&bench.library).unwrap();
     assert_eq!(
         analysis.evaluation_order(),
-        [axis.node, circle, xy.node, edge_warning, stick_dot]
+        [axis.node, circle, xy.node, edge_warning]
     );
 }
 
@@ -412,9 +306,8 @@ fn an_input_takes_one_wire_only() {
 fn a_synapse_without_an_object_pin_has_no_draw_output() {
     let mut bench = Bench::new();
     let breathe = bench.synapse(Synapse::new("Breathe"));
-    let layer = bench.neuronode("Glow Layer");
 
-    let draw = bench.connect(fixed(breathe), fixed(layer));
+    let draw = bench.show(breathe);
     assert!(matches!(draw, Err(GraphError::NoSuchOutput { .. })));
 }
 
@@ -434,31 +327,10 @@ fn a_synapse_is_in_a_vizlet_at_most_once() {
 }
 
 #[test]
-fn layers_are_neuronodes_listed_once_top_first() {
-    let mut bench = Bench::new();
-    let stick_dot = bench.neuronode("Stick Dot");
-    let grid_layer = bench.neuronode("Grid Layer");
-    let circle = bench.engram("Orange Circle");
-
-    bench
-        .graph
-        .set_layers(vec![stick_dot, grid_layer], &bench.library)
-        .unwrap();
-    assert_eq!(bench.graph.layers(), [stick_dot, grid_layer]);
-    let engram = bench.graph.set_layers(vec![circle], &bench.library);
-    assert!(matches!(engram, Err(GraphError::NotANeuroNode { .. })));
-    let twice = bench
-        .graph
-        .set_layers(vec![stick_dot, stick_dot], &bench.library);
-    assert!(matches!(twice, Err(GraphError::RepeatedLayer { .. })));
-}
-
-#[test]
-fn a_node_is_in_one_cortex_at_most_and_a_neuronode_in_none() {
+fn a_node_is_in_one_cortex_at_most() {
     let mut bench = Bench::new();
     let circle = bench.engram("Orange Circle");
     let halo = bench.engram("Halo");
-    let stick_dot = bench.neuronode("Stick Dot");
     let at = GraphPosition::default();
     let (graph, library) = (&mut bench.graph, &bench.library);
     let id = graph
@@ -472,12 +344,6 @@ fn a_node_is_in_one_cortex_at_most_and_a_neuronode_in_none() {
         Err(GraphError::AlreadyInACortex {
             node: "Orange Circle".to_owned(),
             cortex: "Dot with Halo".to_owned()
-        })
-    );
-    assert_eq!(
-        graph.add_cortex("Another", vec![halo, stick_dot], at, library),
-        Err(GraphError::NotInACortex {
-            node: "Stick Dot".to_owned()
         })
     );
     assert_eq!(graph.cortexes().len(), 1, "a refused one leaves nothing");
@@ -542,16 +408,18 @@ fn every_wire_across_the_edge_of_a_cortex_is_a_way_in_or_out_and_so_is_a_drawing
     let [circle, halo] = ["Orange Circle", "Halo"].map(|name| bench.engram(name));
     let inside = bench.signal(SignalKind::Axis, 3);
     let other = xy_position(&mut bench);
-    let [front, back] = ["Front", "Back"].map(|name| bench.neuronode(name));
+    let (later, picture) = engram_changer(&mut bench, "Later");
     for (from, to) in [
         (axis(1), pin(xy.node, xy.x)),
         (axis(2), pin(xy.node, xy.y)),
         (fixed(circle), pin(xy.node, xy.object)),
         (inside, pin(other.node, other.x)),
-        (fixed(xy.node), fixed(front)),
-        (fixed(xy.node), fixed(back)),
+        (fixed(xy.node), pin(later, picture)),
     ] {
         bench.connect(from, to).unwrap();
+    }
+    for drawing in [xy.node, circle] {
+        bench.show(drawing).unwrap();
     }
     let members = vec![inside.node, xy.node, circle, halo];
     let at = GraphPosition::default();
@@ -569,12 +437,13 @@ fn every_wire_across_the_edge_of_a_cortex_is_a_way_in_or_out_and_so_is_a_drawing
     assert_eq!(
         bench.graph.ways_out(cortex, &bench.library),
         [
-            wire(fixed(xy.node), fixed(front)),
-            wire(fixed(xy.node), fixed(back)),
+            wire(fixed(xy.node), pin(later, picture)),
+            WayOut::Vizlet(fixed(xy.node)),
+            WayOut::Vizlet(fixed(circle)),
             WayOut::Drawing(fixed(halo)),
             wire(inside, pin(other.node, other.x)),
         ],
-        "drawings first; the Circle's wire stays inside"
+        "drawings first, also those on the Vizlet's list; the Circle's wire stays inside"
     );
 }
 
@@ -587,9 +456,8 @@ fn a_cortex_by_itself_has_its_nodes_the_wires_between_them_and_what_they_refer_t
     let id = synapse.id();
     let node = bench.synapse(synapse);
     let [circle, other] = ["Circle", "Other"].map(|name| bench.engram(name));
-    let front = bench.neuronode("Front");
     bench.connect(fixed(circle), pin(node, object)).unwrap();
-    bench.connect(fixed(node), fixed(front)).unwrap();
+    bench.show(node).unwrap();
     let members = vec![node, circle, stick];
     let at = GraphPosition { x: 5.0, y: 6.0 };
     let cortex = (bench.graph)
@@ -607,6 +475,7 @@ fn a_cortex_by_itself_has_its_nodes_the_wires_between_them_and_what_they_refer_t
         to: pin(node, object),
     };
     assert_eq!(whole.graph().wires(), [inside]);
+    assert_eq!(whole.graph().layers(), [], "that is the Vizlet's");
     assert_eq!(whole.parts().synapse(id), bench.library.synapse(id));
     let kind = |node| &before.node(node).unwrap().kind;
     assert!(whole.parts().part(kind(circle)).is_some());
@@ -653,25 +522,22 @@ fn removing_a_node_takes_its_wires_and_layer_with_it() {
     let axis = bench.signal(SignalKind::Axis, 1);
     let xy = xy_position(&mut bench);
     let circle = bench.engram("Orange Circle");
-    let stick_dot = bench.neuronode("Stick Dot");
     bench.connect(axis, pin(xy.node, xy.x)).unwrap();
     bench
         .connect(fixed(circle), pin(xy.node, xy.object))
         .unwrap();
-    bench.connect(fixed(xy.node), fixed(stick_dot)).unwrap();
-    bench
-        .graph
-        .set_layers(vec![stick_dot], &bench.library)
-        .unwrap();
+    for drawing in [xy.node, circle] {
+        bench.show(drawing).unwrap();
+    }
 
-    bench.graph.remove_node(stick_dot).unwrap();
+    bench.graph.remove_node(xy.node).unwrap();
 
-    assert!(bench.graph.node(stick_dot).is_none());
-    assert_eq!(bench.graph.wires().len(), 2);
-    assert!(bench.graph.layers().is_empty());
+    assert!(bench.graph.node(xy.node).is_none());
+    assert!(bench.graph.wires().is_empty());
+    assert_eq!(bench.graph.layers(), [circle]);
     assert_eq!(
-        bench.graph.remove_node(stick_dot),
-        Err(GraphError::UnknownNode(stick_dot))
+        bench.graph.remove_node(xy.node),
+        Err(GraphError::UnknownNode(xy.node))
     );
 }
 
@@ -708,16 +574,16 @@ fn removing_a_pins_wires_takes_every_wire_at_that_pin_and_no_other() {
     let input = tint.add_object();
     let tint_id = tint.id();
     let tint = bench.synapse(tint);
-    let layers = [bench.neuronode("Left"), bench.neuronode("Right")];
+    let (later, picture) = engram_changer(&mut bench, "Later");
     bench.connect(fixed(circle), pin(tint, input)).unwrap();
-    for layer in layers {
-        bench.connect(fixed(tint), fixed(layer)).unwrap();
-    }
+    bench.connect(fixed(tint), pin(later, picture)).unwrap();
+    bench.show(tint).unwrap();
 
     assert!(bench.graph.remove_pin_wires(tint_id, Port::Fixed));
 
     assert_eq!(bench.graph.wires().len(), 1);
     assert_eq!(bench.graph.wires()[0].to, pin(tint, input));
+    assert!(bench.graph.layers().is_empty());
     assert!(!bench.graph.remove_pin_wires(tint_id, Port::Fixed));
 }
 
@@ -931,7 +797,6 @@ fn a_new_device_opens_with_its_first_buttons_and_without_its_details() {
 fn a_kinesis_plugs_into_synapses_only_one_into_each() {
     let mut bench = Bench::new();
     let engram = bench.engram("Dot");
-    let neuronode = bench.neuronode("Layer");
     let mut takes = Synapse::new("Move");
     let object = takes.add_object();
     let takes = bench.synapse(takes);
@@ -966,20 +831,18 @@ fn a_kinesis_plugs_into_synapses_only_one_into_each() {
         node: takes,
         port: Port::Pin(object),
     };
-    for to in [on_a_drawing, fixed(neuronode)] {
-        let refused = bench.connect(fixed(second), to);
-        assert!(
-            matches!(
-                refused,
-                Err(GraphError::TypeMismatch {
-                    output: PinType::Kinesis,
-                    input: PinType::Object,
-                    ..
-                })
-            ),
-            "{refused:?}"
-        );
-    }
+    let refused = bench.connect(fixed(second), on_a_drawing);
+    assert!(
+        matches!(
+            refused,
+            Err(GraphError::TypeMismatch {
+                output: PinType::Kinesis,
+                input: PinType::Object,
+                ..
+            })
+        ),
+        "{refused:?}"
+    );
     let refused = bench.connect(fixed(engram), socket(bare));
     assert!(refused.is_err(), "an Engram is no Kinesis");
 
@@ -1011,8 +874,9 @@ fn a_new_glia_opens_with_every_group_folded() {
 #[test]
 fn a_glia_plugs_into_synapses_only_one_into_each_and_not_where_a_kinesis_goes() {
     let mut bench = Bench::new();
-    let neuronode = bench.neuronode("Layer");
-    let takes = bench.synapse(Synapse::new("Faint"));
+    let mut takes = Synapse::new("Faint");
+    let object = takes.add_object();
+    let takes = bench.synapse(takes);
     let bare = bench.synapse(Synapse::new("Bare"));
     let [first, second] = ["First", "Second"].map(|name| {
         let glia = Glia::new(name);
@@ -1047,7 +911,7 @@ fn a_glia_plugs_into_synapses_only_one_into_each_and_not_where_a_kinesis_goes() 
     };
     for (to, input) in [
         (kinesis_socket, PinType::Kinesis),
-        (fixed(neuronode), PinType::Object),
+        (pin(takes, object), PinType::Object),
     ] {
         let refused = bench.connect(fixed(second), to);
         assert_eq!(

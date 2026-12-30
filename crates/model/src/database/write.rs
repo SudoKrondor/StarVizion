@@ -8,9 +8,9 @@ use super::words::{self, Word};
 use crate::graph::NodeId;
 use crate::{
     CaptureBackground, DeviceNode, Endpoint, Engram, FIELD_COLOUR, FIELD_TEXT, Glia, Graph,
-    GraphPosition, GraphSize, ItemId, Kinesis, ModeVisibility, NeuroNode, Node, NodeKind, Part,
-    PluginNode, Port, RowsView, Saved, SavedCortex, SavedKind, SettingValue, Shape, Size, SizeLock,
-    SoundFile, Synapse, Template, Vizlet, VizletId, WholeVizlet,
+    GraphPosition, GraphSize, ItemId, Kinesis, ModeVisibility, Node, NodeKind, Part, PluginNode,
+    Port, RowsView, Saved, SavedCortex, SavedKind, SettingValue, Shape, Size, SizeLock, SoundFile,
+    Synapse, Template, Vizlet, VizletId, WholeVizlet,
 };
 
 /// The number of the one node of a saved part.
@@ -122,7 +122,6 @@ fn saved_cortex(
             NodeKind::Engram(id) => parts.engram(*id).map(PartRef::Engram),
             NodeKind::Kinesis(id) => parts.kinesis(*id).map(PartRef::Kinesis),
             NodeKind::Glia(id) => parts.glia(*id).map(PartRef::Glia),
-            NodeKind::NeuroNode(id) => parts.neuronode(*id).map(PartRef::NeuroNode),
         },
     )
 }
@@ -192,10 +191,6 @@ pub(super) fn vizlet(
             NodeKind::Glia(id) => {
                 let mut all = whole.glias.iter();
                 all.find(|part| part.id() == *id).map(PartRef::Glia)
-            }
-            NodeKind::NeuroNode(id) => {
-                let mut all = whole.neuronodes.iter();
-                all.find(|part| part.id() == *id).map(PartRef::NeuroNode)
             }
         },
     )
@@ -430,7 +425,6 @@ enum PartRef<'a> {
     Engram(&'a Engram),
     Kinesis(&'a Kinesis),
     Glia(&'a Glia),
-    NeuroNode(&'a NeuroNode),
     Plugin(&'a PluginNode),
 }
 
@@ -441,7 +435,6 @@ impl PartRef<'_> {
             Part::Engram(engram) => PartRef::Engram(engram),
             Part::Kinesis(kinesis) => PartRef::Kinesis(kinesis),
             Part::Glia(glia) => PartRef::Glia(glia),
-            Part::NeuroNode(neuronode) => PartRef::NeuroNode(neuronode),
             Part::Plugin(plugin) => PartRef::Plugin(&plugin.node),
         }
     }
@@ -482,7 +475,7 @@ impl Place<'_> {
         Ok(())
     }
 
-    /// A Synapse, Engram, Kinesis, Glia, NeuroNode or plugin's node, with everything in it.
+    /// A Synapse, Engram, Kinesis, Glia or plugin's node, with everything in it.
     fn part(&self, node: &Node, at: InGraph, part: PartRef<'_>) -> Written {
         match part {
             PartRef::Plugin(plugin) => {
@@ -508,14 +501,6 @@ impl Place<'_> {
                 let id = Some(glia.id().to_string());
                 self.node(node, at, "glia", id, &glia.name)?;
                 self.glia(glia)
-            }
-            PartRef::NeuroNode(neuronode) => {
-                let id = Some(neuronode.id().to_string());
-                self.node(node, at, "neuronode", id, &neuronode.name)?;
-                self.execute(
-                    "INSERT INTO neuronodes (item_id, node, shown) VALUES (?1, ?2, ?3)",
-                    params![self.item, self.node, neuronode.shown],
-                )
             }
         }
     }

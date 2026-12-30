@@ -44,7 +44,6 @@ words!(SavedKind {
     SavedKind::Engram => "engram",
     SavedKind::Kinesis => "kinesis",
     SavedKind::Glia => "glia",
-    SavedKind::NeuroNode => "neuronode",
     SavedKind::Plugin => "plugin",
 });
 

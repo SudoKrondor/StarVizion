@@ -110,7 +110,6 @@ fn colour_in(palette: &Palette, nib: Nib) -> Color32 {
         Nib::Glia => palette.glia,
         Nib::Plugin => palette.plugin,
         Nib::Drawing => palette.drawing,
-        Nib::Layer => palette.layer,
     }
 }
 
@@ -531,10 +530,6 @@ pub fn nib_outline(nib: Nib, rect: Rect) -> NibOutline {
         Nib::Glia => vec![jigsaw(NECK_WIDTH, diamond_head(NECK_WIDTH))],
         Nib::Plugin => [-0.2, 0.2].into_iter().map(prong).collect(),
         Nib::Drawing => vec![jigsaw(NECK_WIDTH, arrow_head(NECK_WIDTH))],
-        Nib::Layer => [-0.26, 0.26]
-            .into_iter()
-            .map(|y| jigsaw(0.16, round_head(0.16, y, 0.2)))
-            .collect(),
     };
     let mut outline = NibOutline {
         fills: Vec::new(),
@@ -770,7 +765,7 @@ mod tests {
     use crate::theme::Theme;
     use crate::theme::tests::contrast;
 
-    fn all_nibs() -> [Nib; 10] {
+    fn all_nibs() -> [Nib; 9] {
         [
             Nib::Value(ValueType::Number),
             Nib::Value(ValueType::Boolean),
@@ -781,7 +776,6 @@ mod tests {
             Nib::Glia,
             Nib::Plugin,
             Nib::Drawing,
-            Nib::Layer,
         ]
     }
 
@@ -822,7 +816,6 @@ mod tests {
             Nib::Glia,
             Nib::Plugin,
             Nib::Drawing,
-            Nib::Layer,
         ]
         .map(|nib| nib_outline(nib, rect));
         for (index, shape) in shapes.iter().enumerate() {

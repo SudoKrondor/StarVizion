@@ -18,10 +18,7 @@ Synapses      StarCalc. One kind. Synapses chain: a later one changes the drawin
                     │       ◄── Engrams: stored drawings (shape + base look), plugged into a Synapse's Object pin
                     │           (D26). The Synapse's property rows change them; what comes out is the changed drawing
                     ▼
-NeuroNodes    a Vizlet's layers: blank panes. Live when data reaches them, otherwise Static
-                    │
-                    ▼
-Vizlet        a window holding the layers, redrawn only when something it shows changed
+Vizlet        a window holding the drawings, the top one of its list in front, redrawn only when something it shows changed
 ```
 
 > **The chain above is how the app works today.** For 0.5 it becomes the one below. Each older section further down says
@@ -33,13 +30,13 @@ Vizlet        a window holding the layers, redrawn only when something it shows 
 [the refactor plan](StarVizion-Refactor-Plan.md), section 1.4.*
 
 ```
-1. Engram ─────────────────► NeuroNode     fixed, in the centre
-2. Engram ──► Synapse ─────► NeuroNode     placed, moved, given effects, or driven
+1. Engram ─────────────────► Vizlet     fixed, in the centre
+2. Engram ──► Synapse ─────► Vizlet     placed, moved, given effects, or driven
                  ▲
    Kinesis, Glia, Plugin, Signals from a Device
-
-NeuroNode ──► Vizlet
 ```
+
+*Until 2026-12-30 a NeuroNode was between them and the Vizlet. It is gone ([D109](DECISIONS.md#d109-no-neuronodes-drawings-go-straight-into-the-vizlet), Refactor slice 48): the order in the Vizlet's own list is the layers.*
 
 - **A Device is one node** and its Signals are the pull-offs on it. **A Plugin is one node** and its items are rows on it.
 - **The In Synapse switch.** Engram, Kinesis, Glia and Plugin nodes list their own properties. One switched on becomes a
@@ -63,7 +60,7 @@ NeuroNode ──► Vizlet
   button's formula is `Fire ? Dashed : Solid`, and the two pickers are on a line under the row. The five settings picked from
   a list and their options are listed there.
 
-- **There is one kind of Synapse, and only its drawing comes out.** It goes to a NeuroNode or to another Synapse, which
+- **There is one kind of Synapse, and only its drawing comes out.** It goes to the Vizlet or to another Synapse, which
   can change it further. The later Synapse wins, and its empty rows change nothing.
 - **Variables** are lines that work something out once, for that Synapse only.
 - **Position, rotation, scale and pivot are on Kinesis, effects on Glia,** one of each per Synapse. In formulas:
@@ -90,7 +87,7 @@ Every device is read generically, from what it reports about itself. There is no
 | **Axis** | a number from −1.0 to 1.0 | every stick, throttle, pedal, slider, rotary, mouse axis |
 
 - **Numbered only.** A Signal is "Device 2, Axis 6", never "throttle" or "pitch". A label exists only where the user
-  writes one, on a Synapse or a NeuroNode.
+  writes one, on a Synapse.
 - **Every axis is treated the same.** Each arrives as a number from −1.0 to 1.0. Whether it has a centre is the
   user's choice inside a Synapse. *(Alan, 2026-12-04: −1.0..1.0, matching StarCalc's Input Variables table.)*
   *Checked 2026-12-04 in Input slice 1 with a Thrustmaster T.16000M, a VKB Gladiator EVO R and a VKB S-TECS throttle:*
@@ -197,7 +194,7 @@ Gifted memberships as each viewer receives them are not read: one gift to fifty 
 
 *Alan, 2026-12-04.* A built-in **Signal Simulator** shows under Input sources as a plugin of its own, next
 to Elite Intel and Frameshift Command. The user adds virtual axes (sliders, −1.0..1.0) and buttons (toggles or
-press-and-hold) and wires them like any Signal. It is for testing a Synapse, NeuroNode or Vizlet without the device
+press-and-hold) and wires them like any Signal. It is for testing a Synapse or Vizlet without the device
 plugged in, building a template for a device the user does not own, and driving a [placeholder](#placeholder-signals)
 until a real Signal is dropped on it. It is part of StarVizion itself, so it works with no plugin installed (D3). It
 replaces Krondor's Input Simulation Panel.
@@ -206,7 +203,7 @@ replaces Krondor's Input Simulation Panel.
 
 > **Replaced for 0.5** by [D65](DECISIONS.md#d65-another-device-a-missing-device-an-unplugged-device), in slice 3b of the [refactor brief](build-plan/refactor.md) (built 2026-12-25): the device's node stays with everything it had, marked as missing, and the user picks a device on it and matches its Signals. Placeholders were never built. Do not build them.
 
-*Alan, 2026-12-04.* A Synapse, NeuroNode or Vizlet built on one person's devices must work for someone with different
+*Alan, 2026-12-04.* A Synapse or Vizlet built on one person's devices must work for someone with different
 ones: a Vizlet Krondor builds on a VKB stick, used by Alan with a Virpil stick, whose axis and button numbers differ.
 
 - **Exporting or sharing** replaces every device Signal node with a **placeholder Signal**: it keeps the Signal's type
@@ -268,11 +265,11 @@ into an XY position, turning a fuel percentage into a warning colour. It shows i
   remembers its own last value (*Alan, 2026-12-06, [D33](DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings)*): where memory is needed it lives in the
   source (a chat Signal keeps its last lines) or inside a built-in function.
 
-### Live and Static
+### One kind of Synapse
 
 There is one kind of Synapse ([D72](DECISIONS.md#d72-one-kind-of-synapse-and-only-its-drawing-comes-out), built 2026-12-25;
-before that they were Sensory, Motor or plain). A NeuroNode is **Live** when a Signal reaches a Synapse whose drawing goes
-into it, straight or through other Synapses, and **Static** otherwise.
+before that they were Sensory, Motor or plain). The marks Live and Static went with the NeuroNodes on 2026-12-30
+([D109](DECISIONS.md#d109-no-neuronodes-drawings-go-straight-into-the-vizlet)).
 
 ### Engrams and property rows
 
@@ -299,7 +296,7 @@ no input pins. A Synapse is where it is moved and changed:
   the same opacity. In a chain of Synapses the opacities of their Glias multiply (ours, for Alan to change). *Since slice 15b* it
   also has the drop shadow: `ShadowAlpha`, 0 being no shadow, and `ShadowX`, `ShadowY` and `ShadowColour`. `ShadowColour` is a colour row, which takes a Signal as an Engram's colour rows do, going from `glia.ShadowColour`
   to the colour picked. In a chain the shadow of the Glia nearest
-  the NeuroNode counts ([D88](DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)). *Since slice 17b* it has a gradient too, and since slice 17c one switch gives the Synapse
+  the Vizlet counts ([D88](DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)). *Since slice 17b* it has a gradient too, and since slice 17c one switch gives the Synapse
   all of it: `GradientAmount`, `GradientType`, `GradientAngle`, `GradientOver` (*slice 17d*; `Fire ? Vizlet : Shape`), `GradientStartColour`, `GradientEndColour`, and `GradientStop1Colour` and
   `GradientStop1Place` for each stop by its number. `GradientStop1Place = 0.5 + Axis1 / 2` moves one stop over the whole bar.
 - **A row with nothing on it** changes nothing and shows the value from the Engram's node. A row of the Kinesis or the Glia has the
@@ -366,11 +363,11 @@ no input pins. A Synapse is where it is moved and changed:
   Synapses it is not limited.
 - **Bars** (*D33*). A bar is a shape preset whose length a Synapse drives. A gradient over the shape is the Glia's
   (*Refactor slice 17b*), and a Synapse can change it (*slice 17c*).
-- **Chains.** The drawing goes to a NeuroNode or into another Synapse: **XY Position** (position and glow) →
-  **Edge Warning** (colour) → the Stick Dot NeuroNode. The later one wins, and an empty row changes nothing. A Kinesis on the
+- **Chains.** The drawing goes to the Vizlet or into another Synapse: **XY Position** (position and glow) →
+  **Edge Warning** (colour) → the Vizlet. The later one wins, and an empty row changes nothing. A Kinesis on the
   later one moves, turns and scales the whole picture from where it is, around the Vizlet's centre.
-- **Straight into a NeuroNode** (*Alan, 2026-12-07, [D36](DECISIONS.md#d36-engrams-into-neuronodes-native-presets-old-engram-files-dropped)*). An Engram can also go
-  straight into a NeuroNode, for a completely static drawing such as a background, drawn exactly as
+- **Straight into the Vizlet** (*Alan, 2026-12-07, [D36](DECISIONS.md#d36-engrams-into-neuronodes-native-presets-old-engram-files-dropped)*). An Engram can also go
+  straight into the Vizlet, for a completely static drawing such as a background, drawn exactly as
   stored. A Signal never can.
 - **One Engram, several Synapses.** An Engram can feed any number of Synapses; each changes its own copy.
 
@@ -378,13 +375,13 @@ no input pins. A Synapse is where it is moved and changed:
 
 > **Replaced for 0.5** by the database ([D77](DECISIONS.md#d77-everything-the-user-makes-is-in-one-database)), in slice 3 of the [refactor brief](build-plan/refactor.md). What follows is how the app works until then. Do not build more of it. Every part belongs to one Vizlet, one thing in the Library, or one template.
 
-*Files (Alan, 2026-12-04):* every Synapse, every NeuroNode and every Vizlet is its own file, so any one of them can be
+*Files (Alan, 2026-12-04):* every Synapse and every Vizlet is its own file, so any one of them can be
 shared with a friend on its own ([Vizlet Persistence](holoframes-and-persistence.md#vizlet-persistence)). Files are
 read once at start and written when something changes; rendering and evaluation only ever use what is already in
 memory, so separate files cost nothing per frame.
 
-Synapses live in StarVizion-wide libraries, not inside one Vizlet, so one cleaned-up value can feed many NeuroNodes
-and Vizlets ([Libraries](#libraries-and-templates)). A Vizlet that uses a Synapse carries a copy of it when
+Synapses live in StarVizion-wide libraries, not inside one Vizlet, so one cleaned-up value can feed many
+Vizlets ([Libraries](#libraries-and-templates)). A Vizlet that uses a Synapse carries a copy of it when
 exported, so it works on another PC.
 
 ## When things run: change-driven evaluation
@@ -394,9 +391,7 @@ StarVizion does not recalculate everything every frame:
 1. The input layer publishes the Signals that changed.
 2. Synapses that read a changed Signal, or whose Engrams changed in an earlier Synapse, re-evaluate, in dependency order.
    A Synapse whose drawing comes out the same as before does not pass the change on.
-3. A Vizlet is redrawn, whole, when an Engram on one of its shown NeuroNodes changed. NeuroNodes evaluate nothing
-   ([D40](DECISIONS.md#d40-neuronodes-run-no-starcalc-synapse-outputs-fall-back-to-their-types-default)). Caching
-   Static layers comes later.
+3. A Vizlet is redrawn, whole, when something it draws changed.
 4. Only Vizlets whose window is on are evaluated.
 5. Everything else keeps its last result and is not redrawn.
 
@@ -415,7 +410,7 @@ seen since StarVizion started reads 0 or off ([D65](DECISIONS.md#d65-another-dev
 
 ## Performance
 
-No hard limits on Synapses, chain depth, NeuroNodes or Vizlets. The editor shows a performance readout and gives
+No hard limits on Synapses, chain depth, drawings or Vizlets. The editor shows a performance readout and gives
 soft warnings when something is expensive. The thresholds are open. *Built 2026-12-12 (Render and editor slice 5a):*
 the bottom bar shows Synapse evaluations and window redraws per second; both are 0 while nothing changes.
 
@@ -427,19 +422,19 @@ the bottom bar shows Synapse evaluations and window redraws per second; both are
 
 | Library | What it holds |
 |---|---|
-| **Template Library** | Ships with StarVizion, read-only: template Synapses, NeuroNodes and Vizlets, plus Vizlet templates shipped by plugins |
+| **Template Library** | Ships with StarVizion, read-only: template Synapses and Vizlets, plus Vizlet templates shipped by plugins |
 | **User Library** | Copies of templates the user has used, and everything they build |
 
-- **Using a template makes a copy** in the User Library. Copying a Vizlet template copies the NeuroNodes and Synapses
+- **Using a template makes a copy** in the User Library. Copying a Vizlet template copies the Synapses and Engrams
   inside it. The template never changes.
-- **The usual path:** start from a Vizlet template, tweak a few NeuroNodes and the Synapses feeding them.
+- **The usual path:** start from a Vizlet template, tweak a few Engrams and Synapses.
 - **Templates teach:** opening one shows a new user how the pieces fit.
 - **Template inputs:** a template has a device nobody owns, named after what it needs ("Throttle"). It shows as missing until the user
   picks their own on its node ([D65](DECISIONS.md#d65-another-device-a-missing-device-an-unplugged-device); built in Refactor slice 29, 2026-12-29). *Before D65 this was a placeholder input that asked for a Signal.*
 - **Starter sets** include replicas of Elite Intel and Frameshift Command displays, fed by their data. *Not in the first eight (Refactor slice 29,
   [D60](DECISIONS.md#d60-the-start-screen)), as nothing gives StarVizion game data yet.*
 - **Who builds them:** Alan, Krondor and Dominic, as they test StarVizion.
-- In the Editor, both libraries are in the Library drawer, filtered All / Synapses / NeuroNodes / Vizlets
+- In the Editor, both libraries are in the Library drawer, filtered All / Synapses / Vizlets
   ([UI Layout](ui-layout.md#bottom-bar)).
 
 ## Open

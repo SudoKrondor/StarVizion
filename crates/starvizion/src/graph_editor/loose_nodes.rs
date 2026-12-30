@@ -4,21 +4,18 @@
 //! Kinesis, a Glia or a plugin that was not copied stays behind. What the Vizlet showed of them it shows of the copies too.
 
 use starvizion_model::{
-    DeviceIdentity, Endpoint, FormerDevice, Graph, GraphPosition, Library, NeuroNode, Node, NodeId,
-    NodeKind, Part, Port, Replacement, Vizlet, VizletId, Wire,
+    DeviceIdentity, Endpoint, FormerDevice, Graph, GraphPosition, Library, Node, NodeId, NodeKind,
+    Port, Replacement, Vizlet, VizletId, Wire,
 };
 
 use super::duplicate::{Copies, Originals, free_step, keep_the_last};
-use super::{Edits, add_part, synapse_at};
+use super::{Edits, synapse_at};
 use crate::devices;
-use crate::graph_view::place_layer;
 use crate::signal_table::SignalTable;
 use crate::synapse_rows;
 
 /// How far left of the copies the node of a device goes that is not as wide as it was made.
 const DEVICE_WIDTH: f32 = 300.0;
-/// How far right of their corner a copy reaches that is not as wide as it was made: a Synapse, the widest.
-const NODE_WIDTH: f32 = 330.0;
 /// The room between nodes, their frames included.
 const GAP: f32 = 40.0;
 
@@ -32,16 +29,8 @@ pub(super) struct LooseNodes {
     originals: Originals,
     /// The devices that Vizlet had, which tell whether one is known by its port only.
     on_graph: Vec<DeviceIdentity>,
-    shown: Shown,
-}
-
-/// What the Vizlet showed of the nodes.
-#[derive(Default)]
-struct Shown {
-    /// Those whose drawings it showed, the one in front first.
-    drawings: Vec<NodeId>,
-    /// The name of the NeuroNode the first of them went into.
-    neuronode: String,
+    /// Those whose drawings that Vizlet showed, the one in front first.
+    shown: Vec<NodeId>,
 }
 
 impl LooseNodes {
@@ -60,7 +49,7 @@ impl LooseNodes {
             nodes: nodes.to_vec(),
             originals: Originals::of(&without_devices, nodes, library),
             on_graph: whole.device_identities(),
-            shown: Shown::of(whole, nodes, library),
+            shown: shown_of(whole, nodes, library),
         }
     }
 
@@ -100,7 +89,7 @@ impl LooseNodes {
 
         let mut copies = (self.originals).copy_to(graph, |node| to(at, node), library);
         self.wire_devices(graph, (&mut copies, at), (library, table));
-        let mut waiting = self.shown.drawings.clone();
+        let mut waiting = self.shown.clone();
         if is_same_vizlet {
             for &node in &self.nodes {
                 if self.draw_like_original(graph, node, &mut copies, library) {
@@ -109,7 +98,7 @@ impl LooseNodes {
             }
             copies.draw_beside(graph, library, size);
         }
-        self.draw_in_front(graph, (&waiting, at), &mut copies, library);
+        draw_in_front(graph, &waiting, &mut copies, library);
         keep_the_last(&mut copies.edits.items);
         let nodes = copies.of.iter().map(|&(_, copy)| copy).collect();
         (copies.edits, nodes)
@@ -247,113 +236,52 @@ impl LooseNodes {
             return false;
         }
         let is_synapse = matches!(kind(graph), Some(NodeKind::Synapse(_)));
+        // WHY: an Engram stays out of a Synapse that is not copied.
         let goes = |wire: &&Wire| {
-            let into = graph.node(wire.to.node).map(|node| &node.kind);
-            let is_drawn = match into {
-                Some(NodeKind::NeuroNode(_)) => true,
-                // WHY: an Engram stays out of a Synapse that is not copied.
-                Some(NodeKind::Synapse(_)) => is_synapse && !self.nodes.contains(&wire.to.node),
-                _ => false,
-            };
-            wire.from.node == node && is_drawn
+            is_synapse && wire.from.node == node && !self.nodes.contains(&wire.to.node)
         };
         let wires: Vec<Wire> = graph.wires().iter().filter(goes).copied().collect();
         for &wire in &wires {
             copies.draw_like(graph, (copy, wire), library);
         }
-        !wires.is_empty()
-    }
-
-    /// Puts the drawings of the copies of `originals`, the front one first, in front in the front NeuroNode the Vizlet
-    /// shows, or in a new one right of the copies, whose corner is `at`.
-    fn draw_in_front(
-        &self,
-        graph: &mut Graph,
-        (originals, at): (&[NodeId], GraphPosition),
-        copies: &mut Copies,
-        library: &mut Library,
-    ) {
-        let drawings = originals.iter().filter_map(|&node| copies.copy_of(node));
-        let drawings: Vec<NodeId> = drawings.collect();
-        if drawings.is_empty() {
-            return;
-        }
-        let mut layers = graph.layers().iter().copied();
-        let front = layers.find(|&layer| is_shown(graph, layer, library));
-        let Some(list) = front.or_else(|| self.add_neuronode(graph, at, copies, library)) else {
-            return;
-        };
-        for node in drawings.into_iter().rev() {
-            let port = Port::Fixed;
-            let from = Endpoint { node, port };
-            let result = graph.connect(from, Endpoint { node: list, port }, library);
-            copies.edits.merge(Edits::from_result(result));
-            graph.move_drawing(list, from, 0);
-        }
-    }
-
-    /// Adds a NeuroNode called as the original's and plugs it into the Vizlet, in front.
-    fn add_neuronode(
-        &self,
-        graph: &mut Graph,
-        at: GraphPosition,
-        copies: &mut Copies,
-        library: &mut Library,
-    ) -> Option<NodeId> {
-        let corner = self.corner();
-        let right =
-            |node: &Node| node.position.x - corner.x + node.size.width.unwrap_or(NODE_WIDTH);
-        let place = GraphPosition {
-            x: at.x + self.copied().map(right).fold(0.0, f32::max) + GAP,
-            y: at.y,
-        };
-        let place = beside(place, free_step(graph, &[place], 0.0));
-        let part = Part::NeuroNode(NeuroNode::new(&self.shown.neuronode));
-        let (edits, node) = add_part(graph, &part, place, library);
-        copies.edits.merge(edits);
-        let plugged = place_layer(graph, node?, 0, library);
-        copies.edits.merge(Edits::from_result(plugged));
-        node
+        let is_shown = copies.show_like(graph, (node, copy), library);
+        is_shown || !wires.is_empty()
     }
 }
 
-impl Shown {
-    fn of(graph: &Graph, nodes: &[NodeId], library: &Library) -> Shown {
-        let mut shown = Shown::default();
-        let layers = graph.layers().iter().copied();
-        for layer in layers.filter(|&layer| is_shown(graph, layer, library)) {
-            shown.add_layer(graph, (layer, nodes), library);
-            if shown.neuronode.is_empty() && !shown.drawings.is_empty() {
-                shown.neuronode = graph.label(layer, library);
-            }
-        }
-        shown
-    }
+/// Puts the drawings of the copies of `originals`, the front one first, in front in the Vizlet.
+fn draw_in_front(graph: &mut Graph, originals: &[NodeId], copies: &mut Copies, library: &Library) {
+    let drawings = originals.iter().filter_map(|&node| copies.copy_of(node));
+    let mut layers: Vec<NodeId> = drawings.collect();
+    layers.extend(graph.layers());
+    let result = graph.set_layers(layers, library);
+    copies.edits.merge(Edits::from_result(result));
+}
 
-    /// Adds those of `nodes` whose drawing goes into the NeuroNode at `layer`, straight or, for a Synapse, through
-    /// others that are not among them.
-    fn add_layer(&mut self, graph: &Graph, (layer, nodes): (NodeId, &[NodeId]), library: &Library) {
-        let feeds_one = |node| {
-            let mut wires = graph.wires().iter();
-            wires.any(|wire| wire.from.node == node && nodes.contains(&wire.to.node))
-        };
-        let straight = graph.drawings(layer).map(|drawing| (drawing.node, true));
-        let mut waiting: Vec<(NodeId, bool)> = straight.collect();
-        waiting.reverse();
-        let mut seen = Vec::new();
-        while let Some((node, is_straight)) = waiting.pop() {
-            let is_out = is_straight || !feeds_one(node);
-            if is_out && nodes.contains(&node) && !self.drawings.contains(&node) {
-                self.drawings.push(node);
-            }
-            if seen.contains(&node) {
-                continue;
-            }
-            seen.push(node);
-            let into = synapses_into(graph, node, library).into_iter().rev();
-            waiting.extend(into.map(|synapse| (synapse, false)));
+/// Those of `nodes` whose drawing the Vizlet of `graph` shows, the one in front first: straight or, for a Synapse,
+/// through others that are not among them.
+fn shown_of(graph: &Graph, nodes: &[NodeId], library: &Library) -> Vec<NodeId> {
+    let feeds_one = |node| {
+        let mut wires = graph.wires().iter();
+        wires.any(|wire| wire.from.node == node && nodes.contains(&wire.to.node))
+    };
+    let straight = graph.layers().iter().map(|&layer| (layer, true));
+    let mut waiting: Vec<(NodeId, bool)> = straight.collect();
+    waiting.reverse();
+    let (mut shown, mut seen) = (Vec::new(), Vec::new());
+    while let Some((node, is_straight)) = waiting.pop() {
+        let is_out = is_straight || !feeds_one(node);
+        if is_out && nodes.contains(&node) && !shown.contains(&node) {
+            shown.push(node);
         }
+        if seen.contains(&node) {
+            continue;
+        }
+        seen.push(node);
+        let into = synapses_into(graph, node, library).into_iter().rev();
+        waiting.extend(into.map(|synapse| (synapse, false)));
     }
+    shown
 }
 
 /// The Synapses whose drawings go into the Synapse at `node`, the front one first; none into another node.
@@ -368,14 +296,6 @@ fn synapses_into(graph: &Graph, node: NodeId, library: &Library) -> Vec<NodeId> 
         synapse_at(graph, library, wire.from.node).map(|_| wire.from.node)
     };
     synapse.objects().iter().filter_map(from).collect()
-}
-
-/// Whether the NeuroNode at `node` is switched on.
-fn is_shown(graph: &Graph, node: NodeId, library: &Library) -> bool {
-    match graph.node(node).map(|node| &node.kind) {
-        Some(NodeKind::NeuroNode(id)) => library.neuronode(*id).is_some_and(|one| one.shown),
-        _ => false,
-    }
 }
 
 fn former_devices(graph: &Graph, node: NodeId) -> Option<&[FormerDevice]> {
@@ -394,12 +314,12 @@ mod tests {
     use std::num::NonZeroU16;
 
     use eframe::egui::vec2;
-    use starvizion_model::{DeviceNode, Glia, Item, Synapse};
+    use starvizion_model::{DeviceNode, Glia, Item, Part, Synapse};
 
     use super::super::copy_paste::tests::find;
     use super::super::cortex_box::tests::Closed;
     use super::super::tests::{Bench, axis_of, stick, synapse};
-    use super::super::{NewNode, new_part};
+    use super::super::{NewNode, add_part, new_part};
     use super::*;
     use crate::graph_view::Source;
 
@@ -410,15 +330,14 @@ mod tests {
         Endpoint { node, port }
     }
 
-    /// The bench's Synapse with its Engram, a Kinesis, a Glia and two axes of the stick, drawn into the NeuroNode
-    /// "Front", which the Vizlet shows.
+    /// The bench's Synapse with its Engram, a Kinesis, a Glia and two axes of the stick, which the Vizlet
+    /// shows.
     struct Loose {
         bench: Bench,
         synapse: NodeId,
         engram: NodeId,
         kinesis: NodeId,
         glia: NodeId,
-        neuronode: NodeId,
         /// Another Synapse, plugged in nowhere.
         second: NodeId,
         stick: NodeId,
@@ -430,19 +349,12 @@ mod tests {
                 mut bench,
                 id,
                 synapse,
-                neuronode,
                 second,
                 stick,
                 ..
             } = Closed::new();
             let (graph, library) = (&mut bench.document.vizlet.graph, &mut bench.library);
             graph.ungroup(id);
-            let NodeKind::NeuroNode(item) = graph.node(neuronode).unwrap().kind else {
-                panic!("not a NeuroNode");
-            };
-            let mut front = library.neuronode(item).unwrap().clone();
-            front.name = "Front".to_owned();
-            library.insert_neuronode(front);
             let glia = Part::Glia(Glia::new("Soft"));
             let (_, glia) = add_part(graph, &glia, ELSEWHERE, library);
             let glia = glia.unwrap();
@@ -452,7 +364,6 @@ mod tests {
                 port,
             };
             graph.connect(fixed(glia), to, library).unwrap();
-            graph.set_layers(vec![neuronode], library).unwrap();
             let is_engram = |node: &&Node| matches!(node.kind, NodeKind::Engram(_));
             let engram = graph.nodes().iter().find(is_engram).unwrap().id;
             let kinesis = graph.kinesis_on(synapse).unwrap();
@@ -465,7 +376,6 @@ mod tests {
                 engram,
                 kinesis,
                 glia,
-                neuronode,
                 second,
                 stick,
             }
@@ -530,12 +440,8 @@ mod tests {
         nodes.filter(|&id| graph.device(id).is_some()).collect()
     }
 
-    fn drawings(graph: &Graph, list: NodeId) -> Vec<NodeId> {
-        graph.drawings(list).map(|drawing| drawing.node).collect()
-    }
-
     #[test]
-    fn in_an_empty_vizlet_the_copies_have_all_they_had_with_the_stick_and_a_neuronode() {
+    fn in_an_empty_vizlet_the_copies_have_all_they_had_with_the_stick_and_are_shown() {
         let mut loose = Loose::new();
         let nodes = loose.all();
         let axes = loose.wires_into(loose.synapse);
@@ -557,7 +463,7 @@ mod tests {
         assert_eq!(edits.hint, None, "nothing stayed behind");
 
         let graph = loose.bench.graph();
-        assert_eq!((graph.nodes().len(), copies.len()), (6, 4));
+        assert_eq!((graph.nodes().len(), copies.len()), (5, 4));
         let moved = offset(graph, copies[0], copies[1]) - apart;
         assert!(moved.length() < 0.1, "laid out as they were");
         for (part, &copy) in before.iter().zip(&copies) {
@@ -576,11 +482,7 @@ mod tests {
             let port = axes.iter().find(|(end, _)| end.port == from.port);
             assert!(wires.contains(&(from, port.unwrap().1)));
         }
-        let [list] = graph.layers() else {
-            panic!("one NeuroNode is plugged in")
-        };
-        assert_eq!(graph.label(*list, &loose.bench.library), "Front");
-        assert_eq!(drawings(graph, *list), [copies[0]]);
+        assert_eq!(graph.layers(), [copies[0]]);
 
         // Changing the copies changes nothing in the first Vizlet.
         let original = loose.bench.library.whole_vizlet(first).unwrap();
@@ -690,50 +592,29 @@ mod tests {
     }
 
     #[test]
-    fn what_was_drawn_goes_in_front_in_the_front_neuronode_that_is_shown_in_the_same_order() {
+    fn what_was_drawn_goes_in_front_in_the_vizlets_list_in_the_same_order() {
         let mut loose = Loose::new();
-        let (engram, first, list) = (loose.engram, loose.synapse, loose.neuronode);
-        let second = loose.second;
+        let (engram, first, second) = (loose.engram, loose.synapse, loose.second);
         let (graph, library) = loose.graph();
         // The second Synapse changes the first one's drawing, and the Engram is behind it too, straight.
         let mut changes = synapse_at(graph, library, second).unwrap().clone();
         let port = Port::Pin(changes.add_object());
         library.insert_synapse(changes);
-        for from in graph.drawings(list).collect::<Vec<_>>() {
-            let to = fixed(list);
-            graph.unplug(Wire { from, to });
-        }
         let to = Endpoint { node: second, port };
         graph.connect(fixed(first), to, library).unwrap();
-        for node in [second, engram] {
-            graph.connect(fixed(node), fixed(list), library).unwrap();
-        }
+        graph.set_layers(vec![second, engram], library).unwrap();
         loose.bench.frame(Vec::new());
         let text = loose.copy(&[engram, first]);
 
         loose.bench.other_vizlet();
         let (graph, library) = loose.graph();
-        let mut add = |new| {
-            add_part(graph, &new_part(new), ELSEWHERE, library)
-                .1
-                .unwrap()
-        };
-        let [hidden, shown, there] =
-            [NewNode::NeuroNode, NewNode::NeuroNode, NewNode::Engram].map(&mut add);
-        let NodeKind::NeuroNode(item) = graph.node(hidden).unwrap().kind else {
-            panic!("not a NeuroNode");
-        };
-        let mut off = library.neuronode(item).unwrap().clone();
-        off.shown = false;
-        library.insert_neuronode(off);
-        graph.connect(fixed(there), fixed(shown), library).unwrap();
-        graph.set_layers(vec![hidden, shown], library).unwrap();
+        let there = add_part(graph, &new_part(NewNode::Engram), ELSEWHERE, library).1;
+        let there = there.unwrap();
+        graph.add_layer(there, library).unwrap();
         loose.settle();
         let (edits, copies) = loose.paste(&text);
         let graph = loose.bench.graph();
-        assert_eq!(graph.layers(), [hidden, shown]);
-        assert_eq!(drawings(graph, hidden), []);
-        assert_eq!(drawings(graph, shown), [copies[1], copies[0], there]);
+        assert_eq!(graph.layers(), [copies[1], copies[0], there]);
         let hint = edits.hint.unwrap();
         assert!(
             hint.starts_with("pasted without what was plugged in"),
@@ -742,7 +623,7 @@ mod tests {
     }
 
     #[test]
-    fn what_was_not_drawn_is_plugged_in_nowhere_and_no_neuronode_is_made() {
+    fn what_was_not_drawn_is_plugged_in_nowhere() {
         let mut loose = Loose::new();
         let nodes = [loose.second, loose.engram, loose.kinesis];
         let text = loose.copy(&nodes);
@@ -786,7 +667,7 @@ mod tests {
     #[test]
     fn in_its_own_vizlet_a_copy_draws_just_in_front_of_the_original_and_beside_it() {
         let mut loose = Loose::new();
-        let (first, list) = (loose.synapse, loose.neuronode);
+        let first = loose.synapse;
         // WHY: a row that a Signal drives is not moved.
         for (from, port) in loose.wires_into(first) {
             if from.node == loose.stick {
@@ -806,8 +687,8 @@ mod tests {
         let (edits, copies) = loose.paste(&text);
         assert_eq!(edits.hint, None);
         let graph = loose.bench.graph();
-        assert_eq!(graph.nodes().len(), nodes + 4, "no stick and no NeuroNode");
-        assert_eq!(drawings(graph, list), [copies[0], first]);
+        assert_eq!(graph.nodes().len(), nodes + 4, "no stick");
+        assert_eq!(graph.layers(), [copies[0], first]);
         let formula = |node| synapse(&loose.bench, node).slots.formula("PositionX");
         assert!(formula(copies[0]).is_some() && formula(first).is_none());
 
@@ -815,7 +696,7 @@ mod tests {
         loose.graph().0.remove_node(first).unwrap();
         let (_, again) = loose.paste(&text);
         let graph = loose.bench.graph();
-        assert_eq!(drawings(graph, list), [again[0], copies[0]]);
+        assert_eq!(graph.layers(), [again[0], copies[0]]);
     }
 
     #[test]
@@ -823,7 +704,7 @@ mod tests {
         let mut loose = Loose::new();
         for (node, said) in [(loose.second, true), (loose.synapse, false)] {
             loose.bench.document.selected.pick(None);
-            let sources = [loose.stick, node, loose.neuronode].map(Source::Node);
+            let sources = [loose.stick, node].map(Source::Node);
             loose.bench.document.select_all(sources);
             let edits = loose.bench.frame(vec![eframe::egui::Event::Copy]);
             assert_eq!(edits.hint.is_some(), said, "{:?}", edits.hint);

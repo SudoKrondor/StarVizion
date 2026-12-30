@@ -3,12 +3,11 @@
 //! D26, D29, D75).
 //!
 //! Wires are checked as they are added: an output into an input of the same type, one wire per
-//! input, no loops. Only a NeuroNode's Draw input takes any number of wires: they are its list of
-//! drawings, in the order of [`Graph::wires`], the first in front (D74). A Synapse, Engram, Kinesis, Glia or NeuroNode is in a graph at most once; to use one twice,
-//! duplicate it.
+//! input, no loops. Only where a Synapse takes plugins is there any number of wires. A Synapse, Engram, Kinesis or
+//! Glia is in a graph at most once; to use one twice, duplicate it.
 //!
-//! The Vizlet node is implied, never stored as a node: its layer pins are [`Graph::layers`], and
-//! formulas read its size by name, without a wire (D66).
+//! The Vizlet node is implied, never stored as a node: the drawings plugged into it are [`Graph::layers`], not
+//! wires (D109), and formulas read its size by name, without a wire (D66).
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -18,18 +17,17 @@ use serde::{Deserialize, Serialize};
 
 use crate::plugin_node::TriggerId;
 use crate::{
-    DeviceIdentity, DeviceNode, EngramId, GLIA_GROUPS, GliaId, KinesisId, Library, NeuroNodeId,
-    OldSignalId, PinId, PluginNode, Replacement, Signal, SignalKind, SynapseId, SynapsePin,
-    ValueType, replacement,
+    DeviceIdentity, DeviceNode, EngramId, GLIA_GROUPS, GliaId, KinesisId, Library, OldSignalId,
+    PinId, PluginNode, Replacement, Signal, SignalKind, SynapseId, SynapsePin, ValueType,
+    replacement,
 };
 
-/// The graph of one Vizlet. The Vizlet node itself is implied: its layer pins are [`Graph::layers`].
+/// The graph of one Vizlet. The Vizlet node itself is implied: what is plugged into it is [`Graph::layers`].
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Graph {
     pub(crate) nodes: Vec<Node>,
-    /// The order of those into one NeuroNode is the order of its drawings, first = in front.
     pub(crate) wires: Vec<Wire>,
-    /// NeuroNode nodes, first = top (frontmost) layer.
+    /// The Synapses and Engrams plugged straight into the Vizlet, first = in front.
     pub(crate) layers: Vec<NodeId>,
     pub(crate) cortexes: Vec<Cortex>,
     /// The devices others took the place of, once for all the nodes they were on (D65).
@@ -156,7 +154,7 @@ impl RowsView {
     }
 }
 
-/// What a node is. Synapses, Engrams, Kineses, Glias and NeuroNodes are referred to by id; a device and a
+/// What a node is. Synapses, Engrams, Kineses and Glias are referred to by id; a device and a
 /// plugin are stored in the graph itself.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -169,15 +167,14 @@ pub enum NodeKind {
     Engram(EngramId),
     Kinesis(KinesisId),
     Glia(GliaId),
-    NeuroNode(NeuroNodeId),
 }
 
 /// A pin on a node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Port {
-    /// The node's one fixed pin: a plugin, an Engram's visual object, a Kinesis, a Glia, a
-    /// Synapse's Draw output or a NeuroNode's Draw input.
+    /// The node's one fixed pin, an output: a plugin, an Engram's visual object, a Kinesis, a Glia or a
+    /// Synapse's drawing.
     Fixed,
     /// Where a Synapse takes its one Kinesis, an input. It is no [`PinId`]: every Synapse has it.
     Kinesis,
@@ -215,7 +212,7 @@ pub struct Wire {
 pub struct CortexId(pub(crate) u32);
 
 /// Nodes of a graph under one name, which draws nothing itself (D75). A node is in at most one Cortex, Cortexes
-/// do not nest, and no NeuroNode is in one.
+/// do not nest.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Cortex {
     pub(crate) id: CortexId,
@@ -263,6 +260,7 @@ impl Graph {
         &self.wires
     }
 
+    /// The Synapses and Engrams whose drawings the Vizlet shows, first = in front.
     pub fn layers(&self) -> &[NodeId] {
         &self.layers
     }
@@ -289,8 +287,7 @@ impl Graph {
     ///
     /// # Errors
     ///
-    /// [`GraphError::AlreadyInGraph`] if the Synapse, Engram, Kinesis, Glia or NeuroNode is already in
-    /// this graph.
+    /// [`GraphError::AlreadyInGraph`] if the Synapse, Engram, Kinesis or Glia is already in this graph.
     pub fn add_node(
         &mut self,
         kind: NodeKind,
@@ -321,18 +318,6 @@ impl Graph {
             folded,
         });
         Ok(id)
-    }
-
-    /// The drawings on the NeuroNode at `node`, first = in front.
-    pub fn drawings(&self, node: NodeId) -> impl Iterator<Item = Endpoint> {
-        let list = Endpoint {
-            node,
-            port: Port::Fixed,
-        };
-        self.wires
-            .iter()
-            .filter(move |wire| wire.to == list)
-            .map(|wire| wire.from)
     }
 
     /// The Kinesis plugged into the Synapse at `synapse`: its node.
@@ -373,39 +358,12 @@ impl Graph {
             .map(|wire| wire.to.node)
     }
 
-    /// Moves the drawing from `from` to place `to` in the list of the NeuroNode at `node`, the
-    /// last place if there are fewer. Returns whether the order changed.
-    pub fn move_drawing(&mut self, node: NodeId, from: Endpoint, to: usize) -> bool {
-        let mut order: Vec<Endpoint> = self.drawings(node).collect();
-        let Some(old) = order.iter().position(|&drawing| drawing == from) else {
-            return false;
-        };
-        let to = to.min(order.len() - 1);
-        if old == to {
-            return false;
-        }
-        order.remove(old);
-        order.insert(to, from);
-        let list = Endpoint {
-            node,
-            port: Port::Fixed,
-        };
-        let places = self.wires.iter_mut().filter(|wire| wire.to == list);
-        for (wire, from) in places.zip(order) {
-            wire.from = from;
-        }
-        true
-    }
-
-    /// Wires an output into an input. In a NeuroNode's list, a Synapse's drawing lands just above
-    /// the topmost Engram, so nothing plugged straight in hides it, and an Engram at the bottom
-    /// (D74).
+    /// Wires an output into an input. What goes into the Vizlet node is no wire: see [`Graph::add_layer`].
     ///
     /// # Errors
     ///
     /// Refused, with the nodes named, if either end is not a pin of that kind, the types differ,
-    /// the input already has a wire, the NeuroNode already has that drawing, or the wire would
-    /// close a loop.
+    /// the input already has a wire, or the wire would close a loop.
     pub fn connect(
         &mut self,
         from: Endpoint,
@@ -425,14 +383,7 @@ impl Graph {
         if to.port == Port::Plugin {
             self.plugin_fits(from, to.node, library)?;
         }
-        let is_list = self.is_list(to);
-        if is_list && self.drawings(to.node).any(|drawing| drawing == from) {
-            return Err(GraphError::AlreadyDrawn {
-                drawing: self.label(from.node, library),
-                node: self.label(to.node, library),
-            });
-        }
-        if !is_list && self.wires.iter().any(|wire| wire.to == to) {
+        if !is_list(to) && self.wires.iter().any(|wire| wire.to == to) {
             return Err(GraphError::InputTaken {
                 node: self.label(to.node, library),
             });
@@ -442,25 +393,8 @@ impl Graph {
                 nodes: path.into_iter().map(|id| self.label(id, library)).collect(),
             });
         }
-        let at = if is_list && !self.is_engram(from.node) {
-            self.wires
-                .iter()
-                .position(|wire| wire.to == to && self.is_engram(wire.from.node))
-        } else {
-            None
-        };
-        self.wires
-            .insert(at.unwrap_or(self.wires.len()), Wire { from, to });
+        self.wires.push(Wire { from, to });
         Ok(())
-    }
-
-    /// Whether `to` takes a list: a NeuroNode's Draw input, or a Synapse's plugins.
-    fn is_list(&self, to: Endpoint) -> bool {
-        to.port == Port::Plugin
-            || to.port == Port::Fixed
-                && self
-                    .node(to.node)
-                    .is_some_and(|node| matches!(node.kind, NodeKind::NeuroNode(_)))
     }
 
     /// Refuses the plugin at `from` on the Synapse at `synapse` if one of the same plugin is
@@ -505,7 +439,7 @@ impl Graph {
     }
 
     /// Plugs an output into an input, replacing whatever was plugged in there (D43), or adds it
-    /// to a NeuroNode's list, which replaces nothing. Returns the wire it replaced.
+    /// to a Synapse's plugins, which replaces nothing. Returns the wire it replaced.
     ///
     /// # Errors
     ///
@@ -518,7 +452,7 @@ impl Graph {
         library: &Library,
     ) -> Result<Option<Wire>, GraphError> {
         let taken = self.wires.iter().position(|wire| wire.to == to);
-        let Some(index) = taken.filter(|_| !self.is_list(to)) else {
+        let Some(index) = taken.filter(|_| !is_list(to)) else {
             return self.connect(from, to, library).map(|()| None);
         };
         let old = self.wires.remove(index);
@@ -529,7 +463,7 @@ impl Graph {
         Ok(Some(old))
     }
 
-    /// Takes one wire off, such as one drawing out of a NeuroNode's list. Returns whether the
+    /// Takes one wire off, such as one plugin off a Synapse. Returns whether the
     /// graph had it.
     pub fn unplug(&mut self, wire: Wire) -> bool {
         let before = self.wires.len();
@@ -538,14 +472,15 @@ impl Graph {
     }
 
     /// Takes the wire off an input that holds one, returning it; `None` if the input had none.
-    /// For a NeuroNode's list, see [`Graph::unplug`].
+    /// For a Synapse's plugins, see [`Graph::unplug`].
     pub fn disconnect(&mut self, to: Endpoint) -> Option<Wire> {
         let index = self.wires.iter().position(|wire| wire.to == to)?;
         Some(self.wires.remove(index))
     }
 
     /// Takes off every wire into or out of one pin of a Synapse: one it no longer has, or whose
-    /// type changed. Returns whether any wire went. A graph without that Synapse is left as it is.
+    /// type changed. With its drawing it goes off the Vizlet's list too. Returns whether any went.
+    /// A graph without that Synapse is left as it is.
     pub fn remove_pin_wires(&mut self, synapse: SynapseId, port: Port) -> bool {
         let Some(node) = self
             .nodes
@@ -558,11 +493,12 @@ impl Graph {
         let pin = Endpoint { node, port };
         let before = self.wires.len();
         self.wires.retain(|wire| wire.from != pin && wire.to != pin);
-        before != self.wires.len()
+        let was_shown = port == Port::Fixed && self.remove_layer(node);
+        was_shown || before != self.wires.len()
     }
 
     /// Takes a node out of this graph with its wires and its layer, and out of its Cortex, which goes with its
-    /// last node. A Synapse, Engram, Kinesis, Glia or NeuroNode stays in the library, to be used again.
+    /// last node. A Synapse, Engram, Kinesis or Glia stays in the library, to be used again.
     ///
     /// # Errors
     ///
@@ -707,21 +643,61 @@ impl Graph {
         }
     }
 
-    /// Sets the layer order, first = top.
+    /// Puts the drawing of the node `id` on the Vizlet's list (D74, D109). A Synapse's lands just above the topmost
+    /// Engram, so nothing plugged straight in hides it, and an Engram's at the bottom.
     ///
     /// # Errors
     ///
-    /// If a node is not a NeuroNode in this graph, or appears twice.
+    /// Refused, with the node named, if it gives no drawing or is on the list already.
+    pub fn add_layer(&mut self, id: NodeId, library: &Library) -> Result<(), GraphError> {
+        self.check_draws(id, library)?;
+        if self.layers.contains(&id) {
+            return Err(GraphError::AlreadyALayer {
+                node: self.label(id, library),
+            });
+        }
+        let topmost_engram = if self.is_engram(id) {
+            None
+        } else {
+            (self.layers.iter()).position(|&layer| self.is_engram(layer))
+        };
+        let at = topmost_engram.unwrap_or(self.layers.len());
+        self.layers.insert(at, id);
+        Ok(())
+    }
+
+    /// Moves the drawing of the node `id` to place `to` in the Vizlet's list, the last place if there are fewer.
+    /// Returns whether the order changed.
+    pub fn move_layer(&mut self, id: NodeId, to: usize) -> bool {
+        let Some(old) = self.layers.iter().position(|&layer| layer == id) else {
+            return false;
+        };
+        let to = to.min(self.layers.len() - 1);
+        if old == to {
+            return false;
+        }
+        self.layers.remove(old);
+        self.layers.insert(to, id);
+        true
+    }
+
+    /// Takes the drawing of the node `id` off the Vizlet's list; the node stays. Returns whether it was on it.
+    pub fn remove_layer(&mut self, id: NodeId) -> bool {
+        let before = self.layers.len();
+        self.layers.retain(|&layer| layer != id);
+        before != self.layers.len()
+    }
+
+    /// Sets the Vizlet's whole list, first = in front.
+    ///
+    /// # Errors
+    ///
+    /// If a node gives no drawing, or appears twice. Nothing is changed then.
     pub fn set_layers(&mut self, layers: Vec<NodeId>, library: &Library) -> Result<(), GraphError> {
         for (index, &id) in layers.iter().enumerate() {
-            let node = self.node(id).ok_or(GraphError::UnknownNode(id))?;
-            if !matches!(node.kind, NodeKind::NeuroNode(_)) {
-                return Err(GraphError::NotANeuroNode {
-                    node: self.label(id, library),
-                });
-            }
+            self.check_draws(id, library)?;
             if layers[..index].contains(&id) {
-                return Err(GraphError::RepeatedLayer {
+                return Err(GraphError::AlreadyALayer {
                     node: self.label(id, library),
                 });
             }
@@ -730,11 +706,29 @@ impl Graph {
         Ok(())
     }
 
+    /// Refuses a node whose drawing cannot go into the Vizlet.
+    fn check_draws(&self, id: NodeId, library: &Library) -> Result<(), GraphError> {
+        let node = self.node(id).ok_or(GraphError::UnknownNode(id))?;
+        let port = Port::Fixed;
+        match node.kind {
+            NodeKind::Synapse(_) | NodeKind::Engram(_) => {
+                self.output_type(Endpoint { node: id, port }, library)?;
+                Ok(())
+            }
+            NodeKind::Device(_)
+            | NodeKind::Plugin(_)
+            | NodeKind::Kinesis(_)
+            | NodeKind::Glia(_) => Err(GraphError::NotADrawing {
+                node: self.label(id, library),
+            }),
+        }
+    }
+
     /// Puts `members` under one name, in a new, open Cortex.
     ///
     /// # Errors
     ///
-    /// If a member is not in this graph, is a NeuroNode or is in a Cortex already. Nothing is changed then.
+    /// If a member is not in this graph, or is in a Cortex already. Nothing is changed then.
     pub fn add_cortex(
         &mut self,
         name: &str,
@@ -743,12 +737,7 @@ impl Graph {
         library: &Library,
     ) -> Result<CortexId, GraphError> {
         for &id in &members {
-            let node = self.node(id).ok_or(GraphError::UnknownNode(id))?;
-            if matches!(node.kind, NodeKind::NeuroNode(_)) {
-                return Err(GraphError::NotInACortex {
-                    node: self.label(id, library),
-                });
-            }
+            self.node(id).ok_or(GraphError::UnknownNode(id))?;
             if let Some(cortex) = self.cortex_of(id) {
                 return Err(GraphError::AlreadyInACortex {
                     node: self.label(id, library),
@@ -870,7 +859,7 @@ impl Graph {
         Some(graph)
     }
 
-    /// How a node is named in a message: a Synapse, Engram, Kinesis, Glia or NeuroNode by its name, a
+    /// How a node is named in a message: a Synapse, Engram, Kinesis or Glia by its name, a
     /// device by the user's name for it, else its model.
     pub fn label(&self, id: NodeId, library: &Library) -> String {
         let Some(node) = self.node(id) else {
@@ -892,9 +881,6 @@ impl Graph {
             NodeKind::Glia(item) => library
                 .glia(*item)
                 .map_or_else(|| format!("missing Glia {item}"), |g| g.name.clone()),
-            NodeKind::NeuroNode(item) => library
-                .neuronode(*item)
-                .map_or_else(|| format!("missing NeuroNode {item}"), |n| n.name.clone()),
         }
     }
 
@@ -964,7 +950,6 @@ impl Graph {
             .node(end.node)
             .ok_or(GraphError::UnknownNode(end.node))?;
         let found = match (&node.kind, end.port) {
-            (NodeKind::NeuroNode(_), Port::Fixed) => Some(PinType::Object),
             (NodeKind::Synapse(_), Port::Kinesis) => Some(PinType::Kinesis),
             (NodeKind::Synapse(_), Port::Glia) => Some(PinType::Glia),
             (NodeKind::Synapse(_), Port::Plugin) => Some(PinType::Plugin),
@@ -1008,6 +993,11 @@ impl Graph {
     }
 }
 
+/// Whether `to` takes any number of wires: a Synapse's plugins.
+fn is_list(to: Endpoint) -> bool {
+    to.port == Port::Plugin
+}
+
 /// What a Signal of this kind carries.
 fn value_of(kind: SignalKind) -> PinType {
     PinType::Value(match kind {
@@ -1020,7 +1010,7 @@ fn value_of(kind: SignalKind) -> PinType {
 /// [`Graph::label`] names them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GraphError {
-    /// A Synapse, Engram, Kinesis, Glia or NeuroNode used twice in one graph.
+    /// A Synapse, Engram, Kinesis or Glia used twice in one graph.
     AlreadyInGraph {
         node: String,
     },
@@ -1044,9 +1034,12 @@ pub enum GraphError {
     InputTaken {
         node: String,
     },
-    /// The NeuroNode's list already has this drawing.
-    AlreadyDrawn {
-        drawing: String,
+    /// The Vizlet's list already has the drawing of this node.
+    AlreadyALayer {
+        node: String,
+    },
+    /// Neither an Engram nor a Synapse, so nothing of it goes into the Vizlet.
+    NotADrawing {
         node: String,
     },
     /// The Synapse already has a node of this plugin.
@@ -1058,16 +1051,6 @@ pub enum GraphError {
     /// the nodes that cannot be ordered (the loop and whatever it feeds).
     Loop {
         nodes: Vec<String>,
-    },
-    NotANeuroNode {
-        node: String,
-    },
-    RepeatedLayer {
-        node: String,
-    },
-    /// A node that cannot be in a Cortex: a NeuroNode.
-    NotInACortex {
-        node: String,
     },
     AlreadyInACortex {
         node: String,
@@ -1095,9 +1078,13 @@ impl fmt::Display for GraphError {
                 input,
             } => write!(f, "{from} gives {output}, but {to} takes {input}"),
             Self::InputTaken { node } => write!(f, "this input of {node} already has a wire"),
-            Self::AlreadyDrawn { drawing, node } => {
-                write!(f, "{drawing} is already plugged into {node}")
+            Self::AlreadyALayer { node } => {
+                write!(f, "{node} is already plugged into the Vizlet")
             }
+            Self::NotADrawing { node } => write!(
+                f,
+                "only an Engram or a Synapse goes into the Vizlet, and {node} is neither"
+            ),
             Self::PluginTwice { plugin, node } => {
                 write!(
                     f,
@@ -1105,11 +1092,6 @@ impl fmt::Display for GraphError {
                 )
             }
             Self::Loop { nodes } => write!(f, "a loop through {}", nodes.join(" → ")),
-            Self::NotANeuroNode { node } => write!(f, "{node} is not a NeuroNode, so not a layer"),
-            Self::RepeatedLayer { node } => write!(f, "{node} is listed as a layer twice"),
-            Self::NotInACortex { node } => {
-                write!(f, "{node} is a NeuroNode, which stays outside a Cortex")
-            }
             Self::AlreadyInACortex { node, cortex } => write!(
                 f,
                 "{node} is already in the Cortex \"{cortex}\", and a node can be in only one"

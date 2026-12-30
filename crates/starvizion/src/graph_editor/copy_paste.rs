@@ -23,7 +23,7 @@ const PASTE_HELP: &str = "Puts what was copied here";
 const NOTHING_COPIED: &str = "Copy something first: right-click a node or the title bar of a Cortex, \
                               or select it and press Ctrl+C";
 const CORTEX_ALONE: &str = "a Cortex is copied by itself: select only that Cortex, or only nodes";
-const NOT_THESE: &str = "a device, a NeuroNode and the Vizlet cannot be copied by themselves";
+const NOT_THESE: &str = "a device and the Vizlet cannot be copied by themselves";
 
 /// What was taken with Copy, as it was then.
 pub(super) struct Copied {
@@ -281,7 +281,7 @@ pub(super) mod tests {
 
     use eframe::egui::{Key, Modifiers, OutputCommand, PointerButton, Pos2, pos2, vec2};
     use starvizion_model::{
-        DeviceIdentity, DeviceNode, Endpoint, NodeId, NodeKind, Part, Port, SignalKind, VizletId,
+        DeviceIdentity, DeviceNode, Endpoint, NodeId, NodeKind, Part, SignalKind, VizletId,
         WindowPosition,
     };
 
@@ -415,10 +415,7 @@ pub(super) mod tests {
             closed.bench.frame(Vec::new());
         }
         let synapse = closed.synapse;
-        let drawn = |closed: &Closed| {
-            let mut drawings = closed.bench.graph().drawings(closed.neuronode);
-            drawings.any(|end| end.node == synapse)
-        };
+        let drawn = |closed: &Closed| closed.bench.layers().contains(&synapse);
         assert!(drawn(&closed));
         let document = &closed.bench.document;
         let bar = document.titles_place(synapse);
@@ -617,12 +614,12 @@ pub(super) mod tests {
     fn copy_takes_one_cortex_or_nodes_and_says_so_and_paste_only_what_was_copied_last() {
         let mut closed = with_its_kinesis();
         let (source, second) = (closed.source(), Source::Node(closed.second));
-        let [neuronode, stick] = [closed.neuronode, closed.stick].map(Source::Node);
+        let stick = Source::Node(closed.stick);
         let bench = &mut closed.bench;
         let before = bench.graph().clone();
         assert_eq!(bench.ctrl_c(&[]), (None, None));
         for (picked, why) in [
-            (vec![neuronode, stick, Source::Vizlet], NOT_THESE),
+            (vec![stick, Source::Vizlet], NOT_THESE),
             (vec![second, source], CORTEX_ALONE),
         ] {
             assert_eq!(bench.ctrl_c(&picked), (Some(why.to_owned()), None));
@@ -694,14 +691,6 @@ pub(super) mod tests {
             .bench
             .click_screen(find(&texts, "Copy").expect("it is there"));
         assert!(closed.bench.copied.is_some());
-        let port = Port::Fixed;
-        let node = closed.neuronode;
-        assert!(
-            closed
-                .bench
-                .graph()
-                .drawings(node)
-                .any(|end| end.port == port)
-        );
+        assert_eq!(closed.bench.layers(), [closed.synapse]);
     }
 }

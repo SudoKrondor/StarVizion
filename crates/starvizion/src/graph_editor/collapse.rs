@@ -186,7 +186,7 @@ pub(super) fn open_again(title: &str) -> Edits {
 }
 
 /// The output of `shown` its title bar draws: a Synapse's draw piece always, and the one piece of
-/// an Engram, a Kinesis, a Glia, a plugin or a NeuroNode while it is `collapsed`.
+/// an Engram, a Kinesis, a Glia or a plugin while it is `collapsed`.
 pub(super) fn header_piece(shown: &GraphNode, collapsed: bool) -> Option<usize> {
     if shown.synapse.is_some() {
         return shown
@@ -314,10 +314,10 @@ mod tests {
     #[test]
     fn a_collapsed_engram_keeps_its_piece_on_the_title_bar_and_it_still_plugs_in() {
         let mut bench = Bench::new();
-        let [_, engram, neuronode, _] = bench_nodes(&bench);
+        let [_, engram, ..] = bench_nodes(&bench);
         double_click_bar(&mut bench, engram);
         assert!(is_collapsed(&bench, engram));
-        let socket = bench.line(Source::Node(neuronode), 0).center();
+        let socket = bench.line(Source::Vizlet, 0).center();
         let piece = bench.piece_rect(NameField::Piece(out_pin(&bench, Source::Node(engram), 0)));
         let bar = frame(&bench, engram);
         assert!(
@@ -327,7 +327,7 @@ mod tests {
 
         bench.drag(piece.center(), socket);
 
-        assert_eq!(bench.drawings(neuronode), [engram]);
+        assert_eq!(bench.layers(), [engram]);
     }
 
     #[test]

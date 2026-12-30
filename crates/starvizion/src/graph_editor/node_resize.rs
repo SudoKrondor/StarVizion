@@ -14,7 +14,6 @@ use starvizion_model::{GraphSize, Section};
 
 use super::Viewer;
 use crate::graph_view::{GraphNode, Kind, Source};
-use crate::pieces;
 
 /// How far into a node's frame its edges can be grabbed. The frame's margin is wider, so no
 /// piece, slot or nib is under a grip.
@@ -23,11 +22,6 @@ const GRIP: f32 = 5.0;
 const CORNER: f32 = 12.0;
 /// The smallest size a drag asks for. What a node shows keeps it larger.
 const SMALLEST: Vec2 = vec2(60.0, 30.0);
-
-/// The narrowest a piece on a resized node gets, its name cut short.
-const SMALLEST_PIECE: f32 = 56.0;
-/// The most of a resized NeuroNode's width its layer piece takes from the list beside it.
-const PIECE_SHARE: f32 = 0.45;
 
 /// How wide a node is inside its frame until it is resized; `None` for one that fits its names.
 fn usual_width(kind: Kind) -> Option<f32> {
@@ -38,7 +32,7 @@ fn usual_width(kind: Kind) -> Option<f32> {
         Kind::Device => Some(298.0),
         Kind::Plugin => Some(300.0),
         Kind::Cortex => Some(340.0),
-        Kind::NeuroNode | Kind::Vizlet => None,
+        Kind::Vizlet => None,
     }
 }
 
@@ -53,7 +47,6 @@ pub(super) fn smallest_width(kind: Kind, folded: bool) -> f32 {
         Kind::Glia => 250.0,
         Kind::Device => 240.0,
         Kind::Plugin => 250.0,
-        Kind::NeuroNode => 160.0,
         Kind::Vizlet => 170.0,
         Kind::Cortex => 200.0,
     }
@@ -219,28 +212,6 @@ impl Viewer<'_> {
         // has only one of them.
         self.node_width(shown)
             .map_or(f32::INFINITY, |width| width - ui.spacing().item_spacing.x)
-    }
-
-    /// How wide the piece coming out of `shown`, called `label`, can be beside the node's list.
-    pub(super) fn piece_width(&self, ui: &Ui, shown: &GraphNode, label: &str) -> f32 {
-        let inner = self.inner_width(ui, shown);
-        if shown.inputs.is_empty() || !inner.is_finite() {
-            return inner;
-        }
-        let most = (inner * PIECE_SHARE).max(SMALLEST_PIECE);
-        pieces::natural_width(ui, label).min(most)
-    }
-
-    /// How wide the list on the left of `shown` is.
-    pub(super) fn list_width(&self, ui: &Ui, shown: &GraphNode) -> f32 {
-        let piece = shown.outputs.first();
-        let piece = piece.map_or(0.0, |pin| self.piece_width(ui, shown, &pin.label));
-        let inner = self.inner_width(ui, shown);
-        if inner.is_finite() {
-            inner - piece
-        } else {
-            inner
-        }
     }
 
     /// Makes the title bar of `shown`, its left at `left`, as wide as the node.

@@ -113,7 +113,7 @@ DO NOT:
 - Names of variables, types, functions and modules must be self-explanatory without reading the surrounding code.
   Follow Rust naming conventions (RFC 430): `snake_case` items, `UpperCamelCase` types, `SCREAMING_SNAKE_CASE`
   constants, no `get_` prefix on getters.
-- Use the product's own vocabulary as it is defined in the docs: Vizlet, NeuroNode, HoloFrame, StarCalc, provider.
+- Use the product's own vocabulary as it is defined in the docs: Vizlet, Synapse, Engram, HoloFrame, StarCalc, provider.
   Do not invent synonyms.
 - Domain-layer names (`model`, `starcalc`, `provider-api`) must not reference a specific game, platform, VR
   runtime or vendor. Game-specific code lives in a plugin.

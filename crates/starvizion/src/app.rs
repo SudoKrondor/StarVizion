@@ -2197,12 +2197,11 @@ mod tests {
         library.insert_engram(moved.clone());
         let mut vizlet = library.vizlet(id).unwrap().clone();
         let graph = &mut vizlet.graph;
-        let [engram, synapse, layer, second] = [0, 2, 1, 3].map(|at| graph.nodes()[at].id);
-        // WHY: the first two go in it, and the others would lie on its title bar.
+        let [engram, synapse, second] = [0, 1, 2].map(|at| graph.nodes()[at].id);
+        // WHY: the first two go in it, and the other would lie on its title bar.
         for (node, x, y) in [
             (engram, 0.0, 0.0),
             (synapse, 600.0, 0.0),
-            (layer, 600.0, 1500.0),
             (second, 1200.0, 1500.0),
         ] {
             graph.move_node(node, GraphPosition { x, y }).unwrap();
@@ -2277,22 +2276,10 @@ mod tests {
         bench.frame(Vec::new());
     }
 
-    /// Plugs what `synapse` draws into a new layer of the Vizlet.
+    /// Plugs what `synapse` draws into the Vizlet.
     fn show_what_it_draws(bench: &mut Bench, id: VizletId, synapse: NodeId) {
-        use starvizion_model::NeuroNode;
         change_graph(bench, id, |graph, library| {
-            let mut layer = NeuroNode::new("Shown");
-            layer.shown = true;
-            let kind = NodeKind::NeuroNode(layer.id());
-            library.insert_neuronode(layer);
-            let at = GraphPosition { x: 900.0, y: 0.0 };
-            let node = graph.add_node(kind, at, library).unwrap();
-            let [from, to] = [synapse, node].map(|node| Endpoint {
-                node,
-                port: Port::Fixed,
-            });
-            graph.connect(from, to, library).unwrap();
-            graph.set_layers(vec![node], library).unwrap();
+            graph.set_layers(vec![synapse], library).unwrap();
         });
     }
 
@@ -2376,7 +2363,7 @@ mod tests {
         rename(&mut bench, second, synapse);
         assert_eq!(bench.app.library.whole_vizlet(first).unwrap(), original);
         let changed = bench.app.library.whole_vizlet(second).unwrap();
-        rename(&mut bench, first, original.vizlet.graph.nodes()[2].id);
+        rename(&mut bench, first, original.vizlet.graph.nodes()[1].id);
         assert_eq!(bench.app.library.whole_vizlet(second).unwrap(), changed);
         assert_eq!(bench.saved(), saved);
     }
@@ -2953,10 +2940,10 @@ mod tests {
         goes_back(&mut bench, &before);
     }
 
-    /// A Vizlet whose one Engram goes through two Synapses into one shown NeuroNode, its graph's
+    /// A Vizlet whose one Engram goes through two Synapses into the Vizlet, its graph's
     /// tab open. Returns the Vizlet and the Engram.
     fn an_engram_through_two_synapses(bench: &mut Bench) -> (VizletId, EngramId) {
-        use starvizion_model::{Endpoint, NeuroNode, Port, Synapse};
+        use starvizion_model::{Endpoint, Port, Synapse};
         let id = bench.vizlet();
         bench.click("+ Engram");
         bench.press(Modifiers::NONE, Key::Escape);
@@ -2966,12 +2953,7 @@ mod tests {
         let NodeKind::Engram(engram) = vizlet.graph.nodes()[0].kind else {
             panic!("not an Engram");
         };
-        let at = GraphPosition { x: 0.0, y: 600.0 };
-        let mut neuronode = NeuroNode::new("Layer");
-        neuronode.shown = true;
-        let layer_id = NodeKind::NeuroNode(neuronode.id());
-        library.insert_neuronode(neuronode);
-        let layer = vizlet.graph.add_node(layer_id, at, library).unwrap();
+        let mut layers = Vec::new();
         let end = |node, port| Endpoint { node, port };
         // WHY: apart, as which of two nodes on one another is in front is not always the same.
         for (name, x) in [("First", 600.0), ("Second", 1200.0)] {
@@ -2986,11 +2968,9 @@ mod tests {
             graph
                 .connect(end(engram_node, Port::Fixed), end(node, object), library)
                 .unwrap();
-            graph
-                .connect(end(node, Port::Fixed), end(layer, Port::Fixed), library)
-                .unwrap();
+            layers.push(node);
         }
-        vizlet.graph.set_layers(vec![layer], library).unwrap();
+        vizlet.graph.set_layers(layers, library).unwrap();
         bench.app.vizlet_changed(vizlet, By::User);
         for _ in 0..4 {
             bench.frame(Vec::new());
@@ -3460,7 +3440,7 @@ mod tests {
             "folded to one line above them"
         );
         assert!(bench.has_text("PREVIEW"), "and the preview is there");
-        for gone in ["Engram alone", "Straight into a NeuroNode", "VIZLET"] {
+        for gone in ["Engram alone", "VIZLET"] {
             assert!(!bench.has_text(gone), "{gone}");
         }
 
@@ -3596,19 +3576,19 @@ mod tests {
         let tab = bench.app.graph_editor.focused_tab();
         let wires = |bench: &Bench| {
             let graph = &bench.app.library.vizlet(id).unwrap().graph;
-            graph.wires().len()
+            (graph.wires().len(), graph.layers().len())
         };
-        assert_eq!(wires(&bench), 4);
+        assert_eq!(wires(&bench), (2, 2));
         let editor = synapse_editor::editor_id(id, node);
         let tile = synapse_editor::tile_id(editor, "New Circle");
         let close = on_screen(&bench, tile.with("unplug"));
         click_at(&mut bench, close);
-        // WHY: a Synapse with nothing left to draw loses its Draw wire too, as with × on its node.
-        assert_eq!(wires(&bench), 2, "the other Synapse keeps both of its own");
+        // WHY: a Synapse with nothing left to draw goes off the Vizlet's list too, as with × on its node.
+        assert_eq!(wires(&bench), (1, 1), "the other Synapse keeps its own");
         assert!(bench.has_text("None yet"));
 
         bench.undo();
-        assert_eq!(wires(&bench), 4);
+        assert_eq!(wires(&bench), (2, 2));
         assert_eq!(bench.app.graph_editor.focused_tab(), tab);
     }
 
@@ -3760,12 +3740,12 @@ mod tests {
             let graph = &bench.app.library.vizlet(id).unwrap().graph;
             graph.wires().len()
         };
-        assert_eq!(wires(&bench), 4 + 2, "it is on the row already");
+        assert_eq!(wires(&bench), 2 + 2, "it is on the row already");
 
         bench.undo();
-        assert_eq!((wires(&bench), devices_on(&bench, id)), (4 + 1, 1));
+        assert_eq!((wires(&bench), devices_on(&bench, id)), (2 + 1, 1));
         bench.undo();
-        assert_eq!((wires(&bench), devices_on(&bench, id)), (4, 0));
+        assert_eq!((wires(&bench), devices_on(&bench, id)), (2, 0));
     }
 
     #[test]
@@ -4037,7 +4017,8 @@ mod tests {
         bench.press(Modifiers::COMMAND, Key::D);
         let after = graph(&bench);
         assert_eq!(after.nodes().len(), before.nodes().len() + 1);
-        assert_eq!(after.wires().len(), before.wires().len() + 2);
+        assert_eq!(after.wires().len(), before.wires().len() + 1);
+        assert_eq!(after.layers().len(), before.layers().len() + 1);
         bench.undo();
         assert_eq!(graph(&bench), before, "one step");
         bench.press(Modifiers::COMMAND, Key::Y);
@@ -4098,7 +4079,7 @@ mod tests {
         bench.frame(Vec::new());
         let pasted = bench.app.library.whole_vizlet(second).unwrap();
         let kinds = pasted.vizlet.graph.nodes().len();
-        assert_eq!(kinds, 4, "with the stick and a NeuroNode");
+        assert_eq!(kinds, 3, "with the stick");
         assert!(follows_the_stick(&mut bench, second));
         let picture = |bench: &Bench, id| bench.app.runtime.picture(id).unwrap().clone();
         assert_eq!(picture(&bench, second), picture(&bench, first));
@@ -4119,10 +4100,11 @@ mod tests {
         let (first, _) = an_engram_through_two_synapses(&mut bench);
         let graph = |bench: &Bench, id| bench.app.library.vizlet(id).unwrap().graph.clone();
         let mut vizlet = bench.app.library.vizlet(first).unwrap().clone();
-        let nodes = [0, 2, 1, 3].map(|at| vizlet.graph.nodes()[at].id);
-        // WHY: the first two go in it, and the others would lie on its title bar.
-        for (node, (x, y)) in
-            (nodes.into_iter()).zip([(0.0, 0.0), (600.0, 0.0), (0.0, 1500.0), (600.0, 1500.0)])
+        let nodes = [0, 1, 2].map(|at| vizlet.graph.nodes()[at].id);
+        // WHY: the first two go in it, and the other would lie on its title bar.
+        for (node, (x, y)) in nodes
+            .into_iter()
+            .zip([(0.0, 0.0), (600.0, 0.0), (600.0, 1500.0)])
         {
             let at = GraphPosition { x, y };
             vizlet.graph.move_node(node, at).unwrap();

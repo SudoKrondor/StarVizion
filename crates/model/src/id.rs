@@ -48,10 +48,6 @@ item_id!(
     GliaId
 );
 item_id!(
-    /// A NeuroNode's id.
-    NeuroNodeId
-);
-item_id!(
     /// A Vizlet's id.
     VizletId
 );

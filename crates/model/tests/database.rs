@@ -301,17 +301,12 @@ fn a_wire_from_a_trigger_reads_back_with_the_item_it_had() {
 }
 
 #[test]
-fn the_order_of_a_neuronodes_drawings_survives_a_restart() {
+fn the_order_of_what_a_vizlet_shows_survives_a_restart() {
     let folder = TempFolder::new();
     let mut whole = everything();
     let mut library = Library::default();
     library.load(whole.clone());
     let graph = &mut whole.vizlet.graph;
-    let layer = graph.layers()[0];
-    let fixed = |node| Endpoint {
-        node,
-        port: Port::Fixed,
-    };
     let engrams: Vec<NodeId> = graph
         .nodes()
         .iter()
@@ -320,19 +315,50 @@ fn the_order_of_a_neuronodes_drawings_survives_a_restart() {
         .take(3)
         .collect();
     for &engram in &engrams {
-        graph
-            .connect(fixed(engram), fixed(layer), &library)
-            .unwrap();
+        graph.add_layer(engram, &library).unwrap();
     }
-    assert!(graph.move_drawing(layer, fixed(engrams[2]), 0));
-    let order: Vec<Endpoint> = graph.drawings(layer).collect();
+    assert!(graph.move_layer(engrams[2], 0));
+    let order = graph.layers().to_vec();
     assert_eq!(order.len(), 4, "the Synapse and three Engrams");
 
     save(&folder.database(), &[&whole]);
 
     let read = read(&folder.database(), &whole);
-    let read: Vec<Endpoint> = read.vizlet.graph.drawings(layer).collect();
-    assert_eq!(read, order);
+    assert_eq!(read.vizlet.graph.layers(), order);
+    assert_eq!(read.copy("A copy").vizlet.graph.layers(), order);
+}
+
+#[test]
+fn a_vizlet_from_before_loses_its_neuronode_and_opens_with_the_rest() {
+    let folder = TempFolder::new();
+    let path = &folder.database();
+    let stick = StickDot::new();
+    save(path, &[&stick.whole()]);
+    let connection = rusqlite::Connection::open(path).unwrap();
+    connection.execute_batch(BEFORE_NO_NEURONODES).unwrap();
+    connection
+        .execute_batch(
+            "UPDATE nodes SET layer = NULL;
+             INSERT INTO nodes (item_id, number, kind, part_id, name, x, y, rows_view, layer)
+                 SELECT id, 99, 'neuronode', 'a-neuronode', 'Stick Dot', 200, 10, 'all', 0 FROM items;
+             INSERT INTO neuronodes SELECT id, 99, 1 FROM items;
+             INSERT INTO wires (item_id, position, from_node, from_port, to_node, to_port)
+                 SELECT item_id, 99, number, 'fixed', 99, 'fixed' FROM nodes WHERE kind = 'synapse';
+             INSERT INTO items (id, section, kind, name, created_at, changed_at)
+                 VALUES ('a-card', 'library', 'neuronode', 'Stick Dot', '', '');",
+        )
+        .unwrap();
+    drop(connection);
+
+    let mut before = stick.whole();
+    before
+        .vizlet
+        .graph
+        .set_layers(Vec::new(), &Library::default())
+        .unwrap();
+    let after = read(path, &stick.whole());
+    assert_eq!(after, before, "every other node, and nothing on its list");
+    assert!(Database::open(path).unwrap().saved().unwrap().is_empty());
 }
 
 #[test]
@@ -497,6 +523,18 @@ fn a_database_from_a_newer_starvizion_is_refused_and_left_as_it_is() {
     let app_version = "7.0.0".to_owned();
     assert_eq!(refused, DatabaseError::NewerVersion { app_version });
 }
+
+/// Takes back what the script that took the NeuroNodes away did to the tables.
+const BEFORE_NO_NEURONODES: &str = "
+    DELETE FROM upgrades WHERE name = '0037__no_neuronodes';
+    CREATE TABLE neuronodes (
+        item_id TEXT    NOT NULL,
+        node    INTEGER NOT NULL,
+        shown   INTEGER NOT NULL CHECK (shown IN (0, 1)),
+        PRIMARY KEY (item_id, node),
+        FOREIGN KEY (item_id, node) REFERENCES nodes (item_id, number) ON DELETE CASCADE
+    ) STRICT;
+";
 
 /// Takes back what the script for the lock between Width and Height did to the tables.
 const BEFORE_LOCK: &str = "
@@ -704,6 +742,7 @@ fn save_in_layout_3(path: &Path, whole: &WholeVizlet) {
     save(path, &[whole]);
     let connection = Connection::open(path).unwrap();
     connection.execute_batch(BEFORE_GRADIENT).unwrap();
+    connection.execute_batch(BEFORE_NO_NEURONODES).unwrap();
     connection.execute_batch(BEFORE_PLUGINS).unwrap();
     connection.execute_batch(BEFORE_KINESIS).unwrap();
     connection
@@ -863,7 +902,6 @@ fn a_vizlet_of_layout_3_gets_the_switches_it_uses_on_and_loses_what_outputs_fed(
     let (speed, _, _) = synapse_with("Speed", &[]);
     let mut whole = StickDot::new().whole();
     whole.vizlet.graph = Graph::default();
-    whole.neuronodes.clear();
     whole.synapses = vec![size.clone(), shape.clone(), speed.clone()];
     whole.engrams = vec![bar, text, loose];
     let mut library = Library::default();
@@ -1161,6 +1199,7 @@ fn a_youtube_field_of_layout_13_goes_with_its_wire_and_nothing_else_does() {
     save(&path, &[&whole]);
     let connection = Connection::open(&path).unwrap();
     connection.execute_batch(BEFORE_GRADIENT).unwrap();
+    connection.execute_batch(BEFORE_NO_NEURONODES).unwrap();
     connection.execute_batch(BEFORE_PLUGINS).unwrap();
     let xy = whole.vizlet.graph.nodes()[1].id;
     let input = stick.synapse.inputs()[0].id();
@@ -1198,6 +1237,7 @@ fn an_outline_of_layout_12_is_a_whole_line_where_it_was_drawn_and_the_new_look_i
         save(&path, &[&whole]);
         let connection = Connection::open(&path).unwrap();
         connection.execute_batch(BEFORE_GRADIENT).unwrap();
+        connection.execute_batch(BEFORE_NO_NEURONODES).unwrap();
         connection.execute_batch(BEFORE_PLUGINS).unwrap();
         connection
             .execute_batch(
@@ -1244,6 +1284,7 @@ fn an_engram_of_layout_11_gets_its_starcalc_folded_and_a_custom_shape_keeps_its_
     save(&path, &[&whole]);
     let connection = Connection::open(&path).unwrap();
     connection.execute_batch(BEFORE_GRADIENT).unwrap();
+    connection.execute_batch(BEFORE_NO_NEURONODES).unwrap();
     connection.execute_batch(BEFORE_PLUGINS).unwrap();
     connection
         .execute_batch(
@@ -1360,6 +1401,7 @@ fn the_nodes_of_layout_10_keep_their_sizes_and_the_vizlet_node_fits_what_it_show
     save(&path, &[&whole]);
     let connection = Connection::open(&path).unwrap();
     connection.execute_batch(BEFORE_GRADIENT).unwrap();
+    connection.execute_batch(BEFORE_NO_NEURONODES).unwrap();
     connection.execute_batch(BEFORE_PLUGINS).unwrap();
     connection
         .execute_batch(
@@ -1390,6 +1432,7 @@ fn the_points_of_layout_9_stay_where_they_were_and_a_formula_on_one_reads_back()
     save(&path, &[&whole]);
     let connection = Connection::open(&path).unwrap();
     connection.execute_batch(BEFORE_GRADIENT).unwrap();
+    connection.execute_batch(BEFORE_NO_NEURONODES).unwrap();
     connection.execute_batch(BEFORE_PLUGINS).unwrap();
     connection
         .execute_batch(
@@ -1447,6 +1490,7 @@ fn a_text_of_layout_6_becomes_a_text_box_with_its_words_and_its_row() {
     save(&path, &[&whole]);
     let connection = Connection::open(&path).unwrap();
     connection.execute_batch(BEFORE_GRADIENT).unwrap();
+    connection.execute_batch(BEFORE_NO_NEURONODES).unwrap();
     connection.execute_batch(BEFORE_PLUGINS).unwrap();
     connection.execute_batch(BEFORE_KINESIS).unwrap();
     connection
@@ -1518,6 +1562,7 @@ fn a_vizlet_of_layout_5_reads_its_size_by_name_and_has_every_signal_on_a_row() {
     save(&path, &[&whole]);
     let connection = Connection::open(&path).unwrap();
     connection.execute_batch(BEFORE_GRADIENT).unwrap();
+    connection.execute_batch(BEFORE_NO_NEURONODES).unwrap();
     connection.execute_batch(BEFORE_PLUGINS).unwrap();
     connection.execute_batch(BEFORE_KINESIS).unwrap();
     connection
@@ -1625,6 +1670,7 @@ fn a_synapse_of_layout_8_that_placed_something_gets_a_kinesis_that_does_it_now()
     save(&path, &[&whole]);
     let connection = Connection::open(&path).unwrap();
     connection.execute_batch(BEFORE_GRADIENT).unwrap();
+    connection.execute_batch(BEFORE_NO_NEURONODES).unwrap();
     connection.execute_batch(BEFORE_PLUGINS).unwrap();
     connection.execute_batch(BEFORE_KINESIS).unwrap();
     connection
@@ -1770,9 +1816,6 @@ fn numbered(mut whole: WholeVizlet, number: u32) -> WholeVizlet {
     for engram in &mut whole.engrams {
         engram.name = format!("{number}");
     }
-    for neuronode in &mut whole.neuronodes {
-        neuronode.name = format!("{number}");
-    }
     whole
 }
 
@@ -1878,15 +1921,9 @@ fn a_duplicate_is_the_same_vizlet_with_parts_of_its_own() {
         original.synapses.len(),
         original.engrams.len(),
         original.kineses.len(),
-        original.neuronodes.len(),
     );
     assert_eq!(
-        (
-            copy.synapses.len(),
-            copy.engrams.len(),
-            copy.kineses.len(),
-            copy.neuronodes.len()
-        ),
+        (copy.synapses.len(), copy.engrams.len(), copy.kineses.len()),
         parts
     );
     let (graph, copied) = (&original.vizlet.graph, &copy.vizlet.graph);
@@ -1947,7 +1984,6 @@ fn one_of_each(whole: &WholeVizlet) -> Vec<Saved> {
         Part::Synapse(whole.synapses[0].clone()),
         Part::Engram(whole.engrams[0].clone()),
         Part::Kinesis(whole.kineses[0].clone()),
-        Part::NeuroNode(whole.neuronodes[0].clone()),
         Part::Plugin(SavedPlugin::new("Stream chat", youtube_node())),
     ];
     let parts = parts.map(|part| Saved::Part(Box::new(part.copy(part.name()))));
@@ -1957,15 +1993,13 @@ fn one_of_each(whole: &WholeVizlet) -> Vec<Saved> {
     each
 }
 
-/// A Cortex with every node of `whole` but the NeuroNode.
+/// A Cortex with every node of `whole`.
 fn everything_in_a_cortex(whole: &WholeVizlet) -> SavedCortex {
     let mut library = Library::default();
     library.load(whole.clone());
     let mut graph = whole.vizlet.graph.clone();
     graph.ungroup(graph.cortexes()[0].id());
-    let nodes = graph.nodes().iter();
-    let members = nodes.filter(|node| !matches!(node.kind, NodeKind::NeuroNode(_)));
-    let members = members.map(|node| node.id).collect();
+    let members = graph.nodes().iter().map(|node| node.id).collect();
     let at = GraphPosition { x: 12.5, y: -3.0 };
     let id = graph.add_cortex("Throttle", members, at, &library).unwrap();
     graph.close_cortex(id, at);
@@ -2000,13 +2034,13 @@ fn what_is_in_the_user_library_reads_back_and_is_none_of_the_users_vizlets() {
     assert_eq!(mine.len(), 1);
     assert_eq!(mine[0].id, vizlet.vizlet.id());
     let kinds: HashSet<SavedKind> = database.saved().unwrap().iter().map(|s| s.kind).collect();
-    assert_eq!(kinds.len(), 7);
+    assert_eq!(kinds.len(), 6);
     let summaries = database.saved().unwrap();
     let cortex = summaries.iter().find(|s| s.kind == SavedKind::Cortex);
     let cortex = cortex.unwrap();
     assert_eq!(
         *cortex,
-        library[6].summary(),
+        library[5].summary(),
         "with the counts of its parts"
     );
     let expected = PartCounts {
@@ -2027,7 +2061,7 @@ fn what_is_in_the_user_library_reads_back_and_is_none_of_the_users_vizlets() {
     engram.set_name("Another name");
     change(path, |autosave| autosave.saved_changed(engram.clone()));
     assert_eq!(saved_as(path, engram), *engram);
-    let cortex = &mut library[6];
+    let cortex = &mut library[5];
     cortex.set_name("Another Cortex");
     change(path, |autosave| autosave.saved_changed(cortex.clone()));
     assert_eq!(saved_as(path, cortex), *cortex);
@@ -2050,7 +2084,7 @@ fn deleting_in_the_user_library_leaves_the_vizlet_and_the_other_way_round() {
 
     change(path, |autosave| autosave.delete(library[0].id()));
     assert_eq!(read(path, &vizlet), vizlet);
-    assert_eq!(Database::open(path).unwrap().saved().unwrap().len(), 6);
+    assert_eq!(Database::open(path).unwrap().saved().unwrap().len(), 5);
 
     change(path, |autosave| autosave.delete(vizlet.vizlet.id()));
     for saved in &library[1..] {

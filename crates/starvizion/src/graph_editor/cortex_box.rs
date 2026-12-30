@@ -270,19 +270,18 @@ pub(super) mod tests {
 
     use super::super::cortex::tests::{bar, with_cortex};
     use super::super::tests::{Bench, axis_of, drop_zone, node_rect, out_pin, plug_engram, row};
-    use super::super::{DraggedPiece, NameField, NewNode};
+    use super::super::{DraggedPiece, NameField};
     use super::*;
     use crate::graph_view::{self, Kind, Piece};
     use crate::off_screen::tests::stand_in;
 
     /// The bench's Synapse, with its Engram, Position X and Position Y on an axis each of a stick outside, in the
-    /// closed Cortex "Dot" with that Engram and drawing into the NeuroNode.
+    /// closed Cortex "Dot" with that Engram and on the Vizlet's list.
     pub(in crate::graph_editor) struct Closed {
         pub(in crate::graph_editor) bench: Bench,
         pub(in crate::graph_editor) id: CortexId,
         pub(in crate::graph_editor) synapse: NodeId,
         engram: NodeId,
-        pub(in crate::graph_editor) neuronode: NodeId,
         pub(in crate::graph_editor) second: NodeId,
         pub(in crate::graph_editor) stick: NodeId,
     }
@@ -294,7 +293,7 @@ pub(super) mod tests {
 
     impl Closed {
         pub(in crate::graph_editor) fn new() -> Closed {
-            let (mut bench, id, [synapse, engram, neuronode, second]) = with_cortex();
+            let (mut bench, id, [synapse, engram, _, second]) = with_cortex();
             plug_engram(&mut bench, synapse);
             for (number, field) in [(1, "PositionX"), (2, "PositionY")] {
                 let dragged = bench.axis(number);
@@ -307,8 +306,7 @@ pub(super) mod tests {
             }
             let stick = bench.stick_node();
             let graph = &mut bench.document.vizlet.graph;
-            let (from, to) = (fixed(synapse), fixed(neuronode));
-            graph.connect(from, to, &bench.library).unwrap();
+            graph.add_layer(synapse, &bench.library).unwrap();
             for _ in 0..3 {
                 bench.frame(Vec::new());
             }
@@ -317,7 +315,6 @@ pub(super) mod tests {
                 id,
                 synapse,
                 engram,
-                neuronode,
                 second,
                 stick,
             };
@@ -415,7 +412,7 @@ pub(super) mod tests {
         assert!((closed.frame().min - frame.min).length() < 1.0);
         let snarl = &closed.bench.document.snarl;
         let shows = |source| snarl.node_ids().any(|(_, node)| node.source == source);
-        assert!(shows(closed.source()) && shows(Source::Node(closed.neuronode)));
+        assert!(shows(closed.source()) && shows(Source::Node(closed.second)));
         assert!(!shows(Source::Node(closed.synapse)) && !shows(Source::Node(closed.engram)));
         assert_eq!(closed.positions(), positions);
         closed.double_click(|closed| closed.frame().right_top() + vec2(-14.0, 14.0));
@@ -428,8 +425,7 @@ pub(super) mod tests {
     fn every_wire_across_the_edge_has_a_piece_named_after_where_it_goes_or_what_it_is() {
         let closed = Closed::new();
         let graph = &closed.bench.document.vizlet.graph;
-        let [synapse, neuronode] =
-            [closed.synapse, closed.neuronode].map(|node| graph.label(node, &closed.bench.library));
+        let synapse = graph.label(closed.synapse, &closed.bench.library);
         let [into, out] = closed.labels();
         let rows = ["Position X", "Position Y", "Kinesis"];
         assert_eq!(into, rows.map(|row| format!("{synapse}: {row}")));
@@ -438,7 +434,7 @@ pub(super) mod tests {
         assert_eq!((shown.kind, &shown.mark), (Kind::Cortex, &None));
         let view = shown.cortex.as_ref().unwrap();
         assert!(view.into[0].ends_with(&format!(" goes to Position X on {synapse}")));
-        assert_eq!(view.out, [format!("{synapse} goes into {neuronode}")]);
+        assert_eq!(view.out, [format!("{synapse} goes into the Vizlet")]);
         let wires = closed.bench.document.snarl.wires();
         let of_the_box = closed.input(0).node;
         let across = wires.filter(|(from, to)| from.node == of_the_box || to.node == of_the_box);
@@ -448,19 +444,19 @@ pub(super) mod tests {
     #[test]
     fn a_drawing_going_two_ways_has_two_pieces_and_one_plugged_in_nowhere_has_one() {
         let mut closed = Closed::new();
-        let second = closed.bench.add(NewNode::NeuroNode);
-        closed.bench.document.naming = None;
-        let (from, to) = (fixed(closed.synapse), fixed(second));
+        let from = fixed(closed.synapse);
         let (graph, library) = (
             &mut closed.bench.document.vizlet.graph,
-            &closed.bench.library,
+            &mut closed.bench.library,
         );
-        graph.connect(from, to, library).unwrap();
+        let edits = super::super::add_pin(graph, library, from, closed.second);
+        assert_eq!(edits.refused, None);
         closed.bench.frame(Vec::new());
         let name = closed.labels()[1][0].to_owned();
         assert_eq!(closed.labels()[1], [name.as_str(); 2]);
 
         let graph = &mut closed.bench.document.vizlet.graph;
+        assert!(graph.remove_layer(from.node));
         for wire in graph.wires().to_vec() {
             if wire.from == from {
                 graph.unplug(wire);
@@ -615,7 +611,7 @@ pub(super) mod tests {
         let (synapse, second) = (closed.synapse, closed.second);
         let goes_on = |wire: &Wire| wire.from == fixed(synapse) && wire.to.node == second;
         assert!(closed.wires().iter().any(goes_on));
-        assert_eq!(closed.labels()[1].len(), 2, "to the NeuroNode still, too");
+        assert_eq!(closed.labels()[1].len(), 2, "to the Vizlet still, too");
         super::super::tests::plug_kinesis(&mut closed.bench, second);
         closed.bench.frame(Vec::new());
         assert!(!closed.cortex().open);

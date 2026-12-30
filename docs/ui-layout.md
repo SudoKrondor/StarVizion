@@ -28,7 +28,7 @@ user's own copy.
 - **Left: Input sources.** Devices and Plugins as icons with their names. Drag one onto the graph for its node. Clicking
   a streaming plugin's icon opens its connection and Try buttons.
 - **Toolbar, one row:** + New Vizlet, + New Vizlet from template, then "Add to the graph:" + Engram, + Synapse, + Glia,
-  + Kinesis, + NeuroNode, Make Cortex. The tabs sit below it.
+  + Kinesis, Make Cortex. The tabs sit below it.
 - **Right:** Library, Selected Node, Vizlet Window. It starts folded, because most editing is on the nodes. Selected Node
   shows the same rows and values as the node.
 - **Zoom** from 20% to 150%, with a picker, − and +, and **Fit all** at the bottom right. The graph never moves or zooms
@@ -153,7 +153,7 @@ The main window has two views, switched at the top left: **Library** (the landin
 
 ## Top Bar
 
-- **No menus and no Save button.** Every change is saved the moment it is made: Vizlets, NeuroNodes, Synapses, HoloFrames and window positions ([Vizlet Persistence](holoframes-and-persistence.md#vizlet-persistence)). The top bar shows "All changes saved", "Saving…" while a change waits to be written, or "Not saved" with the reason on hover when a write failed ([how files are written](holoframes-and-persistence.md#vizlet-persistence), *2026-12-05*).
+- **No menus and no Save button.** Every change is saved the moment it is made: Vizlets, Synapses, Engrams, HoloFrames and window positions ([Vizlet Persistence](holoframes-and-persistence.md#vizlet-persistence)). The top bar shows "All changes saved", "Saving…" while a change waits to be written, or "Not saved" with the reason on hover when a write failed ([how files are written](holoframes-and-persistence.md#vizlet-persistence), *2026-12-05*).
 - **Undo / Redo** (Ctrl+Z / Ctrl+Y), history kept for the session: [below](#undo-and-redo).
 - **Mute** (*Refactor slice 44b, [D105](DECISIONS.md#d105-a-sound-is-an-engram-and-its-file-is-starvizions-own-copy)*), left of the gear: 🔊, or 🔇 and lit while every sound is muted, Listen included. It is remembered after a restart.
 - **Settings gear:** the [global settings](#global-settings) below.
@@ -209,7 +209,7 @@ One card per [HoloFrame](holoframes-and-persistence.md#holoframes): on/off for t
 What can be used again, as cards. The same panel is the first tab of the Editor's right pane, and all of that pane while no Vizlet is open.
 
 - **Filters:** **Vizlets**, **Nodes** or **Cortexes**, and **Template** or **User**. **Search library…** finds a part of a name.
-- **A card** shows the picture of a Vizlet, the shape of an Engram, or a line on what a Synapse, Kinesis or NeuroNode does; its kind at the top left; and its name.
+- **A card** shows the picture of a Vizlet, the shape of an Engram, or a line on what a Synapse, Kinesis or Glia does; its kind at the top left; and its name.
 - **To use one,** click its **+**, double-click it, or drag it to where it goes. That always makes a separate copy. A Vizlet goes on the Vizlets column or into the Editor, a node onto a graph. Anywhere else a short message says where it goes.
 - **"···"** on the user's own cards: **Rename…** and **Delete** (**Delete…** for a Vizlet, which asks first). Templates have no menu: they cannot be changed or deleted.
 - **To save one,** use **Save to Library** in a Vizlet card's "···" menu, in Selected Node, or in the menu of a right-click on a node (*Refactor slice 42a, 2026-12-29*). That menu saves only the node clicked, and with the right pane folded a line above the graph says that it is saved. A Synapse is saved without its Signals.
@@ -285,7 +285,7 @@ A tab dragged out of the tab bar floats, and dragging it back onto the tab bar d
 the only tab does not stay floating, and a floating tab docks by itself when the last docked one is closed (2026-12-25,
 Krondor found that the only tab could not be docked again).
 
-Nodes are wired left to right: **Device → Sensory Synapse** (or a **Motor Synapse**, which takes no data) **→ NeuroNode → Vizlet**, with **Engrams** (stored drawings, [D26](DECISIONS.md#d26-engrams-what-is-drawn-is-its-own-node-synapses-change-it-a-neuronode-is-a-blank-pane)) plugged into a Synapse's **Object** pins. A Synapse's **Draw** output goes into a NeuroNode or into another Synapse's Object pin, so Synapses chain (XY Position → Edge Warning → Stick Dot). An Engram can also go straight into a NeuroNode. The Vizlet node's input pins are its layers, top to bottom (Z-order: the top pin renders frontmost). Wire colours show the type: number, on/off, visual object (gold diamond) or layer. Toolbar buttons add Sensory Synapses, Motor Synapses, Engrams and NeuroNodes. Each node shows a one-line summary underneath, such as a Synapse's filled slots (`colour = …`) or an Engram's preset. A NeuroNode shows **LIVE** only when a Sensory Synapse (or a Signal) feeds it, otherwise **STATIC** ([NeuroNode Modes](vizlet-and-node-system.md#neuronode-modes)). A loop in the wiring is refused with an error.
+Nodes are wired left to right: **Device → Synapse → Vizlet**, with **Engrams** (stored drawings, [D26](DECISIONS.md#d26-engrams-what-is-drawn-is-its-own-node-synapses-change-it-a-neuronode-is-a-blank-pane)) plugged into a Synapse. A Synapse's drawing goes into the Vizlet node or into another Synapse, so Synapses chain (XY Position → Edge Warning). An Engram that is not animated can also go straight into the Vizlet node ([D109](DECISIONS.md#d109-no-neuronodes-drawings-go-straight-into-the-vizlet), *2026-12-30*). The Vizlet node lists what is plugged into it, top to bottom, the top one in front. Wire colours show the type. Each node shows a one-line summary underneath, such as an Engram's preset. A loop in the wiring is refused with an error.
 
 *Decided by Alan, 2026-12-12 ([D43](DECISIONS.md#d43-graph-connections-are-puzzle-pieces-a-pins-name-is-its-formula-name)), built 2026-12-16 (Render and editor slice 13c; renaming on the piece, slice 13d, 2026-12-17; dragging a pin into a formula dropped by [D48](DECISIONS.md#d48-the-synapse-node-engram-properties-box-outputs-box-fit-and-pixels)):* connections are puzzle pieces.
 
@@ -294,19 +294,17 @@ Nodes are wired left to right: **Device → Sensory Synapse** (or a **Motor Syna
   and in the hole. A piece's box is its colour taken well down, with the name in white; a filled hole shows the
   plugged piece's colour; an empty slot or a socket keeps its hole's outline, so it shows what fits. Nibs and colours, by what is carried: a Signal's number a
   round head in blue, on/off round in amber, text round in pink, a colour a teardrop in coral, an Engram a rounded
-  square head in green, a Synapse's drawing a rounded arrow head in purple, a NeuroNode's layer a gold double bump
-  (*Alan's "its own nib", settled 2026-12-16*). A slot takes the nib of what is plugged in.
+  square head in green, a Synapse's drawing a rounded arrow head in purple. A slot takes the nib of what is plugged in.
 - **Names.** Every piece shows its name: a Signal's is the name formulas read (`Axis1`,
-  `Roll`); an Engram, a Synapse's drawing and a NeuroNode's layer carry the item's name. A slot for an Engram or a
-  drawing shows what is plugged in, "Engram or Synapse" while empty; the Vizlet node's layers show their NeuroNodes.
+  `Roll`); an Engram and a Synapse's drawing carry the item's name. A slot for an Engram or a
+  drawing shows what is plugged in, "Engram or Synapse" while empty; the Vizlet node's lines show the drawings plugged into it.
 - **Sockets.** A Synapse ends in a drop zone, "drop here to attach" (*slice 41, [D102](DECISIONS.md#d102-the-synapse-node-one-drop-zone-and-copies-that-fold)*), which adds a notch for
-  what is let go on it; a NeuroNode's list ends in "drop an Engram or Synapse
-  here", and the Vizlet node's in "drop a NeuroNode here" (*D48, 2026-12-17*).
-- **Lists** (*built 2026-12-25, Refactor slice 8, [D74](DECISIONS.md#d74-a-neuronode-takes-any-number-of-drawings)*)**.** A NeuroNode's drawings and the Vizlet node's
-  NeuroNodes are lists, the top line in front. A line is dragged up or down on its node, outlined in orange, and the
+  what is let go on it; the Vizlet node's list ends in "drop an Engram or Synapse here".
+- **Lists** (*built 2026-12-25, Refactor slice 8, [D74](DECISIONS.md#d74-a-neuronode-takes-any-number-of-drawings); on the Vizlet node itself since slice 48, 2026-12-30, [D109](DECISIONS.md#d109-no-neuronodes-drawings-go-straight-into-the-vizlet)*)**.** The drawings plugged into
+  the Vizlet node are a list, the top line in front. A line is dragged up or down on the node, outlined in orange, and the
   picture follows at once. Dragged off its node, it is pulled off. × unplugs it.
 - **Plugging in.** Drag a wire from a nib, drag a piece by its name, or drag a plugin's icon from Input sources, and
-  let go on a slot or socket: a socket always adds a pin, a slot takes the piece in place of what it held, except on a NeuroNode, whose list it joins (a plugin
+  let go on a slot or socket: a socket always adds a pin, a slot takes the piece in place of what it held, except on the Vizlet node, whose list it joins (a plugin
   dropped on a Synapse's "drop here to attach" arrives as a new Plugin node left of the Synapse). One piece feeds any number of slots. A refused piece
   changes nothing; the reason shows above the graph.
 - **The Plugin node** (*built 2026-12-26, Refactor slice 13a, [D83](DECISIONS.md#d83-the-plugins-description-and-its-names-in-formulas)*)**.** Orange, tagged PLUGIN,
@@ -328,14 +326,13 @@ Nodes are wired left to right: **Device → Sensory Synapse** (or a **Motor Syna
 - **One "+ Synapse" button** adds an empty Synapse: Vizlet Width, Vizlet Height and the socket.
 - *Render and editor slice 13d, 2026-12-17 ([D48](DECISIONS.md#d48-the-synapse-node-engram-properties-box-outputs-box-fit-and-pixels)):*
   - **Kind tags.** After each node's title, in small spaced capitals as in Mockup E: DEVICE, SIGNAL (a YouTube
-    field, until slice 13a made it PLUGIN), ENGRAM, SYNAPSE, NEURONODE,
-    VIZLET. A NeuroNode keeps its LIVE or
-    STATIC badge after the tag. They replace the PLAIN, MOTOR and SENSORY badges.
-  - **Naming a new node.** + Synapse, + Engram and + NeuroNode open the new node's title for typing, its default
+    field, until slice 13a made it PLUGIN), ENGRAM, SYNAPSE,
+    VIZLET. They replace the PLAIN, MOTOR and SENSORY badges.
+  - **Naming a new node.** + Synapse, + Engram, + Kinesis and + Glia open the new node's title for typing, its default
     name selected: typing replaces it, Enter or a click elsewhere keeps it, Escape keeps the default.
   - **Renaming on the piece.** A click on a piece's name (a drag still takes it or pulls it off) opens the name for
-    typing, the same keys keeping or dropping it. A Signal's piece names the Signal on its device, a blank name giving it back its own (`Axis1`); an Engram's piece, a Synapse's drawing and a NeuroNode's
-    layer rename that item in this Vizlet (D44). A click on a
+    typing, the same keys keeping or dropping it. A Signal's piece names the Signal on its device, a blank name giving it back its own (`Axis1`); an Engram's piece and a Synapse's drawing
+    rename that item in this Vizlet (D44). A click on a
     filled slot renames the piece plugged into it.
 
 The text below describes what slice 3 built; where it differs, the list above holds.
@@ -358,12 +355,11 @@ The text below describes what slice 3 built; where it differs, the list above ho
   monitor, 10 pixels in and clear of a taskbar, in place of (200, 200), and the next one further down and to the left while another is there. It has an
   outline, which the round button "Show outline" on the Vizlet node, right after "Open when StarVizion starts", switches off.
 - **The toolbar's starting points:** **+ Synapse** is an empty Synapse (*since Render 13c; it replaced + Sensory
-  Synapse and + Motor Synapse*); **+ Engram** is an orange Circle preset (20 across); **+ NeuroNode**
-  is a shown, blank NeuroNode. New nodes are numbered within their Vizlet: "New Synapse", then "New Synapse 2"
+  Synapse and + Motor Synapse*); **+ Engram** is an orange Circle preset (20 across). New nodes are numbered within their Vizlet: "New Synapse", then "New Synapse 2"
   (*Krondor, 2026-12-24, Refactor slice 2*). Renaming a node to a name another node has is allowed. A node is added in the middle of the visible graph; a Signal where it is dropped.
-- **The Vizlet node's pins are its layers**, top first, plus one free pin. Wiring a NeuroNode's Layer output into a
-  pin puts it at that place (moving it if it was a layer already), and into the free pin puts it in front; taking the wire off removes the layer, not the
-  NeuroNode. Only a NeuroNode's Layer goes into the Vizlet node.
+- **The Vizlet node's lines are its layers**, the top one in front, with the socket under them. A Synapse let go on the node lands
+  above the Engrams and under the other Synapses, an Engram at the bottom, whichever line it is let go on
+  ([D74](DECISIONS.md#d74-a-neuronode-takes-any-number-of-drawings)). One that is there already is refused, and so are a Signal, a Kinesis, a Glia and a plugin. Taking a line off leaves its node on the graph.
 - **Wires.** A wire the model refuses (wrong type, a loop) is never drawn: the reason shows
   above the graph and in the Output Log. *Since Render 13c an input already wired takes the new piece instead.* It is not listed in Problems, which holds only what still needs fixing.
   Right-clicking a pin, or clicking a wire twice, takes wires off.
@@ -373,15 +369,15 @@ The text below describes what slice 3 built; where it differs, the list above ho
   A selected node lies in front of those that are not selected (*Krondor, 2026-12-29*). No node is moved aside for it, and a node being dragged stays in front until it is let go.
 - **Cortexes** (*built 2026-12-29, Refactor slice 34a*)**.** Make Cortex, in the toolbar, puts the selected nodes under one name, which is open for typing. See [Cortexes](#cortexes).
 - **Duplicate** (*built 2026-12-28, Refactor slice 38, [D97](DECISIONS.md#d97-a-node-can-be-duplicated-and-a-signal-dropped-on-another-takes-its-place)*)**.** Ctrl+D copies the selected nodes. A right-click on a node has
-  Duplicate too, with Copy and Save to Library under it (*Refactor slices 42b and 42a*), and so has Selected Node, for one node. Not a device, a NeuroNode or the Vizlet node. The copy lies just beside the original, is wired
+  Duplicate too, with Copy and Save to Library under it (*Refactor slices 42b and 42a*), and so has Selected Node, for one node. Not a device or the Vizlet node. The copy lies just beside the original, is wired
   in the same way, and the copies are selected. A copied Synapse draws at once, 20 pixels to the right and down of the original.
   A Cortex is duplicated with all that is in it (*Refactor slice 34c, 2026-12-29*).
 - **Copy and Paste** (*Refactor slices 34c, 2026-12-29, and 42b, 2026-12-30*) take a Cortex, or the selected nodes, to this Vizlet or another: Ctrl+C and Ctrl+V, Copy in the menu of a node or a Cortex, and Paste in the menu of the empty graph.
   For a Cortex see [Cortexes](#cortexes). Nodes keep their settings and the wires between them, and the device Signals that went into them come along, with the device's node if the Vizlet has none
-  ([D97](DECISIONS.md#d97-a-node-can-be-duplicated-and-a-signal-dropped-on-another-takes-its-place)). What the first Vizlet showed goes in front in the front NeuroNode of the other, or in a new one. An Engram, a Kinesis, a Glia or a plugin that was not selected stays
-  behind, and a line above the graph names it. Not a device, a NeuroNode or the Vizlet node by itself.
-- **Delete** (or Backspace) removes the selected nodes from this Vizlet's graph, with their wires. The Synapse, Engram or
-  NeuroNode stays in the User Library, to be used again. The Vizlet node cannot be deleted.
+  ([D97](DECISIONS.md#d97-a-node-can-be-duplicated-and-a-signal-dropped-on-another-takes-its-place)). What the first Vizlet showed goes in front in the other, in the order it had. An Engram, a Kinesis, a Glia or a plugin that was not selected stays
+  behind, and a line above the graph names it. Not a device or the Vizlet node by itself.
+- **Delete** (or Backspace) removes the selected nodes from this Vizlet's graph, with their wires. The Synapse or
+  Engram stays in the User Library, to be used again. The Vizlet node cannot be deleted.
   *Alan, 2026-12-06 ([D35](DECISIONS.md#d35-build-picks-inputs-name-themselves-names-are-unique-files-carry-two-versions)):* items are deleted for good only in the Library view, and that is final once StarVizion closes ([Undo](#undo-and-redo) brings a Vizlet back until then); the
   Template Library can never be deleted or changed.
 - **Zoom and place** (*built 2026-12-25, Refactor 26, [D61](DECISIONS.md#d61-the-graph-editor-input-sources-one-toolbar-row-a-folded-right-pane)*)**.** The zoom goes from 20% to 150%. Under the graph
@@ -396,7 +392,7 @@ The text below describes what slice 3 built; where it differs, the list above ho
   the node is out of view: the node then comes to the middle, or, if it is larger than the view, its top left corner shows.
   A node in a closed Cortex is found too: the Cortex opens, and stays open (*Refactor slice 34b, 2026-12-29*).
 - Each Synapse shows its filled slots underneath (`colour = …`, then its setting slots, `Width = …`), an Engram the
-  preset its shape was picked as (a Text box also its words), a hidden NeuroNode "hidden".
+  preset its shape was picked as (a Text box also its words).
 
 **Every Vizlet has a live window.** There is no separate preview in the app: the Vizlet's own window on the desktop updates live as the user edits ("every change is reflected immediately; no OK, no Apply"). The mockup's "Vizlet Preview" view only simulates those windows, because a browser has no desktop.
 
@@ -582,8 +578,7 @@ Edits whatever is selected on the graph:
 - **Synapse:** *since 2026-12-25 (Refactor slice 5):* its name, its **Variables**, and one formula field for each property row. The lists of pins are gone. *Before:* a Synapse with an Object pin has **What it changes**: one formula field each for X and Y (*on the Kinesis since Refactor slice 9*; each with a Units dropdown: Normalised or Pixels; *called Fit and Pixels, a button on the X and Y rows, from Render 13e, D48*), Rotation, Colour, Glow, Opacity and Text, then one for each setting of the shapes on its Object pins (*D33, 2026-12-06*), showing "keeps Engram value" while blank. *Krondor, 2026-12-21:* Text is a field only while a Text Engram reaches the Synapse (or its slot holds a formula); otherwise the row says that only a Text Engram draws words. On the Synapse node, a Text Engram's Text row is a main row after X, Y and Colour, never behind "+ More". Below it, an optional **Script**, run before the slots. Both follow [Expression Editing Design](#expression-editing-design) below. **Double-clicking a Synapse** opens the **Synapse editor** for longer scripts (the Synapse's locals, D29); simple formulas stay typed on the node or in this panel. *Alan, 2026-12-06 ([D34](DECISIONS.md#d34-panels-dock-tab-or-tear-off-the-synapse-editor-is-script-only)):* the Synapse editor is **script only** (no Visual mode). It shows the inputs with their live values, the locals and slot formulas in large boxes with syntax colouring and error marks, the live result of each line, and a side list of **blocks** (functions and snippets with short descriptions); double-clicking a block or dragging it in inserts it at the text cursor with fill-in placeholders (`clamp(value, min, max)`).
 - **Engram:** **What it draws** (shape, picked from the preset library, with its settings and, for advanced users, its formula; a Path's points placed in a small drawing area: *D33, 2026-12-06*), **Used by** (the Synapses it feeds, read-only), **Look** (fill, outline thickness, colour or a gradient, opacity, shown; the gradient editor is a bar with up to 5 stops, whose arrows are clicked to pick a colour, dragged to move and deleted to remove: *D33*) and **Effects** (glow, glow colour, edge fade, edge line, edge colour). These are base values; it has no pins. *Since Refactor slice 18a (2026-12-27)* there are no Effects here: they are on the Glia.
 - **Plugin** (*Refactor slice 13b, 2026-12-26*): the plugin's name and version, then the same groups and rows as on its node (each item's value live, a Showing's seconds or a history's lines, and its In Synapse switch), changed there too, and **Save to Library**. A plugin StarVizion does not have says it is not installed.
-- **NeuroNode:** the Live/Static mode (read-only), shown, and **Drawn by** (its drawings, top to bottom). It is a blank pane with no shape or look of its own.
-- **Vizlet node:** its name (editable), its layers top to bottom, and a link to the Vizlet Window tab.
+- **Vizlet node:** its name (editable), the drawings plugged into it top to bottom, and a link to the Vizlet Window tab.
 
 *Built 2026-12-05 (Render and editor slice 10, decided by Krondor). What it says of outputs and of editing the pins in this
 panel went with Refactor slice 5; an input is renamed or removed on the node:*
@@ -655,7 +650,7 @@ Right-clicking an active Vizlet's own overlay window — the floating window its
 
 *Since Refactor slice 5 (2026-12-25) "locals" are called **Variables**, a Synapse has no outputs, and "slots" are its property rows ([D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box), [D72](DECISIONS.md#d72-one-kind-of-synapse-and-only-its-drawing-comes-out)). The larger editing surface is the StarCalc area in the Engram and Synapse editors ([D76](DECISIONS.md#d76-starcalc-in-both-editors)). The two principles stand.*
 
-This applies wherever StarCalc is typed: a Synapse's Variables and property rows, in the right panel's Selected Node tab and the Synapse editor. NeuroNodes hold no expressions (D40).
+This applies wherever StarCalc is typed: a Synapse's Variables and property rows, in the right panel's Selected Node tab and the Synapse editor.
 
 Expression editing in StarVizion is designed around two principles, both drawn from the graphing-calculator UX pattern popularized by Desmos:
 
@@ -719,7 +714,7 @@ Opened from the settings gear in the top bar: Vizlet storage folder (default: St
 
 ## Mode-Based Visibility
 
-Vizlets can be configured to show or hide automatically based on what the player is doing in-game. This is a Vizlet-level setting, configured in the [Vizlet Window panel](#vizlet-window-panel) — not a per-NeuroNode setting.
+Vizlets can be configured to show or hide automatically based on what the player is doing in-game. This is a Vizlet-level setting, configured in the [Vizlet Window panel](#vizlet-window-panel) — not a setting of a node.
 
 ### Where Modes Come From
 
@@ -773,7 +768,7 @@ The user can always manually toggle any Vizlet on or off regardless of the detec
 
 A Cortex is a part of a graph under one name. It draws nothing itself and has no settings, so making one or taking it away changes nothing in the Vizlet.
 
-- **Making one** (*built, Refactor slice 34a*)**.** Select two nodes or more and press **Make Cortex**, which says how many it would take. A NeuroNode and the Vizlet node stay outside. A node is in one Cortex at most, and a Cortex is not in another.
+- **Making one** (*built, Refactor slice 34a*)**.** Select two nodes or more and press **Make Cortex**, which says how many it would take. The Vizlet node stays outside. A node is in one Cortex at most, and a Cortex is not in another.
 - **Its frame** (*built, 34a*) lies behind its nodes and goes around them as they move and grow. Its title bar has the name, which a double-click renames, **Collapse** (*34b*), and **Ungroup**, which takes the frame away and leaves the nodes and their wires. A drag on the bar moves all its nodes.
 - **Delete** on a selected Cortex deletes its nodes too.
 - **Closed** (*built 2026-12-29, Refactor slice 34b*)**,** by Collapse or a double-click on the frame's bar, it is one box in place of its nodes: its name, a small live picture of what goes out of it, and how many of each kind of node are in it. **Expand**, or a double-click on its bar, shows the nodes again, laid out as they were. It has no settings, and is moved and resized as any node; moving it moves its nodes along. If a device in it is missing or unplugged, or Signals wait for a match, the title says so, such as "1 missing".

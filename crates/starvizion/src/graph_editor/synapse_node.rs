@@ -266,7 +266,7 @@ impl Viewer<'_> {
                 pieces::show_within(ui, id, &pin.label, pin.nib, PinState::Piece, width);
             if shown.synapse.is_some() {
                 body.clone().on_hover_text(
-                    "Drag onto a NeuroNode, or onto another Synapse's Engram notches",
+                    "Drag onto the Vizlet node, or onto another Synapse's Engram notches",
                 );
             }
             if body.clicked()

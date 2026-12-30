@@ -10,9 +10,9 @@ use std::num::NonZeroU16;
 use starvizion_input::{SignalKind, SignalValue};
 use starvizion_model::{
     DeviceIdentity, DeviceNode, Endpoint, Engram, FIELD_POSITION_X, FIELD_POSITION_Y,
-    FIELD_ROTATION, Graph, GraphPosition, Join, Kinesis, Library, Local, Look, NeuroNode, NodeId,
-    NodeKind, Point, Port, Preset, Rgba, RowsView, Section, SignalNaming, Synapse, Template,
-    TextAlignment, TextGrowth, Units, Vizlet, WindowPosition, WindowSize,
+    FIELD_ROTATION, Graph, GraphPosition, Join, Kinesis, Library, Local, Look, NodeId, NodeKind,
+    Point, Port, Preset, Rgba, RowsView, Section, SignalNaming, Synapse, Template, TextAlignment,
+    TextGrowth, Units, Vizlet, WindowPosition, WindowSize,
 };
 
 use crate::arrangement::Arrangement;
@@ -28,7 +28,7 @@ use crate::{synapse_rows, youtube_chat};
 
 /// Which set of templates this is. Raise it with every change to one of them: only then are those in a database
 /// that has an older set replaced.
-pub const NUMBER: u32 = 1;
+pub const NUMBER: u32 = 2;
 
 /// Makes the template with this name.
 type Make = fn(&str) -> Template;
@@ -56,7 +56,7 @@ const NO_VENDOR: u16 = 0xFFFF;
 const ENGRAMS: f32 = 0.0;
 const SOURCES: f32 = 380.0;
 const SYNAPSES: f32 = 760.0;
-const LAYERS: f32 = 1260.0;
+const VIZLET: f32 = 1260.0;
 
 /// Every template, made now.
 pub fn all() -> Vec<Template> {
@@ -325,7 +325,7 @@ fn button_lights(name: &str) -> Template {
     )
 }
 
-/// Rings that fill the window: an Engram straight in the NeuroNode.
+/// Rings that fill the window: an Engram straight in the Vizlet.
 fn range_rings(name: &str) -> Template {
     let mut making = Making::new(name, (300.0, 300.0));
     let mut rings = grid("Rings", "Polar grid");
@@ -334,7 +334,7 @@ fn range_rings(name: &str) -> Template {
     making.done(&[rings], "Rings and spokes that fill the window.")
 }
 
-/// Dots that fill the window: an Engram straight in the NeuroNode.
+/// Dots that fill the window: an Engram straight in the Vizlet.
 fn dot_grid(name: &str) -> Template {
     let mut making = Making::new(name, (400.0, 240.0));
     let mut dots = grid("Dots", "Dot grid");
@@ -551,28 +551,18 @@ impl Making {
         self.library.insert_synapse(changed);
     }
 
-    /// Puts `drawings` on the Vizlet's one layer, the first in front.
+    /// Plugs `drawings` into the Vizlet, the first in front.
     fn done(mut self, drawings: &[NodeId], description: &str) -> Template {
-        let layer = NeuroNode::new(&format!("{} Layer", self.vizlet.name));
-        let kind = NodeKind::NeuroNode(layer.id());
-        self.library.insert_neuronode(layer);
         // WHY: with one drawing straight from its Engram there is nothing between them.
         let has_synapses = self.vizlet.graph.nodes().iter();
         let has_synapses = has_synapses
             .map(|node| &node.kind)
             .any(|kind| matches!(kind, NodeKind::Synapse(_)));
-        let x = if has_synapses { LAYERS } else { SOURCES };
-        let layer = self.add(kind, x, 0.0);
-        for &drawing in drawings {
-            self.connect(fixed(drawing), fixed(layer));
-        }
-        for (place, &drawing) in drawings.iter().enumerate() {
-            let graph = &mut self.vizlet.graph;
-            graph.move_drawing(layer, fixed(drawing), place);
-        }
-        let layers = self.vizlet.graph.set_layers(vec![layer], &self.library);
-        layers.expect("the NeuroNode was just added");
-        self.vizlet.graph.vizlet_node_position = GraphPosition { x, y: 260.0 };
+        let x = if has_synapses { VIZLET } else { SOURCES };
+        let graph = &mut self.vizlet.graph;
+        let layers = graph.set_layers(drawings.to_vec(), &self.library);
+        layers.expect("each gives a drawing");
+        graph.vizlet_node_position = GraphPosition { x, y: 0.0 };
         let id = self.vizlet.id();
         self.library.insert_vizlet(self.vizlet);
         let whole = self.library.whole_vizlet(id);
@@ -583,7 +573,7 @@ impl Making {
     }
 }
 
-/// The one output of an Engram, a Kinesis, a plugin or a Synapse, or the list of a NeuroNode.
+/// The one output of an Engram, a Kinesis, a plugin or a Synapse.
 fn fixed(node: NodeId) -> Endpoint {
     Endpoint {
         node,
@@ -760,16 +750,15 @@ mod tests {
     fn the_throttle_gauges_bar_is_one_path_and_its_marker_goes_through_a_synapse() {
         let used = Used::new("Throttle Gauge");
         let graph = &used.vizlet.graph;
-        let layer = graph.layers()[0];
         let mut paths = 0;
-        for from in graph.drawings(layer) {
-            let kind = &graph.node(from.node).unwrap().kind;
+        for &layer in graph.layers() {
+            let kind = &graph.node(layer).unwrap().kind;
             assert!(matches!(kind, NodeKind::Synapse(_)));
-            let engrams = synapse_rows::engrams_reaching(graph, from.node, &used.library);
+            let engrams = synapse_rows::engrams_reaching(graph, layer, &used.library);
             assert_eq!(engrams.len(), 1);
             paths += usize::from(engrams[0].preset() == "Path");
         }
-        assert_eq!((graph.drawings(layer).count(), paths), (2, 1));
+        assert_eq!((graph.layers().len(), paths), (2, 1));
     }
 
     #[test]
@@ -820,7 +809,7 @@ mod tests {
         });
         assert_eq!(
             (NUMBER, format!("{fingerprint:x}")),
-            (1, "fdd1b919b60732bb".to_owned()),
+            (2, "9d512d33d4f5ba12".to_owned()),
             "The templates, or what they are made of, changed. Raise NUMBER so they are replaced, and put both here"
         );
     }

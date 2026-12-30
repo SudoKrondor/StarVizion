@@ -45,7 +45,6 @@ pub(super) fn describe(cortex: &Cortex, all: &Described) -> GraphNode {
         title: cortex.name.clone(),
         tint: Tint::Cortex,
         kind: Kind::Cortex,
-        badge: None,
         summary: None,
         inputs: into.iter().map(|&way| all.pin_in(way, &into)).collect(),
         outputs: out.iter().map(|&way| all.pin_out(way)).collect(),
@@ -173,6 +172,7 @@ impl Described<'_> {
     fn where_out(&self, way: WayOut) -> String {
         match way {
             WayOut::Wire(wire) => self.where_to(wire),
+            WayOut::Vizlet(from) => format!("{} goes into the Vizlet", self.name(from)),
             WayOut::Drawing(from) => format!("{} is plugged in nowhere yet", self.name(from)),
         }
     }
@@ -186,7 +186,7 @@ fn kind_of(nib: Nib) -> &'static str {
         Nib::Kinesis => "Kinesis",
         Nib::Glia => "Glia",
         Nib::Plugin => "Plugin",
-        Nib::Drawing | Nib::Layer => "Drawing",
+        Nib::Drawing => "Drawing",
     }
 }
 

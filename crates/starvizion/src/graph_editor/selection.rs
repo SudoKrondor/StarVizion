@@ -362,19 +362,19 @@ mod tests {
     #[test]
     fn delete_takes_every_node_picked_with_shift() {
         let mut bench = Bench::new();
-        let [first, engram, neuronode, second] = bench_nodes(&bench);
-        bench.click_with(Modifiers::SHIFT, &[engram, neuronode]);
+        let [first, engram, glia, second] = bench_nodes(&bench);
+        bench.click_with(Modifiers::SHIFT, &[engram, glia]);
         bench.press_with(Key::Delete, Modifiers::NONE);
-        assert!(!bench.has(engram) && !bench.has(neuronode));
+        assert!(!bench.has(engram) && !bench.has(glia));
         assert!(bench.has(first) && bench.has(second));
     }
 
     #[test]
     fn nodes_picked_together_are_dragged_together() {
         let mut bench = Bench::new();
-        let [first, engram, neuronode, _] = bench_nodes(&bench);
-        let before = [first, engram, neuronode].map(|node| bench.at(node));
-        bench.click_with(Modifiers::SHIFT, &[engram, neuronode]);
+        let [first, engram, glia, _] = bench_nodes(&bench);
+        let before = [first, engram, glia].map(|node| bench.at(node));
+        bench.click_with(Modifiers::SHIFT, &[engram, glia]);
         let from = bench.bar_of(engram);
         bench.drag(from, from + vec2(60.0, 40.0));
         let moved = |at: usize, node| {
@@ -383,7 +383,7 @@ mod tests {
         };
         assert_eq!(moved(0, first), vec2(0.0, 0.0));
         assert!(moved(1, engram).x > 40.0, "{:?}", moved(1, engram));
-        assert!((moved(1, engram) - moved(2, neuronode)).length() < 0.01);
+        assert!((moved(1, engram) - moved(2, glia)).length() < 0.01);
     }
 
     #[test]
@@ -437,17 +437,17 @@ mod tests {
     #[test]
     fn a_click_with_ctrl_picks_a_node_too_and_a_second_one_leaves_it_out() {
         let mut bench = Bench::new();
-        let [first, engram, neuronode, _] = bench_nodes(&bench);
+        let [first, engram, glia, _] = bench_nodes(&bench);
         bench.click_screen(bench.bar_of(first));
-        bench.click_with(Modifiers::COMMAND, &[engram, neuronode]);
+        bench.click_with(Modifiers::COMMAND, &[engram, glia]);
         let picked = |bench: &Bench| bench.document.selected_nodes();
-        assert_eq!(picked(&bench), [first, engram, neuronode]);
+        assert_eq!(picked(&bench), [first, engram, glia]);
         bench.click_with(Modifiers::COMMAND, &[engram]);
-        assert_eq!(picked(&bench), [first, neuronode]);
-        bench.click_with(Modifiers::COMMAND, &[neuronode]);
+        assert_eq!(picked(&bench), [first, glia]);
+        bench.click_with(Modifiers::COMMAND, &[glia]);
         assert_eq!(bench.document.selected.last(), Some(Source::Node(first)));
 
-        bench.click_with(Modifiers::COMMAND, &[neuronode]);
+        bench.click_with(Modifiers::COMMAND, &[glia]);
         bench.click_screen(bench.bar_of(engram));
         assert_eq!(picked(&bench), [engram], "a plain click picks one alone");
     }
@@ -476,13 +476,13 @@ mod tests {
     #[test]
     fn a_node_dragged_that_is_not_selected_leaves_the_selected_ones_where_they_are() {
         let mut bench = Bench::new();
-        let [first, engram, neuronode, _] = bench_nodes(&bench);
-        bench.click_with(Modifiers::COMMAND, &[engram, neuronode]);
-        let before = [engram, neuronode].map(|node| bench.at(node));
+        let [first, engram, glia, _] = bench_nodes(&bench);
+        bench.click_with(Modifiers::COMMAND, &[engram, glia]);
+        let before = [engram, glia].map(|node| bench.at(node));
         let (from, at) = (bench.bar_of(first), bench.at(first));
         bench.drag(from, from + vec2(0.0, 40.0));
         assert_ne!(bench.at(first), at);
-        assert_eq!([engram, neuronode].map(|node| bench.at(node)), before);
+        assert_eq!([engram, glia].map(|node| bench.at(node)), before);
     }
 
     #[test]

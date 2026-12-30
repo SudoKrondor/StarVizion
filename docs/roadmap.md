@@ -62,7 +62,7 @@ Ellipses, rectangles, polygons, stars and the like are a different family and ar
   HUD or space aesthetic is preferred; nothing is chosen.
 
 
-**Composition/blending rules for overlapping NeuroNodes** — Z-order determines paint order, but exactly how one node's output blends with what's beneath it (simple alpha-over vs. something more nuanced) has never been explicitly stated as a rule anywhere. Likely simple, but not yet written down. *Written down for one drawing since Refactor slice 19, 2026-12-29:* simple alpha-over, unless its Glia has another blend mode ([D70](DECISIONS.md#d70-glia-effects)).
+**Composition/blending rules for overlapping drawings** — Z-order determines paint order, but exactly how one node's output blends with what's beneath it (simple alpha-over vs. something more nuanced) has never been explicitly stated as a rule anywhere. Likely simple, but not yet written down. *Written down for one drawing since Refactor slice 19, 2026-12-29:* simple alpha-over, unless its Glia has another blend mode ([D70](DECISIONS.md#d70-glia-effects)).
 
 ~~Vizlet-wide shared locals, Option A vs. B~~ — superseded by Synapses (above).
 

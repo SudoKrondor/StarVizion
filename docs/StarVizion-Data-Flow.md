@@ -14,6 +14,10 @@ of why. The 0.01 build slices are in the [build plan](build-plan/README.md#path-
 Motor Synapses, a node for each Signal, the Signals panel, the Library drawer, separate files, and the v2 mockup in
 section 9. This doc is a record. Do not build from it; build from the [refactor brief](build-plan/refactor.md).
 
+**Status 2026-12-30.** NeuroNodes are gone: drawings go straight into the Vizlet, and their order in its list is the layers
+([D109](DECISIONS.md#d109-no-neuronodes-drawings-go-straight-into-the-vizlet)).
+What is said of NeuroNodes below, in section 4 above all, is only the record.
+
 **How to read this.** Each section starts with a short **TLDR**, then the detail. **Decided** means Alan has settled
 it. **⚠ Conflict** means it changes something Krondor has written. **❓ Open** means it still needs an answer, and
 every open question is collected again at the end.

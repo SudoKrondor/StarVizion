@@ -2,7 +2,7 @@
 
 StarCalc is StarVizion's built-in expression evaluation system. It lets users write simple formulas that combine input values and constants to produce derived outputs — average two axes into a composite thrust level, compute a ratio, apply conditional logic, normalise or scale an axis range.
 
-*(As first designed; NeuroNodes run no StarCalc since D40, and [StarCalc in the 0.5 Editors](#starcalc-in-the-05-editors) says where it is used now.)* It is used in two places: inside **Synapses**, where it filters, transforms and combines Signals, and in **NeuroNode properties**, where it turns Synapse outputs into position, size, colour and text ([Signals and Synapses](signals-and-synapses.md)). StarCalc is the only place behaviour lives; a Synapse built by drag-and-wire compiles to the same StarCalc.
+*(As first designed. NeuroNodes run no StarCalc since D40 and are gone since D109, and [StarCalc in the 0.5 Editors](#starcalc-in-the-05-editors) says where it is used now.)* It is used in two places: inside **Synapses**, where it filters, transforms and combines Signals, and in **NeuroNode properties**, where it turns Synapse outputs into position, size, colour and text ([Signals and Synapses](signals-and-synapses.md)). StarCalc is the only place behaviour lives; a Synapse built by drag-and-wire compiles to the same StarCalc.
 
 ## StarCalc in the 0.5 Editors
 
@@ -293,7 +293,7 @@ a diagonal as its own state writes it in a Synapse, for example `up && right`.
 
 If an expression references a variable that has not been bound, it fails validation. An unbound variable is a hard error, not a silent default.
 
-*Settled by Krondor, 2026-12-04, StarCalc slice 2:* "bound" here means **declared**: a NeuroNode's input pin or a Synapse's named input exists, whether or not anything is wired into it yet. A pin that is not wired uses its pin default ([Binding a NeuroNode](vizlet-and-node-system.md#binding-a-neuronode)); wiring is the app's concern, not StarCalc's. A name that is not a declared input, a local above it, a constant or a window or time variable is one "unknown name" error.
+*Settled by Krondor, 2026-12-04, StarCalc slice 2:* "bound" here means **declared**: a NeuroNode's input pin or a Synapse's named input exists, whether or not anything is wired into it yet. A pin that is not wired uses its pin default ([D29](DECISIONS.md#d29-model-slice-1-plan-wires-in-the-vizlet-engram-size-script--locals-and-four-ui-asks)); wiring is the app's concern, not StarCalc's. A name that is not a declared input, a local above it, a constant or a window or time variable is one "unknown name" error.
 
 ### Window Variables
 

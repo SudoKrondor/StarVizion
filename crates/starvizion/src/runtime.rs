@@ -37,9 +37,9 @@ pub struct Runtime {
 /// What of a Vizlet's graph a program draws.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Draws {
-    /// The shown layers, as the Vizlet's window does.
+    /// What is plugged into the Vizlet, as its window does.
     Layers,
-    /// What the Synapse at this node gives, whether a layer shows it or not.
+    /// What the Synapse at this node gives, whether the Vizlet shows it or not.
     Synapse(NodeId),
     /// The drawings that go out of this Cortex, and those in it that are plugged in nowhere.
     Cortex(CortexId),
@@ -64,7 +64,7 @@ struct Program {
     steps: Vec<Step>,
     /// The node of each step.
     nodes: Vec<NodeId>,
-    /// The Engrams on the shown layers, back to front.
+    /// The Engrams the Vizlet shows, back to front.
     layers: Vec<EngramSource>,
     /// What plays the Audios on the Synapses.
     cues: Vec<Cue>,
@@ -119,7 +119,6 @@ enum Item {
     Engram(Option<Engram>),
     Kinesis(Option<Kinesis>),
     Glia(Option<Glia>),
-    NeuroNode { shown: bool },
 }
 
 impl Runtime {
@@ -431,7 +430,7 @@ impl Program {
         match vizlet.graph.analyse(library) {
             Ok(analysis) => {
                 program.build((vizlet, draws), &analysis, (library, plugins), old_steps);
-                program.cues = program.find_cues(&vizlet.graph, library);
+                program.cues = program.find_cues(&vizlet.graph);
                 let cues = &program.cues;
                 (program.heard).retain(|from, _| cues.iter().any(|cue| cue.from == *from));
             }
@@ -510,25 +509,19 @@ impl Program {
             self.layers.extend(engrams.into_iter().rev());
             return;
         }
-        // WHY: the layers, the drawings on each and the Engrams in each drawing are listed top first; drawing goes bottom
-        // first.
+        // WHY: the layers and the Engrams in each are listed top first; drawing goes bottom first.
         for &node in graph.layers().iter().rev() {
-            if !is_shown_neuronode(graph, node, library) {
-                continue;
-            }
-            let engrams: Vec<EngramSource> = graph
-                .drawings(node)
-                .flat_map(|from| self.engrams_from(graph, from, library))
-                .collect();
+            let engrams = self.engrams_from(graph, Endpoint { node, port }, library);
             self.layers.extend(engrams.into_iter().rev());
         }
     }
 
-    /// The triggers on WHEN PRESSED of each Synapse with Audios that is not hidden.
-    fn find_cues(&self, graph: &Graph, library: &Library) -> Vec<Cue> {
+    /// The triggers on WHEN PRESSED of each Synapse with Audios, also of one the Vizlet does not show: a sound alone
+    /// has nothing to draw.
+    fn find_cues(&self, graph: &Graph) -> Vec<Cue> {
         let mut cues = Vec::new();
         for (step, (synapse, &node)) in self.steps.iter().zip(&self.nodes).enumerate() {
-            if synapse.sounds().next().is_none() || is_hidden(graph, node, library) {
+            if synapse.sounds().next().is_none() {
                 continue;
             }
             let buttons = when_pressed::buttons_on(synapse.synapse());
@@ -620,9 +613,6 @@ impl Sources {
             NodeKind::Engram(id) => Item::Engram(library.engram(*id).cloned()),
             NodeKind::Kinesis(id) => Item::Kinesis(library.kinesis(*id).cloned()),
             NodeKind::Glia(id) => Item::Glia(library.glia(*id).cloned()),
-            NodeKind::NeuroNode(id) => Item::NeuroNode {
-                shown: library.neuronode(*id).is_some_and(|layer| layer.shown),
-            },
         };
         let window = &vizlet.window;
         Sources {
@@ -666,7 +656,8 @@ fn drawings_out(graph: &Graph, cortex: CortexId, library: &Library) -> Vec<Endpo
     let out: Vec<Endpoint> = (ways.into_iter().map(WayOut::from))
         .filter(|from| from.port == Port::Fixed)
         .collect();
-    let on_layers = graph.layers().iter().flat_map(|&node| graph.drawings(node));
+    let port = Port::Fixed;
+    let on_layers = graph.layers().iter().map(|&node| Endpoint { node, port });
     let drawn = on_layers.filter(|from| out.contains(from));
     let mut seen = HashSet::new();
     (drawn.chain(out.iter().copied()))
@@ -701,11 +692,7 @@ fn input_source(
         },
         // WHY: only a drawing comes out of a Synapse.
         Some(
-            NodeKind::Engram(_)
-            | NodeKind::Kinesis(_)
-            | NodeKind::Glia(_)
-            | NodeKind::Synapse(_)
-            | NodeKind::NeuroNode(_),
+            NodeKind::Engram(_) | NodeKind::Kinesis(_) | NodeKind::Glia(_) | NodeKind::Synapse(_),
         )
         | None => InputSource::Default,
     }
@@ -717,27 +704,6 @@ fn wired_into(graph: &Graph, node: NodeId, port: Port) -> Option<Endpoint> {
     Some(wire.from)
 }
 
-/// Whether the drawing of the Synapse at `node` goes only to NeuroNodes that are not shown.
-// WHY: one that goes to none is not hidden: a sound alone has nothing to draw, and needs no NeuroNode.
-fn is_hidden(graph: &Graph, node: NodeId, library: &Library) -> bool {
-    let neuronodes = graph.nodes().iter().filter(|to| {
-        matches!(to.kind, NodeKind::NeuroNode(_)) && feeding(graph, to.id).contains(&node)
-    });
-    let mut neuronodes = neuronodes.map(|to| to.id).peekable();
-    neuronodes.peek().is_some()
-        && neuronodes
-            .all(|to| !graph.layers().contains(&to) || !is_shown_neuronode(graph, to, library))
-}
-
-fn is_shown_neuronode(graph: &Graph, node: NodeId, library: &Library) -> bool {
-    let Some(NodeKind::NeuroNode(id)) = graph.node(node).map(|node| &node.kind) else {
-        return false;
-    };
-    library
-        .neuronode(*id)
-        .is_some_and(|neuronode| neuronode.shown)
-}
-
 #[cfg(test)]
 mod tests {
     use std::num::NonZeroU16;
@@ -747,7 +713,7 @@ mod tests {
     use starvizion_input::{DeviceInfo, DeviceKey, InputEvent, SignalId, SignalKind, SignalValue};
     use starvizion_model::{
         BlendMode, DeviceNode, FIELD_GRADIENT, GradientOver, GradientProperty, GraphPosition,
-        KINESIS_PROPERTIES, Look, NeuroNode, Preset, Rgba, SettingValue, StopAt, Units, ValueType,
+        KINESIS_PROPERTIES, Look, Preset, Rgba, SettingValue, StopAt, Units, ValueType,
         WindowPosition, WindowSettings, glia_properties,
     };
     use starvizion_render::{Paint, Primitive, Shadow};
@@ -867,14 +833,6 @@ mod tests {
             self.runtime.library_changed();
         }
 
-        fn neuronode(&mut self, shown: bool) -> NodeId {
-            let mut neuronode = NeuroNode::new("Layer");
-            neuronode.shown = shown;
-            let id = neuronode.id();
-            self.library.insert_neuronode(neuronode);
-            self.add(NodeKind::NeuroNode(id))
-        }
-
         fn synapse(&mut self, synapse: &Synapse) -> NodeId {
             self.library.insert_synapse(synapse.clone());
             let node = self.add(NodeKind::Synapse(synapse.id()));
@@ -965,10 +923,6 @@ mod tests {
             let end = |(node, port)| Endpoint { node, port };
             let graph = &mut self.vizlet.graph;
             graph.connect(end(from), end(to), &self.library).unwrap();
-        }
-
-        fn draw(&mut self, from: NodeId, to: NodeId) {
-            self.wire((from, Port::Fixed), (to, Port::Fixed));
         }
 
         fn layers(&mut self, top_first: Vec<NodeId>) {
@@ -1081,9 +1035,7 @@ mod tests {
             let youtube = self.youtube_into(&[item], node);
             self.wire((dot, Port::Fixed), (node, Port::Pin(synapse.objects()[0])));
             self.edit_kinesis(node, |kinesis| kinesis.x_units = Units::Pixels);
-            let layer = self.neuronode(true);
-            self.draw(node, layer);
-            self.layers(vec![layer]);
+            self.layers(vec![node]);
             youtube
         }
 
@@ -1175,9 +1127,7 @@ mod tests {
             nodes.push(next);
             last = next;
         }
-        let layer = bench.neuronode(true);
-        bench.draw(last, layer);
-        bench.layers(vec![layer]);
+        bench.layers(vec![last]);
         nodes
     }
 
@@ -1317,9 +1267,7 @@ mod tests {
         let dot = bench.circle(50.0);
         let node = bench.synapse(&wide);
         bench.wire((dot, Port::Fixed), (node, Port::Pin(wide.objects()[0])));
-        let layer = bench.neuronode(true);
-        bench.draw(node, layer);
-        bench.layers(vec![layer]);
+        bench.layers(vec![node]);
         for size in ["Width", "Height"] {
             bench.switch_on(dot, size);
             let (from, port) = bench.axis(1);
@@ -1348,9 +1296,7 @@ mod tests {
         for (dot, &pin) in dots.into_iter().zip(wide.objects()) {
             bench.wire((dot, Port::Fixed), (node, Port::Pin(pin)));
         }
-        let layer = bench.neuronode(true);
-        bench.draw(node, layer);
-        bench.layers(vec![layer]);
+        bench.layers(vec![node]);
         let radii = |bench: &Bench| -> Vec<f32> {
             let circles = bench.circles().into_iter();
             circles.map(|(_, radius)| radius).collect()
@@ -1466,9 +1412,7 @@ mod tests {
         bench.kinesis(nodes[0], edit);
         let object = Port::Pin(second.objects()[0]);
         bench.wire((nodes[0], Port::Fixed), (nodes[1], object));
-        let layer = bench.neuronode(true);
-        bench.draw(nodes[1], layer);
-        bench.layers(vec![layer]);
+        bench.layers(vec![nodes[1]]);
         nodes
     }
 
@@ -1600,9 +1544,7 @@ mod tests {
         let youtube = bench.youtube_into(&["chat.history"], node);
         bench.set_number(youtube, "chat.history", 2);
         bench.wire((text, Port::Fixed), (node, Port::Pin(synapse.objects()[0])));
-        let layer = bench.neuronode(true);
-        bench.draw(node, layer);
-        bench.layers(vec![layer]);
+        bench.layers(vec![node]);
         let drawn = |bench: &Bench| {
             let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
             let Primitive::Text { content, .. } = &picture.layers[0].primitive else {
@@ -1643,9 +1585,7 @@ mod tests {
         let youtube = bench.youtube_into(&["chat.history"], node);
         bench.set_number(youtube, "chat.history", 2);
         bench.wire((text, Port::Fixed), (node, Port::Pin(synapse.objects()[0])));
-        let layer = bench.neuronode(true);
-        bench.draw(node, layer);
-        bench.layers(vec![layer]);
+        bench.layers(vec![node]);
         let drawn = |bench: &Bench| {
             let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
             let Primitive::Text { content, .. } = &picture.layers[0].primitive else {
@@ -1688,13 +1628,7 @@ mod tests {
         for (from, &object) in [label, canvas].into_iter().zip(synapse.objects()) {
             bench.wire((from, Port::Fixed), (node, Port::Pin(object)));
         }
-        let changed = bench.neuronode(true);
-        bench.draw(node, changed);
-        let straight = bench.neuronode(true);
-        for from in [label, canvas] {
-            bench.draw(from, straight);
-        }
-        bench.layers(vec![changed, straight]);
+        bench.layers(vec![node, label, canvas]);
         let words = |bench: &Bench| -> Vec<String> {
             let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
             let mut words: Vec<String> = (picture.layers.iter())
@@ -1733,9 +1667,7 @@ mod tests {
             bench.wire((from, Port::Fixed), (node, object));
             from = node;
         }
-        let layer = bench.neuronode(true);
-        bench.draw(from, layer);
-        bench.layers(vec![layer]);
+        bench.layers(vec![from]);
         bench.frame();
         let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
         let Primitive::Text { content, .. } = &picture.layers[0].primitive else {
@@ -1763,9 +1695,7 @@ mod tests {
         );
         let id = bench.vizlet.id();
         assert_eq!(bench.runtime.canvas(id, node), None, "not shown yet");
-        let layer = bench.neuronode(true);
-        bench.draw(node, layer);
-        bench.layers(vec![layer]);
+        bench.layers(vec![node]);
         bench.frame();
         let now = |text: &str, failure: Option<&str>| CanvasNow {
             text: text.to_owned(),
@@ -1805,9 +1735,7 @@ mod tests {
             let node = bench.synapse(&synapse);
             let object = Port::Pin(synapse.objects()[0]);
             bench.wire((canvas, Port::Fixed), (node, object));
-            let layer = bench.neuronode(true);
-            bench.draw(node, layer);
-            bench.layers(vec![layer]);
+            bench.layers(vec![node]);
             bench.frame();
             assert_eq!(bench.problems().len(), usize::from(on));
         }
@@ -1842,9 +1770,7 @@ mod tests {
         let node = bench.synapse(&synapse);
         bench.youtube_into(&items, node);
         bench.wire((text, Port::Fixed), (node, Port::Pin(synapse.objects()[0])));
-        let layer = bench.neuronode(true);
-        bench.draw(node, layer);
-        bench.layers(vec![layer]);
+        bench.layers(vec![node]);
         let drawn = |bench: &Bench| {
             let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
             let layer = &picture.layers[0];
@@ -1920,9 +1846,7 @@ mod tests {
         let youtube = bench.youtube_into(&items, node);
         bench.set_number(youtube, "superchat.showing", 2);
         bench.wire((text, Port::Fixed), (node, Port::Pin(synapse.objects()[0])));
-        let layer = bench.neuronode(true);
-        bench.draw(node, layer);
-        bench.layers(vec![layer]);
+        bench.layers(vec![node]);
         let drawn = |bench: &Bench| {
             let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
             let layer = &picture.layers[0];
@@ -1963,7 +1887,7 @@ mod tests {
     }
 
     /// A dot moved 100 to the right while `formula` is on, by a Synapse with `plugin` plugged in.
-    /// Returns the plugin's node.
+    /// Returns the plugin's node and the Synapse's.
     fn dot_moved_by(bench: &mut Bench, plugin: PluginNode, formula: &str) -> (NodeId, NodeId) {
         let mut synapse = changer("Moved");
         synapse.slots.set_formula("PositionX", Some(formula));
@@ -1973,9 +1897,7 @@ mod tests {
         bench.wire((plugin, Port::Fixed), (node, Port::Plugin));
         bench.wire((dot, Port::Fixed), (node, Port::Pin(synapse.objects()[0])));
         bench.edit_kinesis(node, |kinesis| kinesis.x_units = Units::Pixels);
-        let layer = bench.neuronode(true);
-        bench.draw(node, layer);
-        (plugin, layer)
+        (plugin, node)
     }
 
     /// The trigger `item` of the plugin's node at `node`.
@@ -1999,9 +1921,7 @@ mod tests {
         bench.wire((dot, Port::Fixed), (node, Port::Pin(object)));
         bench.glia(node, |_| {});
         bench.kinesis(node, |_| {});
-        let layer = bench.neuronode(true);
-        bench.draw(node, layer);
-        bench.layers(vec![layer]);
+        bench.layers(vec![node]);
         // WHY: not plugged into the Synapse: the piece alone is enough.
         let youtube = plugins::new_node(starvizion_youtube::description());
         let youtube = bench.add(NodeKind::Plugin(youtube));
@@ -2155,25 +2075,19 @@ mod tests {
     }
 
     #[test]
-    fn a_sound_is_silent_while_every_neuronode_it_goes_to_is_hidden() {
+    fn a_sound_plays_whether_its_synapse_is_on_the_vizlets_list_or_not() {
         let mut bench = Bench::new();
         let (node, _) = horn_on_a_super_chat(&mut bench);
-        let hidden = bench.neuronode(false);
-        bench.draw(node, hidden);
-        bench.layers(vec![hidden]);
-        bench.runtime.library_changed();
         bench.sounds();
-        bench.super_chat();
-        assert_eq!(bench.heard(), [""; 0]);
-
-        let shown = bench.neuronode(true);
-        bench.draw(node, shown);
-        bench.layers(vec![shown, hidden]);
-        bench.runtime.library_changed();
-        assert_eq!(bench.heard(), [""; 0], "it was on already");
-        bench.now += 3.0;
-        bench.super_chat();
-        assert_eq!(bench.heard(), ["Horn"]);
+        for layers in [vec![node], Vec::new()] {
+            bench.layers(layers);
+            bench.runtime.library_changed();
+            assert_eq!(bench.heard(), [""; 0]);
+            bench.super_chat();
+            assert_eq!(bench.heard(), ["Horn"]);
+            bench.now += 30.0;
+            bench.sounds();
+        }
     }
 
     #[test]
@@ -2222,9 +2136,7 @@ mod tests {
         let dot = bench.circle(10.0);
         let node = bench.synapse(&synapse);
         bench.wire((dot, Port::Fixed), (node, Port::Pin(object)));
-        let layer = bench.neuronode(true);
-        bench.draw(node, layer);
-        bench.layers(vec![layer]);
+        bench.layers(vec![node]);
         let mut youtube = plugins::new_node(starvizion_youtube::description());
         for tier in ["1", "2", "3", "4"] {
             youtube.set_picked("superchat.showing", tier, false);
@@ -2312,9 +2224,7 @@ mod tests {
         bench.wire((dot, Port::Fixed), (node, Port::Pin(synapse.objects()[0])));
         let from = trigger(&bench, gone, "raid.showing");
         bench.wire((from.node, from.port), (node, Port::Pin(on)));
-        let layer = bench.neuronode(true);
-        bench.draw(node, layer);
-        bench.layers(vec![layer]);
+        bench.layers(vec![node]);
         bench.frame();
         assert_eq!(bench.dot().x, 150.0);
         assert_eq!(bench.problems(), []);
@@ -2385,9 +2295,7 @@ mod tests {
         let node = bench.synapse(&synapse);
         bench.youtube_into(&["chat.count"], node);
         bench.wire((dot, Port::Fixed), (node, Port::Pin(synapse.objects()[0])));
-        let layer = bench.neuronode(true);
-        bench.draw(node, layer);
-        bench.layers(vec![layer]);
+        bench.layers(vec![node]);
         bench.frame();
         let problems = bench.problems();
         assert_eq!(problems.len(), 1, "{problems:?}");
@@ -2420,9 +2328,7 @@ mod tests {
         bench.wire(axis, (node, Port::Pin(spin.inputs()[0].id())));
         let square = bench.sized_rectangle("40", "20");
         bench.wire((square, Port::Fixed), (node, Port::Pin(spin.objects()[0])));
-        let layer = bench.neuronode(true);
-        bench.draw(node, layer);
-        bench.layers(vec![layer]);
+        bench.layers(vec![node]);
         let angle = |bench: &Bench| {
             let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
             let transform = picture.layers[0].transform;
@@ -2664,22 +2570,13 @@ mod tests {
             node,
             port: Port::Fixed,
         };
-        let layers = ["One", "Two"].map(|name| {
-            let layer = NeuroNode::new(name);
-            let id = layer.id();
-            bench.library.insert_neuronode(layer);
-            bench.add(NodeKind::NeuroNode(id))
-        });
         let (graph, library) = (&mut bench.vizlet.graph, &bench.library);
-        for (from, to) in [(front, layers[0]), (front, layers[1]), (behind, layers[1])] {
-            graph.connect(fixed(from), fixed(to), library).unwrap();
-        }
         let takes = Endpoint {
             node: synapse,
             port: Port::Pin(object),
         };
         graph.connect(fixed(inside), takes, library).unwrap();
-        graph.set_layers(layers.to_vec(), library).unwrap();
+        graph.set_layers(vec![front, behind], library).unwrap();
         let members = vec![behind, front, alone, inside];
         let at = GraphPosition::default();
         let cortex = graph.add_cortex("Dots", members, at, library).unwrap();
@@ -2915,9 +2812,7 @@ mod tests {
             bench.wire((dot, Port::Fixed), (node, Port::Pin(*object)));
         }
         bench.glia(node, |glia| glia.opacity = 0.5);
-        let layer = bench.neuronode(true);
-        bench.draw(node, layer);
-        bench.layers(vec![layer]);
+        bench.layers(vec![node]);
         bench.frame();
         assert_eq!(bench.opacities(), [0.5, 0.5]);
     }
@@ -2950,9 +2845,7 @@ mod tests {
         let formula = Some("Fire ? 1 : glia.Opacity");
         synapse.slots.set_formula("Opacity", formula);
         bench.library.insert_synapse(synapse);
-        let layer = bench.neuronode(true);
-        bench.draw(node, layer);
-        bench.layers(vec![layer]);
+        bench.layers(vec![node]);
         let stick = bench.add(NodeKind::Device(DeviceNode::new(device(), "Stick", 0, 1)));
         let button = Port::Signal(SignalKind::Button, NonZeroU16::MIN);
         bench.wire((stick, button), (node, Port::Pin(fire)));
@@ -3016,9 +2909,7 @@ mod tests {
         bench.glia(node, |glia| {
             (glia.outer_glow, glia.outer_glow_size) = (0.625, 12.0)
         });
-        let layer = bench.neuronode(true);
-        bench.draw(node, layer);
-        bench.layers(vec![layer]);
+        bench.layers(vec![node]);
         bench.frame();
         assert_eq!(bench.glows(), [(0..2, 2.5, 12.0, None)], "as 250% was");
         let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
@@ -3090,7 +2981,7 @@ mod tests {
     }
 
     #[test]
-    fn in_a_chain_the_glow_of_the_glia_nearest_the_neuronode_counts() {
+    fn in_a_chain_the_glow_of_the_glia_nearest_the_vizlet_counts() {
         let glows = |amounts: [f64; 2], drives: bool| {
             let mut later = changer("Second");
             if drives {
@@ -3161,7 +3052,7 @@ mod tests {
     }
 
     #[test]
-    fn in_a_chain_each_soft_effect_is_that_of_the_glia_nearest_the_neuronode_that_has_it() {
+    fn in_a_chain_each_soft_effect_is_that_of_the_glia_nearest_the_vizlet_that_has_it() {
         let soft = |drives: bool| {
             let mut later = changer("Second");
             if drives {
@@ -3268,7 +3159,7 @@ mod tests {
     }
 
     #[test]
-    fn in_a_chain_the_blend_tint_pulse_and_flicker_nearest_the_neuronode_count() {
+    fn in_a_chain_the_blend_tint_pulse_and_flicker_nearest_the_vizlet_count() {
         let shown = |later: &dyn Fn(&mut Glia)| {
             let mut red = changer("First");
             red.slots.color = Some("#C80000FF".to_owned());
@@ -3365,9 +3256,7 @@ mod tests {
         bench.glia(node, |glia| {
             (glia.shadow_alpha, glia.shadow_x) = (0.6, 4.0);
         });
-        let layer = bench.neuronode(true);
-        bench.draw(node, layer);
-        bench.layers(vec![layer]);
+        bench.layers(vec![node]);
         bench.frame();
         let alike = shadow(4.0, 2.0, (0, 0, 0, 153));
         assert_eq!(bench.shadows(), [alike, alike]);
@@ -3398,7 +3287,7 @@ mod tests {
     }
 
     #[test]
-    fn in_a_chain_the_shadow_of_the_glia_nearest_the_neuronode_counts() {
+    fn in_a_chain_the_shadow_of_the_glia_nearest_the_vizlet_counts() {
         let shadows = |alphas: [f64; 2], drives: bool| {
             let mut later = changer("Second");
             if drives {
@@ -3447,7 +3336,7 @@ mod tests {
     }
 
     #[test]
-    fn in_a_chain_the_gradient_of_the_glia_nearest_the_neuronode_counts() {
+    fn in_a_chain_the_gradient_of_the_glia_nearest_the_vizlet_counts() {
         let start = |amounts: [f64; 2]| {
             let mut bench = Bench::new();
             let nodes = chain(&mut bench, &changer("First"), &[changer("Second")]);
@@ -3630,9 +3519,7 @@ mod tests {
                 alans_gradient(&mut glia.gradient);
                 glia.set_in_synapse(FIELD_GRADIENT, in_synapse);
             });
-            let layer = bench.neuronode(true);
-            bench.draw(node, layer);
-            bench.layers(vec![layer]);
+            bench.layers(vec![node]);
 
             let context = eframe::egui::Context::default();
             for value in [-1.0, -0.6, -0.2, 0.3, 0.75, 1.0] {
@@ -3764,7 +3651,7 @@ mod tests {
     }
 
     #[test]
-    fn in_a_chain_the_wave_of_the_kinesis_nearest_the_neuronode_counts() {
+    fn in_a_chain_the_wave_of_the_kinesis_nearest_the_vizlet_counts() {
         let height = |later: Option<&str>, own: f64| {
             let mut second = changer("Second");
             second.slots.set_formula("Wave", later);
@@ -3836,9 +3723,7 @@ mod tests {
         let button = Port::Signal(SignalKind::Button, NonZeroU16::MIN);
         bench.wire((stick, button), (node, Port::Pin(fire)));
         bench.wire((dot, Port::Fixed), (node, Port::Pin(synapse.objects()[0])));
-        let layer = bench.neuronode(true);
-        bench.draw(node, layer);
-        bench.layers(vec![layer]);
+        bench.layers(vec![node]);
         let style = |bench: &Bench| {
             let layer = &bench.runtime.picture(bench.vizlet.id()).unwrap().layers[0];
             layer.outline.as_ref().unwrap().style
@@ -3905,7 +3790,7 @@ mod tests {
     }
 
     #[test]
-    fn a_grid_straight_into_a_neuronode_fills_the_window_and_follows_its_size() {
+    fn a_grid_straight_into_the_vizlet_fills_the_window_and_follows_its_size() {
         let mut bench = Bench::new();
         let mut grid = Engram::new(
             "Back",
@@ -3917,9 +3802,7 @@ mod tests {
         let id = grid.id();
         bench.library.insert_engram(grid);
         let engram = bench.add(NodeKind::Engram(id));
-        let layer = bench.neuronode(true);
-        bench.draw(engram, layer);
-        bench.layers(vec![layer]);
+        bench.layers(vec![engram]);
         for (width, height) in [(300.0, 200.0), (1000.0, 100.0), (250.0, 640.0)] {
             bench.resize(width, height);
             bench.frame();
@@ -3969,9 +3852,7 @@ mod tests {
         let device = bench.axis(1).0;
         let button = Port::Signal(SignalKind::Button, NonZeroU16::new(1).unwrap());
         bench.wire((device, button), (node, Port::Pin(fire)));
-        let layer = bench.neuronode(true);
-        bench.draw(node, layer);
-        bench.layers(vec![layer]);
+        bench.layers(vec![node]);
         for pressed in [false, true, false] {
             press(&mut bench, pressed);
             let lines = grid_lines(&bench);
@@ -4018,9 +3899,7 @@ mod tests {
             let engram = bench.add(NodeKind::Engram(id));
             bench.wire((engram, Port::Fixed), (node, Port::Pin(object)));
         }
-        let layer = bench.neuronode(true);
-        bench.draw(node, layer);
-        bench.layers(vec![layer]);
+        bench.layers(vec![node]);
         bench.frame();
 
         let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
@@ -4061,10 +3940,7 @@ mod tests {
     fn an_engram_wired_straight_in_is_centred_and_layers_go_bottom_first() {
         let mut bench = Bench::new();
         let (small, large) = (bench.circle(5.0), bench.circle(50.0));
-        let (top, bottom) = (bench.neuronode(true), bench.neuronode(true));
-        bench.draw(small, top);
-        bench.draw(large, bottom);
-        bench.layers(vec![top, bottom]);
+        bench.layers(vec![small, large]);
         bench.frame();
         let centre = Pos2::new(150.0, 100.0);
         assert_eq!(bench.circles(), [(centre, 50.0), (centre, 5.0)]);
@@ -4073,17 +3949,16 @@ mod tests {
     #[test]
     fn one_engram_is_drawn_twice_through_two_synapses() {
         let mut bench = Bench::new();
-        let (dot, layer) = (bench.circle(5.0), bench.neuronode(true));
-        let other_layer = bench.neuronode(true);
-        for (x, layer) in [("10", layer), ("20", other_layer)] {
+        let dot = bench.circle(5.0);
+        let nodes = ["10", "20"].map(|x| {
             let mut synapse = changer("Mover");
             synapse.slots.set_formula("PositionX", Some(x));
             let node = bench.synapse(&synapse);
             bench.edit_kinesis(node, |kinesis| kinesis.x_units = Units::Pixels);
             bench.wire((dot, Port::Fixed), (node, Port::Pin(synapse.objects()[0])));
-            bench.draw(node, layer);
-        }
-        bench.layers(vec![layer, other_layer]);
+            node
+        });
+        bench.layers(nodes.to_vec());
         bench.frame();
         let across: Vec<f32> = bench.circles().iter().map(|circle| circle.0.x).collect();
         assert_eq!(across, [170.0, 160.0]);
@@ -4092,23 +3967,14 @@ mod tests {
     #[test]
     fn three_engrams_and_two_synapses_draw_in_the_order_of_the_list() {
         let mut bench = Bench::new();
-        let layer = bench.neuronode(true);
-        let fixed = |node| Endpoint {
-            node,
-            port: Port::Fixed,
-        };
         let engrams = [1.0, 2.0, 3.0].map(|radius| bench.circle(radius));
-        for engram in engrams {
-            bench.draw(engram, layer);
-        }
         let synapses = [4.0, 5.0].map(|radius| {
             let changer = changer("Changer");
             let (dot, node) = (bench.circle(radius), bench.synapse(&changer));
             bench.wire((dot, Port::Fixed), (node, Port::Pin(changer.objects()[0])));
-            bench.draw(node, layer);
             node
         });
-        bench.layers(vec![layer]);
+        bench.layers([&synapses[..], &engrams].concat());
         // Drawn back to front, so the bottom of the list comes first.
         let drawn = |bench: &mut Bench| -> Vec<f32> {
             bench.runtime.library_changed();
@@ -4118,17 +3984,14 @@ mod tests {
         assert_eq!(drawn(&mut bench), [3.0, 2.0, 1.0, 5.0, 4.0]);
 
         let graph = &mut bench.vizlet.graph;
-        assert!(graph.move_drawing(layer, fixed(engrams[2]), 0));
+        assert!(graph.move_layer(engrams[2], 0));
         assert_eq!(
             drawn(&mut bench),
             [2.0, 1.0, 5.0, 4.0, 3.0],
             "an Engram above both Synapses"
         );
 
-        assert!(bench.vizlet.graph.unplug(Wire {
-            from: fixed(synapses[1]),
-            to: fixed(layer),
-        }));
+        assert!(bench.vizlet.graph.remove_layer(synapses[1]));
         assert_eq!(drawn(&mut bench), [2.0, 1.0, 4.0, 3.0]);
     }
 
@@ -4156,9 +4019,7 @@ mod tests {
             kinesis.typewriter = 25.0;
         });
         bench.wire((text, Port::Fixed), (node, Port::Pin(synapse.objects()[0])));
-        let layer = bench.neuronode(true);
-        bench.draw(node, layer);
-        bench.layers(vec![layer]);
+        bench.layers(vec![node]);
         let shown = |bench: &Bench| {
             let letters = letters(bench);
             letters.arriving.map(|arriving| arriving.reached)
@@ -4200,9 +4061,7 @@ mod tests {
         let button = Port::Signal(SignalKind::Button, NonZeroU16::MIN);
         bench.wire((stick, button), (node, Port::Pin(fire)));
         bench.wire((dot, Port::Fixed), (node, Port::Pin(synapse.objects()[0])));
-        let layer = bench.neuronode(true);
-        bench.draw(node, layer);
-        bench.layers(vec![layer]);
+        bench.layers(vec![node]);
         let press = |bench: &mut Bench, pressed: bool| {
             bench.signals.apply(InputEvent::SignalChanged {
                 signal: SignalId {
@@ -4279,13 +4138,13 @@ mod tests {
     }
 
     /// A circle and the text "o7 Cmdr" into a Synapse with `formulas`, which may read the button
-    /// `Fire`, and a Kinesis edited by `edit`, onto one layer. Returns the Synapse's node and the
-    /// layer's.
+    /// `Fire`, and a Kinesis edited by `edit`, on the Vizlet's list. Returns the Synapse's
+    /// node.
     fn dot_and_words(
         bench: &mut Bench,
         formulas: &[(&str, &str)],
         edit: impl FnOnce(&mut Kinesis),
-    ) -> [NodeId; 2] {
+    ) -> NodeId {
         let mut synapse = changer("Plays");
         synapse.add_object();
         synapse.add_input("Fire", ValueType::Boolean);
@@ -4314,10 +4173,8 @@ mod tests {
         for (drawing, &pin) in drawings.into_iter().zip(synapse.objects()) {
             bench.wire((drawing, Port::Fixed), (node, Port::Pin(pin)));
         }
-        let layer = bench.neuronode(true);
-        bench.draw(node, layer);
-        bench.layers(vec![layer]);
-        [node, layer]
+        bench.layers(vec![node]);
+        node
     }
 
     fn motions(bench: &Bench) -> Vec<starvizion_render::Motion> {
@@ -4328,7 +4185,7 @@ mod tests {
     #[test]
     fn drawings_leave_when_visible_goes_off_and_stay_until_they_have_left() {
         let mut bench = Bench::new();
-        let [_, layer] = dot_and_words(&mut bench, &[("Visible", "Fire")], |kinesis| {
+        let node = dot_and_words(&mut bench, &[("Visible", "Fire")], |kinesis| {
             kinesis.slide_in = 0.5;
             kinesis.leave_same_way = true;
         });
@@ -4360,16 +4217,10 @@ mod tests {
         assert!(!bench.ticks(), "gone, nothing left to draw");
 
         press(&mut bench, true);
-        let neuronode = bench.vizlet.graph.node(layer).unwrap().kind.clone();
-        let NodeKind::NeuroNode(id) = neuronode else {
-            panic!("not a NeuroNode");
-        };
-        let mut hidden = bench.library.neuronode(id).unwrap().clone();
-        hidden.shown = false;
-        bench.library.insert_neuronode(hidden);
+        assert!(bench.vizlet.graph.remove_layer(node));
         bench.runtime.library_changed();
         bench.frame();
-        assert!(motions(&bench).is_empty(), "a hidden layer goes at once");
+        assert!(motions(&bench).is_empty(), "pulled off, they go at once");
     }
 
     #[test]
@@ -4454,29 +4305,32 @@ mod tests {
         let outer = changer("Outer");
         let engrams = [bench.circle(1.0), bench.circle(2.0)];
         let (inner_node, outer_node) = (bench.synapse(&inner), bench.synapse(&outer));
-        let layer = bench.neuronode(true);
         for (engram, &pin) in engrams.into_iter().zip(inner.objects()) {
             bench.wire((engram, Port::Fixed), (inner_node, Port::Pin(pin)));
         }
         let object = Port::Pin(outer.objects()[0]);
         bench.wire((inner_node, Port::Fixed), (outer_node, object));
-        bench.draw(outer_node, layer);
-        bench.layers(vec![layer]);
+        bench.layers(vec![outer_node]);
         bench.frame();
         let radii: Vec<f32> = bench.circles().iter().map(|circle| circle.1).collect();
         assert_eq!(radii, [2.0, 1.0]);
     }
 
     #[test]
-    fn hidden_and_unlayered_neuronodes_draw_nothing() {
+    fn what_is_not_on_the_vizlets_list_is_not_drawn() {
         let mut bench = Bench::new();
-        let (first, second) = (bench.circle(3.0), bench.circle(4.0));
-        let (hidden, unlayered) = (bench.neuronode(false), bench.neuronode(true));
-        bench.draw(first, hidden);
-        bench.draw(second, unlayered);
-        bench.layers(vec![hidden]);
+        let engram = bench.circle(3.0);
+        let synapse = changer("Alone");
+        let (dot, node) = (bench.circle(4.0), bench.synapse(&synapse));
+        bench.wire((dot, Port::Fixed), (node, Port::Pin(synapse.objects()[0])));
         bench.frame();
         assert_eq!(bench.circles(), []);
+
+        bench.layers(vec![engram]);
+        bench.runtime.library_changed();
+        bench.frame();
+        let radii: Vec<f32> = bench.circles().iter().map(|circle| circle.1).collect();
+        assert_eq!(radii, [3.0]);
     }
 
     #[test]
@@ -4500,9 +4354,7 @@ mod tests {
         synapse.slots.set_setting("Height", "VizletHeight - 1");
         let node = bench.synapse(&synapse);
         bench.wire((frame, Port::Fixed), (node, Port::Pin(object)));
-        let layer = bench.neuronode(true);
-        bench.draw(node, layer);
-        bench.layers(vec![layer]);
+        bench.layers(vec![node]);
         bench.frame();
         assert_eq!(bench.rectangle(), (199.0, 199.0));
         assert!(bench.problems().is_empty(), "{:?}", bench.problems());
@@ -4526,9 +4378,7 @@ mod tests {
         synapse.slots.set_setting("Height", "VizletHeight / 2");
         let node = bench.synapse(&synapse);
         bench.wire((frame, Port::Fixed), (node, Port::Pin(object)));
-        let layer = bench.neuronode(true);
-        bench.draw(node, layer);
-        bench.layers(vec![layer]);
+        bench.layers(vec![node]);
 
         bench.frame();
         assert_eq!(bench.rectangle(), (300.0, 100.0));
@@ -4540,9 +4390,7 @@ mod tests {
 
         let mut bench = Bench::new();
         let frame = bench.sized_rectangle("VizletWidth", "20");
-        let layer = bench.neuronode(true);
-        bench.draw(frame, layer);
-        bench.layers(vec![layer]);
+        bench.layers(vec![frame]);
         bench.frame();
         let before = bench.rectangle();
         bench.resize(120.0, 400.0);
@@ -4571,9 +4419,7 @@ mod tests {
         let object = |synapse: &Synapse| Port::Pin(synapse.objects()[0]);
         bench.wire((frame, Port::Fixed), (first, object(&tall)));
         bench.wire((first, Port::Fixed), (second, object(&wide)));
-        let layer = bench.neuronode(true);
-        bench.draw(second, layer);
-        bench.layers(vec![layer]);
+        bench.layers(vec![second]);
 
         bench.move_axis(1, 0.5);
         bench.frame();
@@ -4611,9 +4457,7 @@ mod tests {
             (frame, Port::Fixed),
             (node, Port::Pin(synapse.objects()[0])),
         );
-        let layer = bench.neuronode(true);
-        bench.draw(node, layer);
-        bench.layers(vec![layer]);
+        bench.layers(vec![node]);
         bench.frame();
         assert_eq!(bench.rectangle(), (60.0, 30.0));
 
@@ -4637,9 +4481,7 @@ mod tests {
             (frame, Port::Fixed),
             (node, Port::Pin(synapse.objects()[0])),
         );
-        let layer = bench.neuronode(true);
-        bench.draw(node, layer);
-        bench.layers(vec![layer]);
+        bench.layers(vec![node]);
         bench.frame();
         assert_eq!(bench.rectangle().0, 5.0, "what it is without the stick");
         let problems = bench.problems();
@@ -4671,9 +4513,7 @@ mod tests {
         let node = bench.synapse(&synapse);
         bench.wire(axis, (node, Port::Pin(synapse.inputs()[0].id())));
         bench.wire((path, Port::Fixed), (node, Port::Pin(synapse.objects()[0])));
-        let layer = bench.neuronode(true);
-        bench.draw(node, layer);
-        bench.layers(vec![layer]);
+        bench.layers(vec![node]);
 
         bench.move_axis(1, 0.5);
         bench.frame();
@@ -4708,9 +4548,7 @@ mod tests {
             (burst, Port::Fixed),
             (node, Port::Pin(synapse.objects()[0])),
         );
-        let layer = bench.neuronode(true);
-        bench.draw(node, layer);
-        bench.layers(vec![layer]);
+        bench.layers(vec![node]);
         node
     }
 
@@ -4806,9 +4644,7 @@ mod tests {
         synapse.slots.set_setting("Width", "engram.Width * 2");
         let node = bench.synapse(&synapse);
         bench.wire((frame, Port::Fixed), (node, Port::Pin(object)));
-        let layer = bench.neuronode(true);
-        bench.draw(node, layer);
-        bench.layers(vec![layer]);
+        bench.layers(vec![node]);
         bench.frame();
         assert_eq!(bench.rectangle(), (200.0, 20.0));
     }
@@ -4825,9 +4661,7 @@ mod tests {
             .set_formula("PositionX", Some("VizletWidth > VizletHeight ? 1 : 0"));
         let node = bench.synapse(&synapse);
         bench.wire((dot, Port::Fixed), (node, Port::Pin(object)));
-        let layer = bench.neuronode(true);
-        bench.draw(node, layer);
-        bench.layers(vec![layer]);
+        bench.layers(vec![node]);
 
         bench.frame();
         assert_eq!(bench.dot(), Pos2::new(100.0, 150.0));
@@ -4840,9 +4674,7 @@ mod tests {
     fn a_wrong_formula_on_an_engram_is_listed_with_its_node() {
         let mut bench = Bench::new();
         let frame = bench.sized_rectangle("VizletWide", "20");
-        let layer = bench.neuronode(true);
-        bench.draw(frame, layer);
-        bench.layers(vec![layer]);
+        bench.layers(vec![frame]);
         bench.frame();
         assert_eq!(bench.rectangle(), (40.0, 20.0));
         let problems = bench.problems();
@@ -4861,12 +4693,11 @@ mod tests {
             let mut synapse = changer(name);
             let input = synapse.add_input("Axis1", ValueType::Number);
             synapse.slots.set_formula("PositionX", Some("Axis1"));
-            let (dot, layer) = (bench.circle(10.0), bench.neuronode(true));
+            let dot = bench.circle(10.0);
             let node = bench.synapse(&synapse);
             bench.wire(axis, (node, Port::Pin(input)));
             bench.wire((dot, Port::Fixed), (node, Port::Pin(synapse.objects()[0])));
-            bench.draw(node, layer);
-            layers.push(layer);
+            layers.push(node);
         }
         bench.layers(layers);
         bench.frame();
@@ -4909,9 +4740,7 @@ mod tests {
                 (frame, Port::Fixed),
                 (node, Port::Pin(synapse.objects()[0])),
             );
-            let layer = bench.neuronode(true);
-            bench.draw(node, layer);
-            bench.layers(vec![layer]);
+            bench.layers(vec![node]);
             bench.frame();
             assert_eq!(bench.rectangle(), (100.0, height));
             bench.move_axis(1, 0.5);
@@ -4940,9 +4769,7 @@ mod tests {
                 dot
             })
             .collect();
-        let layer = bench.neuronode(true);
-        bench.draw(node, layer);
-        bench.layers(vec![layer]);
+        bench.layers(vec![node]);
         (node, dots)
     }
 
@@ -5249,9 +5076,7 @@ mod tests {
         later.slots.set_formula("Rotation", Some("90"));
         let next = bench.synapse(&later);
         bench.wire((first, Port::Fixed), (next, Port::Pin(later.objects()[0])));
-        let layer = bench.neuronode(true);
-        bench.draw(next, layer);
-        bench.layers(vec![layer]);
+        bench.layers(vec![next]);
         bench.frame();
         assert_eq!(
             copy_centres(&bench),

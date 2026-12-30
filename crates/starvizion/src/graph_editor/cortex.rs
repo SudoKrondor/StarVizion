@@ -302,7 +302,6 @@ fn kind_of(kind: &NodeKind) -> &'static str {
         NodeKind::Kinesis(_) => "Kinesis",
         NodeKind::Glia(_) => "Glia",
         NodeKind::Synapse(_) => "Synapse",
-        NodeKind::NeuroNode(_) => "NeuroNode",
     }
 }
 
@@ -367,20 +366,19 @@ pub(super) mod tests {
 
     #[test]
     fn make_cortex_says_why_it_makes_none() {
-        let (mut bench, id, [first, _, neuronode, second]) = with_cortex();
+        let (mut bench, id, [first, _, glia, second]) = with_cortex();
         let node = Source::Node;
         for (picked, why) in [
             (vec![], TOO_FEW),
             (vec![node(second)], TOO_FEW),
             (vec![node(second), Source::Vizlet], TOO_FEW),
             (vec![node(second), Source::Cortex(id)], NOT_NESTED),
-            (vec![node(second), node(neuronode)], "is a NeuroNode"),
             (
                 vec![node(second), node(first)],
                 "already in the Cortex \"Dot\"",
             ),
             (
-                vec![node(second), node(neuronode), Source::Vizlet],
+                vec![node(second), node(glia), Source::Vizlet],
                 NOT_THE_VIZLET,
             ),
         ] {
@@ -424,8 +422,8 @@ pub(super) mod tests {
 
     #[test]
     fn dragging_the_title_bar_moves_the_nodes_in_it_and_no_other() {
-        let (mut bench, id, [first, engram, neuronode, _]) = with_cortex();
-        let nodes = [first, engram, neuronode];
+        let (mut bench, id, [first, engram, glia, _]) = with_cortex();
+        let nodes = [first, engram, glia];
         let before = nodes.map(|node| position(&bench, node));
         let from = bar(&bench, id).right_center() - vec2(6.0, 0.0);
         bench.drag(from, from + vec2(60.0, 30.0));
@@ -442,14 +440,14 @@ pub(super) mod tests {
 
     #[test]
     fn a_click_on_the_title_bar_selects_the_cortex_and_delete_takes_its_nodes() {
-        let (mut bench, id, [first, engram, neuronode, second]) = with_cortex();
+        let (mut bench, id, [first, engram, glia, second]) = with_cortex();
         bench.document.selected.pick(None);
         bench.click_screen(bar(&bench, id).right_center() - vec2(6.0, 0.0));
         assert_eq!(bench.document.selected.last(), Some(Source::Cortex(id)));
         assert!(bench.press(Key::Delete).graph_changed);
         let graph = &bench.document.vizlet.graph;
         assert!(graph.node(first).is_none() && graph.node(engram).is_none());
-        assert!(graph.node(neuronode).is_some() && graph.node(second).is_some());
+        assert!(graph.node(glia).is_some() && graph.node(second).is_some());
         assert_eq!(graph.cortexes(), []);
         assert_eq!(bench.document.selected.last(), None);
     }

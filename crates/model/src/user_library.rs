@@ -4,9 +4,8 @@
 //! Only its names are in memory. What a thing holds is read when it is used.
 
 use crate::{
-    Engram, Glia, GliaId, Item, ItemId, Kinesis, KinesisId, NameError, NeuroNode, NeuroNodeId,
-    Node, NodeKind, PluginNode, Synapse, SynapseId, WholeCortex, WholeVizlet, checked_name,
-    free_name,
+    Engram, Glia, GliaId, Item, ItemId, Kinesis, KinesisId, NameError, Node, NodeKind, PluginNode,
+    Synapse, SynapseId, WholeCortex, WholeVizlet, checked_name, free_name,
 };
 
 /// What kind of thing is saved. Names are unique within one.
@@ -18,7 +17,6 @@ pub enum SavedKind {
     Engram,
     Kinesis,
     Glia,
-    NeuroNode,
     Plugin,
 }
 
@@ -54,7 +52,6 @@ pub enum Part {
     Engram(Engram),
     Kinesis(Kinesis),
     Glia(Glia),
-    NeuroNode(NeuroNode),
     Plugin(SavedPlugin),
 }
 
@@ -112,8 +109,6 @@ impl PartCounts {
                 NodeKind::Kinesis(_) => counts.kineses += 1,
                 NodeKind::Glia(_) => counts.glias += 1,
                 NodeKind::Synapse(_) => counts.synapses += 1,
-                // WHY: it is never in a Cortex.
-                NodeKind::NeuroNode(_) => {}
             }
         }
         counts
@@ -211,7 +206,6 @@ impl Part {
             Part::Engram(engram) => engram.renew_id(),
             Part::Kinesis(kinesis) => kinesis.id = KinesisId::generate(),
             Part::Glia(glia) => glia.id = GliaId::generate(),
-            Part::NeuroNode(neuronode) => neuronode.id = NeuroNodeId::generate(),
             Part::Plugin(plugin) => plugin.id = ItemId::generate(),
         }
         copy
@@ -223,7 +217,6 @@ impl Part {
             Part::Engram(engram) => engram.id().0,
             Part::Kinesis(kinesis) => kinesis.id().0,
             Part::Glia(glia) => glia.id().0,
-            Part::NeuroNode(neuronode) => neuronode.id().0,
             Part::Plugin(plugin) => plugin.id.0,
         })
     }
@@ -234,7 +227,6 @@ impl Part {
             Part::Engram(_) => SavedKind::Engram,
             Part::Kinesis(_) => SavedKind::Kinesis,
             Part::Glia(_) => SavedKind::Glia,
-            Part::NeuroNode(_) => SavedKind::NeuroNode,
             Part::Plugin(_) => SavedKind::Plugin,
         }
     }
@@ -245,7 +237,6 @@ impl Part {
             Part::Engram(engram) => &engram.name,
             Part::Kinesis(kinesis) => &kinesis.name,
             Part::Glia(glia) => &glia.name,
-            Part::NeuroNode(neuronode) => &neuronode.name,
             Part::Plugin(plugin) => &plugin.name,
         }
     }
@@ -256,7 +247,6 @@ impl Part {
             Part::Engram(engram) => &mut engram.name,
             Part::Kinesis(kinesis) => &mut kinesis.name,
             Part::Glia(glia) => &mut glia.name,
-            Part::NeuroNode(neuronode) => &mut neuronode.name,
             Part::Plugin(plugin) => &mut plugin.name,
         }
     }
@@ -268,7 +258,6 @@ impl Part {
             Part::Engram(engram) => NodeKind::Engram(engram.id()),
             Part::Kinesis(kinesis) => NodeKind::Kinesis(kinesis.id()),
             Part::Glia(glia) => NodeKind::Glia(glia.id()),
-            Part::NeuroNode(neuronode) => NodeKind::NeuroNode(neuronode.id()),
             Part::Plugin(plugin) => NodeKind::Plugin(plugin.node.clone()),
         }
     }
@@ -281,7 +270,6 @@ impl Part {
             Part::Engram(engram) => Item::Engram(engram),
             Part::Kinesis(kinesis) => Item::Kinesis(kinesis),
             Part::Glia(glia) => Item::Glia(glia),
-            Part::NeuroNode(neuronode) => Item::NeuroNode(neuronode),
             Part::Plugin(_) => return None,
         })
     }

@@ -385,6 +385,7 @@ impl Preview {
             for wire in wires {
                 rest.graph.unplug(wire);
             }
+            rest.graph.remove_layer(node);
             rest
         };
         let rest = MadeFrom {
@@ -646,7 +647,6 @@ pub fn side_id(editor: Id, name: &str) -> Id {
 #[cfg(test)]
 mod tests {
     use eframe::egui::{Color32, Context, Pos2, RawInput};
-    use starvizion_model::{Endpoint, GraphPosition, NeuroNode, Port};
 
     use super::*;
     use crate::off_screen::tests::{Asked as ToDraw, glowing, stand_in};
@@ -775,18 +775,9 @@ mod tests {
         let tab = Tab::new();
         let bench = &tab.pressing.bench;
         let mut vizlet = bench.document.vizlet.clone();
-        let mut library = bench.library.clone();
-        let layer = NeuroNode::new("Everything");
-        let kind = NodeKind::NeuroNode(layer.id());
-        library.insert_neuronode(layer);
-        let at = GraphPosition { x: 0.0, y: 0.0 };
-        let layer = vizlet.graph.add_node(kind, at, &library).unwrap();
-        for from in [tab.pressing.synapse, tab.pressing.engram] {
-            let port = Port::Fixed;
-            let [from, to] = [from, layer].map(|node| Endpoint { node, port });
-            vizlet.graph.connect(from, to, &library).unwrap();
-        }
-        vizlet.graph.set_layers(vec![layer], &library).unwrap();
+        let library = bench.library.clone();
+        let layers = vec![tab.pressing.synapse, tab.pressing.engram];
+        vizlet.graph.set_layers(layers, &library).unwrap();
         let readings = Readings {
             signals: &bench.table,
             plugins: crate::plugins::Plugins::none(),

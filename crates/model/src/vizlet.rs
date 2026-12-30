@@ -1,5 +1,5 @@
-//! A Vizlet: one window holding stacked NeuroNodes, with its window settings and the graph that
-//! feeds them (`docs/holoframes-and-persistence.md`, Vizlet Persistence; `docs/ui-layout.md`,
+//! A Vizlet: one window showing drawings on top of each other, with its window settings and the graph that
+//! gives them (`docs/holoframes-and-persistence.md`, Vizlet Persistence; `docs/ui-layout.md`,
 //! Vizlet Window Panel and Mode-Based Visibility).
 
 use std::fmt;

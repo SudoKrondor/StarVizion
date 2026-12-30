@@ -57,8 +57,8 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/model/src/database/upgrades/0004__in_synapse.sql` | The switches, on for what was in use; the value outputs and what they fed removed | 5 |
 | `crates/starvizion/src/synapse_rows.rs` | `PropertyRow`, `RowSignal`: the property rows, their Signals and the formula each Signal gives; `set_picked`, `unplug_signal` | 5 |
 | `crates/starvizion/src/synapse_check.rs` | `engram_takes`: which properties of an Engram a Synapse may change; `FieldKind`, every property a formula reads | 5 |
-| `crates/model/src/graph.rs` | `Graph::drawings`, `move_drawing`, `unplug`: a NeuroNode's list, kept as the order of its wires; `connect` puts a new drawing in its place | 8 |
-| `crates/starvizion/src/graph_editor/list_drag.rs` | `ListDrag`: dragging a line into order, or off its node, on a NeuroNode and on the Vizlet node | 8 |
+| `crates/model/src/graph.rs` | `Graph::unplug`: one wire off a list, such as a plugin off a Synapse. The list of drawings of slice 8 is the Vizlet's own since slice 48 | 8 |
+| `crates/starvizion/src/graph_editor/list_drag.rs` | `ListDrag`: dragging a line of the Vizlet node into order, or off it | 8 |
 | `crates/model/src/replacement.rs`, `database/upgrades/0005__replaced_devices.sql` | `Replacement`, `FormerDevice`, `OldSignal`: another device in the place of one, and which Signal does an old one's job; `Graph::change_device`, `set_match`, `take_over`, `device_moved`, `current` | 3b |
 | `crates/input/src/usb_port.rs` | On Linux, the USB port as the path of a device's identity | 3b |
 | `crates/starvizion/src/signal_table.rs`, `devices.rs` | `OnPort`: whether only a device's own port will do; `Presence`: connected, unplugged or missing; `Devices::maybe`: the sticks a node asks about | 3b |
@@ -322,6 +322,9 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/app/user_library.rs`, `library_panel.rs`, `pieces.rs` | `save_from_graph`, `save_cortex`, `picture_of_cortex`, `use_cortex`; the filter Cortexes and its card; `paint_nib` | 35 |
 | `crates/starvizion/src/graph_editor/loose_nodes.rs`, `copy_paste.rs`, `duplicate.rs` | `LooseNodes`: nodes taken with Copy, with the Signals of their devices and what the Vizlet showed of them; `put`: them on a graph. `Copied` is a Cortex or these; `Copies::draw_like` | 42b |
 | `crates/model/src/graph.rs` | `Graph::only`: a graph with some of its nodes and the wires between them | 42b |
+| `crates/model/src/graph.rs`, `database/upgrades/0037__no_neuronodes.sql` | `Graph::layers`: the Synapses and Engrams plugged into the Vizlet, the front one first; `add_layer` (the rule of D74), `move_layer`, `remove_layer`, `set_layers`. NeuroNodes taken out of a database from before | 48 |
+| `crates/model/src/cortex.rs`, `crates/starvizion/src/graph_view.rs` | `WayOut::Vizlet`: a drawing in a Cortex that is on the Vizlet's list; `PinRole::Layer`, `PinRole::LayerSocket`, `DropEdit::Layer`, `Unwire::Layer`: the Vizlet node's lines | 48 |
+| `crates/starvizion/src/graph_editor/duplicate.rs` | `Copies::show_like`: a copy on the Vizlet's list, just in front of its original | 48 |
 
 ## Open questions
 
@@ -387,6 +390,27 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-30, slice 48 built. Krondor approved four picks and the wipe of the database, and says that Alan knows. fmt, clippy and all tests pass, but for the 30 that are ignored, which need a graphics card or measure.
+  **Tried in the app on Linux by Krondor, 2026-12-30:** a Synapse and an Engram plugged straight into the Vizlet are drawn. The rest of the list below is still to be checked, and nothing has been on Windows.
+  - Decided: "How it is built" under [D109](../DECISIONS.md#d109-no-neuronodes-drawings-go-straight-into-the-vizlet), with a line under D22, D26, D36, D40, D43, D74, D75, D97 and D105. The design docs, `README.md` and `CLAUDE.md` follow; the plan and `StarVizion-Data-Flow.md` have a note on top.
+    No new dependency. StarCalc and `starvizion-provider-api` are not changed.
+  - **The database is to be wiped,** as approved. One from before opens all the same: upgrade 0037 takes its NeuroNodes out, and its Vizlets then show nothing until their Synapses are plugged into the Vizlet node. The templates are made anew (`templates::NUMBER` is 2).
+  - "Done when", by tests: dropped on the Vizlet node, drawn at once, and one dragged above the other in front (`graph_editor.rs`); the order after a restart and in a copied Vizlet (`crates/model/tests/database.rs`); a closed Cortex with its piece and its wire to the Vizlet (`graph_view.rs`, `cortex_box.rs`).
+    No template has a NeuroNode. NeuroNodes are named only in upgrade scripts and their tests.
+  - "Must keep working": **what each of the eight templates draws was written out before and after, with example values, and is the same to the last digit.** That was done once by hand and is not a test. The rest by the tests that were there.
+  - Found by going through everything that goes by the wires: a Synapse that lost its last Engram in Selected Node or the editor went off the list without that being saved; the rest of the Vizlet behind Place buttons still had the buttons in it; and an Engram's "Used by" did not name the Vizlet. All three are right now, with tests.
+  - Follows from the slice, for Krondor and Alan to know: a sound also plays when its Synapse is pulled off the Vizlet. To silence it, unplug the event or the Audio.
+  - **Tests removed,** as what they test is gone: in `graph_rules.rs` six on Live and Static, and `layers_are_neuronodes_listed_once_top_first`; in `graph_view.rs` `placing_a_layer_moves_it_...`; in `graph_editor.rs` `a_new_neuronode_lands_in_front_...` (its dragging is in the test of the list).
+    `a_sound_is_silent_while_every_neuronode_...` in `runtime.rs` now says that it plays, and `hidden_and_unlayered_neuronodes_...` became `what_is_not_on_the_vizlets_list_is_not_drawn`.
+  - **Tests changed,** only to plug a drawing into the Vizlet in place of a NeuroNode, with one node, wire or name fewer: `graph_rules.rs`, `database.rs` and `common/mod.rs` of the model; `runtime.rs`, `templates.rs`, `graph_view.rs`, `app.rs`, `pieces.rs`, `graph_editor.rs`, and in `graph_editor/` `canvas_row.rs`, `collapse.rs`, `copy_paste.rs`,
+    `cortex.rs`, `cortex_box.rs`, `duplicate.rs`, `glia_node.rs`, `kinesis_node.rs`, `loose_nodes.rs`, `selection.rs`, `stack.rs`, `synapse_preview.rs`, `wires.rs`. The bench of `graph_editor.rs` has a folded Glia where the NeuroNode was.
+  - For 47: which Synapse is in front is `Graph::layers`. A place on it is not a wire, so look at both.
+  - Found, not changed: [D80](../DECISIONS.md) is linked with an anchor that does not exist, and D-entries link `mockups/Synapse-Mockup.html`, which is not there.
+  - Seen by Krondor while trying it, not changed: an axis dropped on a Synapse without a Kinesis is told to go "onto the row it should drive", and there is no such row until a Kinesis is plugged in.
+  - **Next is 47,** A Synapse with a size and place of its own, then 30.
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan): a Synapse and an Engram dropped on the Vizlet node, dragged into order, pulled off and unplugged with ×, with the window open; the Vizlet node with one line and with many, narrow and wide; a template used and changed; a closed Cortex that draws;
+    Duplicate and Paste, whose copies must be in front; and a Super Chat with a sound and no drawing.
 
 - 2026-12-30, slice 42b built, and with it slice 42 and round 13a. Krondor approved the sources and seven picks. fmt, clippy and all tests pass, but for the 30 that are ignored, which need a graphics card or measure: how things are drawn was not changed.
   **Nobody has seen or used it in the app yet, on Linux or Windows.**
@@ -3364,11 +3388,11 @@ How it works is under "How an event plays it" in [D105](../DECISIONS.md#d105-a-s
 **For the plan of this slice:** up and down can be laid out as now and turned by a quarter, and upside down by a half. Upright cannot: egui lays out rows only, so the letters of a laid-out line have to be put under each other, about where `lettered` in `crates/render/src/layer.rs` moves them. `scroll_lines` and `Letters::drop` move along X and Y of the row. `reach` in `vizlet_picture.rs` has to know the direction, or previews and cards cut a vertical Text off. The database needs a column, Horizontal on every Text there is.
 **Depends on:** 7b, 10, 12, 45.
 
-#### 48. No NeuroNodes: **next**
+#### 48. No NeuroNodes: **built** 2026-12-30, to be checked by hand
 
 *Decided by Krondor and Alan, 2026-12-30 ([D109](../DECISIONS.md#d109-no-neuronodes-drawings-go-straight-into-the-vizlet), [their chat](../decisions/NeuroNodes-2026-12-30.md)). It comes before 47, as stacking goes by the list this slice moves.*
 
-**Today:** a drawing goes into a NeuroNode, and the NeuroNode into the Vizlet node. Both have a list that is dragged into order. A NeuroNode also has a name, a Shown switch, the mark LIVE or STATIC and a card in the Library.
+**Before:** a drawing went into a NeuroNode, and the NeuroNode into the Vizlet node. Both had a list that is dragged into order. A NeuroNode also had a name, a Shown switch, the mark LIVE or STATIC and a card in the Library.
 **Produces:** Synapses and Engrams plug straight into the Vizlet node, in one list, the top one in front.
 **Removes or replaces:** the NeuroNode, with its node, "+ NeuroNode", its panel, Shown, LIVE and STATIC, and its Library card. `Graph::layers` then holds Synapses and Engrams instead of NeuroNodes. In the database, `nodes.layer` stays as it is and the table `neuronodes` goes.
 
@@ -3390,12 +3414,12 @@ How it works is under "How an event plays it" in [D105](../DECISIONS.md#d105-a-s
 
 **Depends on:** 8, 42b.
 
-#### 47. A Synapse with a size and place of its own: todo
+#### 47. A Synapse with a size and place of its own: **next**
 
-*Asked for by Krondor, 2026-12-29 ([the request](../decisions/Requests-2026-12-29.md#a-synapse-smaller-than-the-vizlet)): "this will allow making a frame with round borders, and keep the chat text, including scrolling text within that border". Its place, right after 48 and before 30, follows Krondor and Alan's "sooner than later" of 2026-12-30. It does not wait for 45 and 46. Slice 48 takes the NeuroNodes out first: where this entry says the NeuroNode's list, it is the Vizlet's by then.*
+*Asked for by Krondor, 2026-12-29 ([the request](../decisions/Requests-2026-12-29.md#a-synapse-smaller-than-the-vizlet)): "this will allow making a frame with round borders, and keep the chat text, including scrolling text within that border". Its place, right after 48 and before 30, follows Krondor and Alan's "sooner than later" of 2026-12-30. It does not wait for 45 and 46. Slice 48 took the NeuroNodes out first.*
 
 **Today:** what a Synapse draws has the whole window. Words wrap at its edges, long lines scroll across all of it, and Position in Fit goes to them. A Wrap Width makes a chat narrower, but turns scrolling off (D69), and nothing cuts off lines above or below a frame. [Krondor's screenshot](../decisions/chat-past-its-frame-2026-12-30.png) shows a long line that runs over both sides of its frame.
-**Produces** ([D108](../DECISIONS.md#d108-a-synapse-has-a-drawing-size-of-its-own)): a width, a height, an X and a Y on the Synapse, in a section of their own that folds (Alan, 2026-12-30). It is as large as the Vizlet until that is changed, never larger, and never less than 1 pixel each way (Krondor, 2026-12-29). X and Y are from the middle of the Vizlet, and it stops when its edge reaches the Vizlet's. **An anchor** says which point of the Synapse they place (Krondor, 2026-12-30): its middle, a corner or the middle of a side. That point stays where it is when the size changes, so a chat anchored at its bottom left grows up and to the right. So several Synapses can be arranged in one Vizlet, side by side or on top of each other (Krondor). Which one is in front is the order of the NeuroNode's list, as now (D74). Inside that area everything works as in a window of that size:
+**Produces** ([D108](../DECISIONS.md#d108-a-synapse-has-a-drawing-size-of-its-own)): a width, a height, an X and a Y on the Synapse, in a section of their own that folds (Alan, 2026-12-30). It is as large as the Vizlet until that is changed, never larger, and never less than 1 pixel each way (Krondor, 2026-12-29). X and Y are from the middle of the Vizlet, and it stops when its edge reaches the Vizlet's. **An anchor** says which point of the Synapse they place (Krondor, 2026-12-30): its middle, a corner or the middle of a side. That point stays where it is when the size changes, so a chat anchored at its bottom left grows up and to the right. So several Synapses can be arranged in one Vizlet, side by side or on top of each other (Krondor). Which one is in front is the order of the Vizlet's list, as now (D74, D109). Inside that area everything works as in a window of that size:
 - Words wrap at its edges, and Scroll long lines goes from its one side to its other.
 - Nothing it draws goes past its edges (Alan, 2026-12-30). What does is cut off: shapes, older chat lines, a line going by, a drawing that slides in, Wave, Shake and Typewriter, copies, a glow and a shadow.
 - Fit goes to its edges, positions stop there, and a Grid on Fill fills it.
@@ -3412,7 +3436,7 @@ How it works is under "How an event plays it" in [D105](../DECISIONS.md#d105-a-s
 - In pixels, a Vizlet made smaller than that shrinks the area with it; made larger again, the number set counts again.
 - `VizletWidth` and `VizletHeight` still read the window. `SynapseWidth`, `SynapseHeight`, `SynapseX` and `SynapseY` are new.
 - The Synapse's own Kinesis moves the drawings inside the area, not the area. A later Synapse moves, turns and scales it with the picture, and cuts the result at its own.
-- The border is not the Synapse's: it is a Rectangle with rounded corners and an outline, in a Synapse of its own or straight into the NeuroNode. The area has square corners, so it is made a little smaller than the frame.
+- The border is not the Synapse's: it is a Rectangle with rounded corners and an outline, in a Synapse of its own or straight into the Vizlet. The area has square corners, so it is made a little smaller than the frame.
 - A gradient over the Vizlet (D103) stays over the Vizlet.
 
 **Added by Krondor, 2026-12-30** ([with two screenshots](../decisions/Requests-2026-12-29.md#a-synapse-smaller-than-the-vizlet)):
@@ -3424,9 +3448,9 @@ How it works is under "How an event plays it" in [D105](../DECISIONS.md#d105-a-s
 - The Synapse's own size and place are the first rows. The Vizlet's size becomes one plain line under them, "Vizlet 600 x 300", whose two numbers can still be dragged into a formula. This changes "always the first two property rows" in D66, which is Alan's.
 - W and H in PREVIEW say that they try another size of the Vizlet.
 
-**Removes or replaces:** Nothing, unless the proposal on Vizlet Width and Vizlet Height is taken. A NeuroNode still has no size of its own (Alan, 2026-12-04). "The position stops at the Vizlet's edge" (D42, D69), and that copies, transitions and animations go past it, hold for the Synapse's edge once it is smaller, with the cut there.
+**Removes or replaces:** Nothing, unless the proposal on Vizlet Width and Vizlet Height is taken. "The position stops at the Vizlet's edge" (D42, D69), and that copies, transitions and animations go past it, hold for the Synapse's edge once it is smaller, with the cut there.
 **Must keep working:** Every Synapse there is, to the pixel. Two Synapses that share one Engram, each with its own size. The live preview in the Synapse editor. The arrangements for many buttons (D101), which are written with `VizletWidth`. An idle Vizlet still redraws nothing.
-**Done when:** a chat history and a long scrolling line both stay inside a rounded frame, with older lines cut off at its top; a Vizlet resized smaller than the Synapse never has the Synapse go over its edge; with each of the nine anchors, that point stays in place while the size changes, until an edge is reached; a chat and a Super Chat each have a frame of their own in one Vizlet, and two that overlap follow the order of the NeuroNode's list; the size and place are there after a restart, in a duplicate and from the Library; and Undo takes a change back.
+**Done when:** a chat history and a long scrolling line both stay inside a rounded frame, with older lines cut off at its top; a Vizlet resized smaller than the Synapse never has the Synapse go over its edge; with each of the nine anchors, that point stays in place while the size changes, until an edge is reached; a chat and a Super Chat each have a frame of their own in one Vizlet, and two that overlap follow the order of the Vizlet's list; the size and place are there after a restart, in a duplicate and from the Library; and Undo takes a change back.
 **For the plan of this slice:** `drawn_layer`, `pivot_at`, `place_text`, `form` and `Slide` all take the window's size, and `Placement::of` does for Fit, so most of it is giving them the area and adding its corner. Cutting is new: a `Layer` has no edge to be cut at. egui cuts only upright boxes, so an area that a later Synapse turns needs another way, and `gpu_effects.rs` has to cut the light of a glow too. The database needs the new columns: 100 %, 0 and the anchor in the middle on every Synapse there is.
 **Depends on:** 6, 9, 12, 18e, 20, 48.
 
@@ -3610,7 +3634,7 @@ the first release the database may also be thrown away, and the hand-off note th
 | `cortexes` | One Cortex: its name, open or closed, and the place and size of its closed box. Its `number` is its id in the Vizlet |
 | `device_nodes`, `device_node_signals`, `open_button_groups` | A device's node: which device, its counts and In use only; the name of one Signal in use; one open group of eight buttons |
 | `replaced_devices`, `replaced_signals` | A device that was on a node before; one Signal of it with a wire, its old name, and which Signal does its job now |
-| `source_fields`, `neuronodes` | What a node of that kind has |
+| `source_fields` | What a node of that kind has |
 | `synapses`, `synapse_inputs`, `synapse_objects`, `synapse_locals`, `synapse_formulas`, `synapse_rows` | A Synapse, and its lists. `synapse_rows` has the Signals on its property rows |
 | `engrams`, `engram_settings`, `engram_points`, `engram_gradient_stops` | An Engram, and its lists. A shape's own setting, such as Width, is a row, because every shape has others. It has its formula, if it has one, and so has each point's X and Y. A Path's point has its bend and whether it follows a break |
 | `engram_in_synapse` | One property of an Engram whose In Synapse switch is on |

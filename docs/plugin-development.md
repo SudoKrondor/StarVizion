@@ -238,7 +238,7 @@ event whose pick is off does not turn the Showing on, and the other items give i
   a number always arrives as a number.
 - A field's `id` is what a pilot's saved Vizlet refers to. Renaming it breaks their Vizlets. Treat field ids like
   public API: add new ones, keep old ones.
-- A field with no value yet, or whose source has gone away, is **cleared**, not set to zero. The NeuroNode then
+- A field with no value yet, or whose source has gone away, is **cleared**, not set to zero. The Synapse that reads it then
   falls back the way any failing expression does: last good value, or its default
   ([StarCalc — Error Handling](starcalc-expression-engine.md#error-handling)).
 - The plugin sends only what changed. StarVizion keeps the latest value of each field.
@@ -517,7 +517,7 @@ will carry the real slices.
    bare `wasmtime` host. Proves WASI file and socket access and measures plugin size and start-up time.
    ([D8 risks](DECISIONS.md#d8-third-party-plugins-are-webassembly-components-starvizion-renders-their-cards))
 2. **The WIT contract.** Fields, modes, updates; then cards. Lives in `crates/provider-api`.
-3. **The host in StarVizion.** Load, approve, start, poll, contain failures, feed fields into NeuroNode bindings.
+3. **The host in StarVizion.** Load, approve, start, poll, contain failures, feed fields into Synapses.
 4. **Developer tooling.** Rust template, packing tool, headless host.
 5. **First publish** of `starvizion:provider@1.0.0`, after which compatibility rules apply.
 
@@ -539,7 +539,7 @@ will carry the real slices.
   StarVizion or from another plugin yet, so it needs one, with a permission of its own. The plugin would pick, and StarVizion
   would still draw and play it. Controller input stays out of its reach (D12).
 - Whether feeding applications over a local socket become a supported tier (D8).
-- Whether a plugin can also ship Synapse and NeuroNode templates, not only Vizlet templates (CortexUnit is dropped;
+- Whether a plugin can also ship Synapse templates, not only Vizlet templates (CortexUnit is dropped;
   the Template Library covers templates, D23).
 
 ---

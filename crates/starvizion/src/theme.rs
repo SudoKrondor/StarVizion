@@ -38,7 +38,6 @@ pub struct Palette {
     /// A plugin's piece and its wire (D83).
     pub plugin: Color32,
     pub drawing: Color32,
-    pub layer: Color32,
     /// The frame of a Cortex (D75).
     pub cortex: Color32,
     /// How much of its colour a piece's body has, so a white name reads clearly on it.
@@ -114,7 +113,6 @@ const DARK: Palette = Palette {
     glia: rgb(0x2EC4B6),
     plugin: rgb(0xFF8A3D),
     drawing: rgb(0xA86BFF),
-    layer: rgb(0xF2C14E),
     cortex: rgb(0xA8496F),
     body: 0.32,
     on: rgb(0x4CC36E),
@@ -144,7 +142,6 @@ const LIGHT: Palette = Palette {
     glia: rgb(0x127D73),
     plugin: rgb(0xBB520A),
     drawing: rgb(0x7440D0),
-    layer: rgb(0x8F6C00),
     cortex: rgb(0xA8496F),
     // WHY: less than the mockup's 0.9, which hid the filled hole in the body.
     body: 0.7,
@@ -175,7 +172,6 @@ const COLOUR_BLIND: Palette = Palette {
     glia: rgb(0x9FE0D0),
     plugin: rgb(0xC08A5A),
     drawing: rgb(0xF0E442),
-    layer: rgb(0xFFFFFF),
     cortex: rgb(0xB06A8A),
     on: rgb(0x7CC8F5),
     off: rgb(0x8C8C8C),
@@ -196,7 +192,6 @@ const HIGH_CONTRAST: Palette = Palette {
     glia: rgb(0x4DFFF0),
     plugin: rgb(0xFFAB66),
     drawing: rgb(0xC9A6FF),
-    layer: rgb(0xFFE066),
     cortex: rgb(0xFF9CC4),
     body: 0.2,
     on: rgb(0x7DFFA0),

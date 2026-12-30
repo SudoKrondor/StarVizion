@@ -2,6 +2,8 @@
 
 > **READY TO BUILD (2026-12-24).** Alan has read the design, is satisfied with it, and hands this plan to Krondor to build version 0.5. Alan only looked through the build part, Part 2, quickly. So if something in a slice does not add up, ask, and do not take it as checked by Alan.
 
+> **Changed since (Krondor and Alan, 2026-12-30):** there are no NeuroNodes any more. Synapses and Engrams go straight into the Vizlet, and their order in its list is the layers ([D109](DECISIONS.md#d109-no-neuronodes-drawings-go-straight-into-the-vizlet)). Where this plan says NeuroNode, read the Vizlet's own list.
+
 *Updated 2026-12-24. Decided by Alan. To be built by Krondor and Krondor's Claude Code, slice by slice.*
 
 **If you are the Claude Code building this:** this file stands on its own, together with the repo. Read all of it before slice 1, then sections 2.2 to 2.3a, your slice, and the parts of Part 1 it touches before every other slice. "We" and "ours" mean Alan's planning Claude, not Alan and not you.

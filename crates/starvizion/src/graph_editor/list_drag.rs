@@ -1,10 +1,9 @@
-//! Dragging the lines of a list into order (D74): the drawings on a NeuroNode and the NeuroNodes on
-//! the Vizlet node, the top one in front. The list, and with it the picture, follows the pointer.
-//! A line dragged off its node is pulled off, to be dropped somewhere else, as any plugged piece.
+//! Dragging the drawings on the Vizlet node's list into order (D74, D109), the top one in front. The list, and with it
+//! the picture, follows the pointer. A line dragged off the node is pulled off, to be dropped somewhere else, as any plugged piece.
 
 use eframe::egui::{self, CursorIcon, Rect, Response, Stroke, StrokeKind, Ui};
 use egui_snarl::{InPin, Snarl};
-use starvizion_model::{Endpoint, NodeId, Port, Wire};
+use starvizion_model::Endpoint;
 
 use super::{DraggedPiece, Viewer};
 use crate::graph_view::{self, GraphNode, Piece, Source};
@@ -14,9 +13,8 @@ use crate::theme;
 /// little past the top or the bottom is not pulled off.
 const SLACK: f32 = 12.0;
 
-/// A line being dragged, and the node whose list it is on.
+/// A line being dragged.
 pub(super) struct ListDrag {
-    list: Source,
     line: DraggedPiece,
 }
 
@@ -30,7 +28,6 @@ impl Viewer<'_> {
         pin: &InPin,
         body: &Response,
     ) {
-        let list = snarl[pin.id.node].source;
         let Some((&from, piece)) = pin
             .remotes
             .first()
@@ -41,7 +38,6 @@ impl Viewer<'_> {
         if body.drag_started() {
             let output = &snarl[from.node].outputs[from.output];
             *self.list_drag = Some(ListDrag {
-                list,
                 line: DraggedPiece {
                     piece,
                     label: output.label.clone(),
@@ -49,7 +45,7 @@ impl Viewer<'_> {
                 },
             });
         }
-        let Some(drag) = self.list_drag.as_ref().filter(|drag| drag.list == list) else {
+        let Some(drag) = self.list_drag.as_ref() else {
             return;
         };
         self.lines.push((piece, body.rect));
@@ -60,10 +56,10 @@ impl Viewer<'_> {
         }
     }
 
-    /// Moves the line being dragged to where the pointer is, once every line of its list has been
-    /// drawn; `rect` is the frame of the node `source`, in graph space.
+    /// Moves the line being dragged to where the pointer is, once every line has been drawn: when `source` is the
+    /// Vizlet node, whose frame is `rect`, in graph space.
     pub(super) fn drag_line(&mut self, ui: &Ui, source: Source, rect: Rect) {
-        let Some(drag) = self.list_drag.take_if(|drag| drag.list == source) else {
+        let Some(drag) = self.list_drag.take_if(|_| source == Source::Vizlet) else {
             return;
         };
         let lines = std::mem::take(&mut self.lines);
@@ -73,9 +69,12 @@ impl Viewer<'_> {
             return;
         };
         let piece = drag.line.piece;
+        let Piece::Output(Endpoint { node, .. }) = piece else {
+            return;
+        };
         if !rect.expand(SLACK).contains(pointer) {
             if held {
-                self.pull_line_off(source, piece);
+                self.edits.graph_changed |= self.graph.remove_layer(node);
                 egui::DragAndDrop::set_payload(ui.ctx(), drag.line);
                 ui.ctx().request_repaint();
             }
@@ -85,7 +84,7 @@ impl Viewer<'_> {
             .iter()
             .filter(|(line, rect)| *line != piece && rect.center().y <= pointer.y)
             .count();
-        if self.move_line(source, piece, above) {
+        if self.graph.move_layer(node, above) {
             self.edits.graph_changed = true;
             ui.ctx().request_repaint();
         }
@@ -93,50 +92,5 @@ impl Viewer<'_> {
             ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
             *self.list_drag = Some(drag);
         }
-    }
-
-    /// Puts the line `piece` of the list on `source` at place `to`. Returns whether it moved.
-    fn move_line(&mut self, source: Source, piece: Piece, to: usize) -> bool {
-        match (source, piece) {
-            (Source::Node(node), Piece::Output(from)) => self.graph.move_drawing(node, from, to),
-            (Source::Vizlet, Piece::Layer(layer)) => self.move_layer(layer, to),
-            _ => false,
-        }
-    }
-
-    fn move_layer(&mut self, layer: NodeId, to: usize) -> bool {
-        let layers = self.graph.layers();
-        let Some(old) = layers.iter().position(|&other| other == layer) else {
-            return false;
-        };
-        if old == to {
-            return false;
-        }
-        // WHY: `place_layer` counts places with the layer still in its old one.
-        let at = if old < to { to + 1 } else { to };
-        graph_view::place_layer(self.graph, layer, at, self.library)
-            .expect("a line of the Vizlet's list is one of its layers");
-        true
-    }
-
-    fn pull_line_off(&mut self, source: Source, piece: Piece) {
-        match (source, piece) {
-            (Source::Node(node), Piece::Output(from)) => {
-                let to = Endpoint {
-                    node,
-                    port: Port::Fixed,
-                };
-                self.graph.unplug(Wire { from, to });
-            }
-            (Source::Vizlet, Piece::Layer(layer)) => {
-                let layers = self.graph.layers().iter().copied();
-                let rest = layers.filter(|&other| other != layer).collect();
-                self.graph
-                    .set_layers(rest, self.library)
-                    .expect("the layers left were layers before");
-            }
-            _ => return,
-        }
-        self.edits.graph_changed = true;
     }
 }

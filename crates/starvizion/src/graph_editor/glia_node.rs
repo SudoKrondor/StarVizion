@@ -19,8 +19,7 @@ use crate::graph_view::{GraphNode, Kind, Nib, Source};
 use crate::pieces::PieceLook;
 use crate::synapse_rows;
 
-const SYNAPSES_ONLY: &str =
-    "A Glia plugs into a Synapse only. The Synapse goes into the NeuroNode.";
+const SYNAPSES_ONLY: &str = "A Glia plugs into a Synapse only. The Synapse goes into the Vizlet.";
 const NOT_AN_ENGRAM: &str = "An Engram does not plug into a Glia. Plug both into a Synapse.";
 
 impl Viewer<'_> {
@@ -110,12 +109,12 @@ impl Viewer<'_> {
 
 /// Why the Glia at `from` cannot go into `to`, which is no place for one; `None` if
 /// what is at `from` is no Glia.
-pub(super) fn refusal(graph: &Graph, from: Endpoint, to: NodeId) -> Option<&'static str> {
+pub(super) fn refusal(graph: &Graph, from: Endpoint, to: Option<NodeId>) -> Option<&'static str> {
     let kind = |node| graph.node(node).map(|node| &node.kind);
     let Some(NodeKind::Glia(_)) = kind(from.node) else {
         return None;
     };
-    Some(match kind(to) {
+    Some(match to.and_then(kind) {
         Some(NodeKind::Synapse(_)) => synapse_rows::where_it_goes(PinType::Glia),
         _ => SYNAPSES_ONLY,
     })
@@ -152,7 +151,6 @@ mod tests {
         bench: Bench,
         synapse: NodeId,
         engram: NodeId,
-        neuronode: NodeId,
         first: NodeId,
         second: NodeId,
     }
@@ -180,7 +178,6 @@ mod tests {
             let second = add(NewNode::Glia, -480.0, 650.0);
             let synapse = add(NewNode::Synapse, -100.0, -350.0);
             let engram = add(NewNode::Engram, 2000.0, 2000.0);
-            let neuronode = add(NewNode::NeuroNode, 2000.0, 3000.0);
             let graph = &mut bench.document.vizlet.graph;
             let circle = super::super::add_pin(graph, &mut bench.library, fixed(engram), synapse);
             assert_eq!(circle.refused, None);
@@ -196,7 +193,6 @@ mod tests {
                 bench,
                 synapse,
                 engram,
-                neuronode,
                 first,
                 second,
             }
@@ -368,19 +364,15 @@ mod tests {
         let (glia, engram) = (fixed(plugged.second), fixed(plugged.engram));
         let bench = &mut plugged.bench;
         let graph = &mut bench.document.vizlet.graph;
-        for to in [plugged.neuronode, plugged.engram] {
+        for to in [None, Some(plugged.engram)] {
             assert_eq!(refusal(graph, glia, to), Some(SYNAPSES_ONLY));
         }
         assert_eq!(
-            refusal(graph, glia, plugged.synapse),
+            refusal(graph, glia, Some(plugged.synapse)),
             Some("a Glia goes on \"drop here to attach\"")
         );
-        assert_eq!(refusal(graph, engram, plugged.neuronode), None);
-        assert!(
-            graph
-                .connect(glia, fixed(plugged.neuronode), &bench.library)
-                .is_err()
-        );
+        assert_eq!(refusal(graph, engram, None), None);
+        assert!(graph.add_layer(glia.node, &bench.library).is_err());
         let in_socket = plug(graph, &bench.library, engram, plugged.synapse);
         assert!(in_socket.refused.is_some() && !in_socket.graph_changed);
         let kinesis_socket =

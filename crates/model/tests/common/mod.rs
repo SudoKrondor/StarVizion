@@ -5,9 +5,8 @@ use std::path::PathBuf;
 
 use starvizion_model::{
     CaptureBackground, DeviceIdentity, DeviceNode, Endpoint, Engram, GraphPosition, Library, Look,
-    NeuroNode, NodeKind, Port, Preset, Rgba, RowsView, Section, SettingValue, SignalKind,
-    SignalNaming, Synapse, ValueType, Vizlet, WholeVizlet, WindowPosition, WindowSettings,
-    WindowSize,
+    NodeKind, Port, Preset, Rgba, RowsView, Section, SettingValue, SignalKind, SignalNaming,
+    Synapse, ValueType, Vizlet, WholeVizlet, WindowPosition, WindowSettings, WindowSize,
 };
 
 /// An empty folder under the system's temporary folder, removed when dropped.
@@ -36,11 +35,10 @@ impl Drop for TempFolder {
     }
 }
 
-/// One of each kind: an axis → XY Position (with an Orange Bar) → the Stick Dot NeuroNode.
+/// One of each kind: an axis → XY Position (with an Orange Bar) → the Vizlet.
 pub struct StickDot {
     pub synapse: Synapse,
     pub engram: Engram,
-    pub neuronode: NeuroNode,
     pub vizlet: Vizlet,
 }
 
@@ -52,11 +50,10 @@ impl StickDot {
         synapse.slots.set_setting("Radius", "X");
         synapse.slots.set_setting("Width", "abs(X) * VizletWidth");
         let engram = orange_bar();
-        let neuronode = NeuroNode::new("Stick Dot");
         let mut vizlet = Vizlet::new("Stick", "Krondor", window());
         vizlet.tags.push("hotas".to_owned());
 
-        let library = library_of(&synapse, &engram, &neuronode);
+        let library = library_of(&synapse, &engram);
         let graph = &mut vizlet.graph;
         let at = |x: f32| GraphPosition { x, y: 10.0 };
         let axis = graph
@@ -67,9 +64,6 @@ impl StickDot {
             .unwrap();
         let bar = graph
             .add_node(NodeKind::Engram(engram.id()), at(50.0), &library)
-            .unwrap();
-        let layer = graph
-            .add_node(NodeKind::NeuroNode(neuronode.id()), at(200.0), &library)
             .unwrap();
         let fixed = |node| Endpoint {
             node,
@@ -87,8 +81,7 @@ impl StickDot {
         graph
             .connect(fixed(bar), pin(xy, object), &library)
             .unwrap();
-        graph.connect(fixed(xy), fixed(layer), &library).unwrap();
-        graph.set_layers(vec![layer], &library).unwrap();
+        graph.add_layer(xy, &library).unwrap();
         graph.set_rows_view(xy, RowsView::Filled).unwrap();
         graph.toggle_section(bar, Section::Look).unwrap();
         let cortex = graph
@@ -99,7 +92,6 @@ impl StickDot {
         StickDot {
             synapse,
             engram,
-            neuronode,
             vizlet,
         }
     }
@@ -111,7 +103,6 @@ impl StickDot {
             engrams: vec![self.engram.clone()],
             kineses: Vec::new(),
             glias: Vec::new(),
-            neuronodes: vec![self.neuronode.clone()],
         }
     }
 }
@@ -137,11 +128,10 @@ fn orange_bar() -> Engram {
     engram
 }
 
-fn library_of(synapse: &Synapse, engram: &Engram, neuronode: &NeuroNode) -> Library {
+fn library_of(synapse: &Synapse, engram: &Engram) -> Library {
     let mut library = Library::default();
     library.insert_synapse(synapse.clone());
     library.insert_engram(engram.clone());
-    library.insert_neuronode(neuronode.clone());
     library
 }
 

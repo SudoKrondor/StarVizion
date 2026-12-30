@@ -1,23 +1,13 @@
-//! What a Vizlet's graph implies but never stores: the order its nodes are evaluated in, and
-//! whether each NeuroNode is Live or Static (`docs/vizlet-and-node-system.md`, NeuroNode Modes;
-//! D22, D26).
+//! What a Vizlet's graph implies but never stores: the order its nodes are evaluated in (D22).
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 
-use crate::{Graph, GraphError, Library, NodeId, NodeKind};
+use crate::{Graph, GraphError, Library, NodeId};
 
-/// A NeuroNode is Live if any of its drawings carries data, else Static.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NeuroNodeMode {
-    Live,
-    Static,
-}
-
-/// The derived facts of one graph, worked out together in one pass.
+/// The derived facts of one graph.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Analysis {
     order: Vec<NodeId>,
-    neuronode_modes: HashMap<NodeId, NeuroNodeMode>,
 }
 
 impl Analysis {
@@ -26,15 +16,10 @@ impl Analysis {
     pub fn evaluation_order(&self) -> &[NodeId] {
         &self.order
     }
-
-    /// The mode of a NeuroNode node; `None` if `node` is not one.
-    pub fn neuronode_mode(&self, node: NodeId) -> Option<NeuroNodeMode> {
-        self.neuronode_modes.get(&node).copied()
-    }
 }
 
 impl Graph {
-    /// Works out the evaluation order and the NeuroNode modes.
+    /// Works out the evaluation order.
     ///
     /// # Errors
     ///
@@ -42,36 +27,7 @@ impl Graph {
     /// are checked as they are added, so only a hand-edited file gets here.
     pub fn analyse(&self, library: &Library) -> Result<Analysis, GraphError> {
         let order = self.evaluation_order(library)?;
-        let mut carries_data = HashSet::new();
-        let mut neuronode_modes = HashMap::new();
-        for &id in &order {
-            let fed = self
-                .wires()
-                .iter()
-                .any(|wire| wire.to.node == id && carries_data.contains(&wire.from.node));
-            let kind = &self.node(id).expect("ordered nodes are in the graph").kind;
-            let data = match kind {
-                NodeKind::Device(_) | NodeKind::Plugin(_) => true,
-                NodeKind::Engram(_) | NodeKind::Kinesis(_) | NodeKind::Glia(_) => false,
-                NodeKind::Synapse(_) => fed,
-                NodeKind::NeuroNode(_) => {
-                    let mode = if fed {
-                        NeuroNodeMode::Live
-                    } else {
-                        NeuroNodeMode::Static
-                    };
-                    neuronode_modes.insert(id, mode);
-                    fed
-                }
-            };
-            if data {
-                carries_data.insert(id);
-            }
-        }
-        Ok(Analysis {
-            order,
-            neuronode_modes,
-        })
+        Ok(Analysis { order })
     }
 
     /// Kahn's algorithm, taking ready nodes in the order they were added.

@@ -50,8 +50,7 @@ You build a Vizlet by connecting nodes in the editor:
 | **Kinesis** | Where a drawing sits and how it moves: position, rotation, scale, transitions, animations |
 | **Glia** | Effects, such as opacity and drop shadow |
 | **Synapse** | Where these meet, and live data changes the drawing |
-| **NeuroNode** | A layer that holds any number of drawings |
-| **Vizlet** | The window it all ends up in |
+| **Vizlet** | The window it all ends up in, one drawing on top of another |
 
 For full control, almost any setting can be a formula in **StarCalc**, StarVizion's expression language. See
 [Vizlets and the node system](docs/vizlet-and-node-system.md) and [StarCalc](docs/starcalc-expression-engine.md).

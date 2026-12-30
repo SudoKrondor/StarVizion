@@ -294,8 +294,8 @@ mod tests {
     use crate::plugins::{self, Plugin, Plugins, YouTube};
     use crate::synapse_step::Readings;
 
-    /// A graph with a Synapse, a Text canvas on it and YouTube plugged in, the canvas drawn on a
-    /// NeuroNode that is the Vizlet's one layer.
+    /// A graph with a Synapse, a Text canvas on it and YouTube plugged in, the Synapse on
+    /// the Vizlet's list.
     struct Chat {
         bench: Bench,
         synapse: NodeId,
@@ -321,7 +321,6 @@ mod tests {
             };
             let synapse = add(NewNode::Synapse, -100.0, -350.0).unwrap();
             let engram = add(NewNode::Engram, 2000.0, 2000.0).unwrap();
-            let neuronode = add(NewNode::NeuroNode, 2000.0, 3000.0).unwrap();
             let NodeKind::Engram(id) = bench.document.vizlet.graph.node(engram).unwrap().kind
             else {
                 panic!("not an Engram");
@@ -345,10 +344,7 @@ mod tests {
                 port: Port::Plugin,
             };
             graph.plug(fixed(youtube), socket, &bench.library).unwrap();
-            graph
-                .plug(fixed(synapse), fixed(neuronode), &bench.library)
-                .unwrap();
-            graph.set_layers(vec![neuronode], &bench.library).unwrap();
+            graph.set_layers(vec![synapse], &bench.library).unwrap();
             for _ in 0..4 {
                 bench.frame(Vec::new());
             }

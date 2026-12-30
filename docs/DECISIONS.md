@@ -359,6 +359,8 @@ transparent, always-on-top, frameless and click-through windows on Windows, incl
 
 ## D22. Signal, Synapse, NeuroNode, Vizlet: one chain, evaluated on change
 
+*Changed since (Krondor and Alan, 2026-12-30, [D109](#d109-no-neuronodes-drawings-go-straight-into-the-vizlet), Refactor slice 48):* NeuroNodes are gone, and Live and Static with them: a drawing goes from the Synapse straight into the Vizlet.
+
 *Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* there is one kind of Synapse, not Sensory and Motor, and only a drawing comes out of it, so Synapses no longer pass values to Synapses ([D72](#d72-one-kind-of-synapse-and-only-its-drawing-comes-out)). The chain, change-driven evaluation, and Live and Static stand.
 
 *Alan, 2026-12-02 to 2026-12-04.*
@@ -436,6 +438,8 @@ is connected, Signals carry a short-lived device key from `input` instead of the
 into `model` for the same reason (*Alan and Krondor, 2026-12-05, Model slice 1*); `input` re-exports it.
 
 ## D26. Engrams: what is drawn is its own node; Synapses change it; a NeuroNode is a blank pane
+
+*Changed since (Krondor and Alan, 2026-12-30, [D109](#d109-no-neuronodes-drawings-go-straight-into-the-vizlet), Refactor slice 48):* NeuroNodes are gone. An Engram and a Synapse's drawing go straight into the Vizlet.
 
 *Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* glow, edge fade, edge line and overall opacity leave the Engram for Glia, edge line and its colour are dropped, and an Engram may read the Vizlet's width and height ([D67](#d67-an-engram-is-only-a-shape-and-its-look), [D70](#d70-glia-effects)). It is edited on its node and in the Engram editor ([D61](#d61-the-graph-editor-input-sources-one-toolbar-row-a-folded-right-pane), [D76](#d76-starcalc-in-both-editors)). Motor and Sensory go ([D72](#d72-one-kind-of-synapse-and-only-its-drawing-comes-out)). An Engram straight into a NeuroNode is still drawn in the centre, and only a Synapse moves it.
 
@@ -742,6 +746,8 @@ go straight into a NeuroNode's Draw pin, as D26 had it.
 
 ## D36. Engrams into NeuroNodes, native presets, old Engram files dropped
 
+*Changed since (Krondor and Alan, 2026-12-30, [D109](#d109-no-neuronodes-drawings-go-straight-into-the-vizlet), Refactor slice 48):* an Engram that is not animated goes straight into the Vizlet, as there are no NeuroNodes.
+
 *Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* editable shape formulas are needed now, for the Engram editor ([D76](#d76-starcalc-in-both-editors)). Presets are still drawn natively, and an Engram still goes straight into a NeuroNode.
 
 *Alan, 2026-12-07, answering the three questions left open for Model slice 5.*
@@ -821,6 +827,8 @@ covers plugins only: StarVizion and modified versions of it stay under the GPL.
 
 ## D40. NeuroNodes run no StarCalc; Synapse outputs fall back to their type's default
 
+*Changed since (Krondor and Alan, 2026-12-30, [D109](#d109-no-neuronodes-drawings-go-straight-into-the-vizlet), Refactor slice 48):* NeuroNodes are gone. The rest stands.
+
 *Alan, 2026-12-11, answering the plan for StarCalc slice 5 (recommendations 1 to 5, all A).*
 
 - **StarCalc runs Synapses, not NeuroNodes.** Since D26 a NeuroNode is a blank pane with no property expressions, no
@@ -879,6 +887,8 @@ Kinesis. There is no `engram.X` or `engram.Y` any more: a later Synapse moves th
 **What it changes:** `signals-and-synapses.md` (Engrams and slots), the Render and editor brief.
 
 ## D43. Graph connections are puzzle pieces; a pin's name is its formula name
+
+*Changed since (Krondor and Alan, 2026-12-30, [D109](#d109-no-neuronodes-drawings-go-straight-into-the-vizlet), Refactor slice 48):* NeuroNodes are gone, and their double bump with them. The Vizlet node's socket says "drop an Engram or Synapse here".
 
 *Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* a NeuroNode takes any number of drawings ([D74](#d74-a-neuronode-takes-any-number-of-drawings)). A Synapse has no value outputs and there is one kind of it ([D72](#d72-one-kind-of-synapse-and-only-its-drawing-comes-out)). A device is one node, not a node for each Signal ([D64](#d64-a-device-is-one-node)). A Signal dropped on a filled property row is added beside the one there ([D66](#d66-the-in-synapse-switch-and-the-synapse-properties-box)). The puzzle pieces, the wires and the rules for names stand.
 
@@ -2262,7 +2272,7 @@ them*)
 
 *Alan, 2026-12-23 (plan 1.4, NeuroNode and Vizlet node).*
 
-*To be replaced (Krondor and Alan, 2026-12-30):* NeuroNodes go, and the list of drawings is the Vizlet's own ([D109](#d109-no-neuronodes-drawings-go-straight-into-the-vizlet)). This describes the app until slice 48 is built.
+*Changed since (Krondor and Alan, 2026-12-30, [D109](#d109-no-neuronodes-drawings-go-straight-into-the-vizlet), Refactor slice 48):* NeuroNodes are gone, and this list is the Vizlet's own. The rule for where a new line lands, and how lines are dragged, stand.
 
 **Decided:** any number of Synapses and Engrams go into one NeuroNode, in one list that is the drawing order, top in
 front, dragged into any order. The Vizlet node lists its NeuroNodes in the same way. The window's place on the screen is
@@ -2286,6 +2296,8 @@ new NeuroNode in front.
   takes that place, as before.
 
 ## D75. Cortexes: folding part of a graph away
+
+*Changed since (Krondor and Alan, 2026-12-30, [D109](#d109-no-neuronodes-drawings-go-straight-into-the-vizlet), Refactor slice 48):* there are no NeuroNodes, so every node but the Vizlet's can be in a Cortex.
 
 *Alan, 2026-12-22 and 2026-12-23 (plan 1.4, Cortexes).*
 
@@ -3296,6 +3308,8 @@ In code: `crates/starvizion/src/signal_reach.rs`. The database is not changed.
 
 ## D97. A node can be duplicated, and a Signal dropped on another takes its place
 
+*Changed since (Krondor and Alan, 2026-12-30, [D109](#d109-no-neuronodes-drawings-go-straight-into-the-vizlet), Refactor slice 48):* there are no NeuroNodes. What the first Vizlet showed goes in front in the other Vizlet's own list, in the order it had, and no node is made for it.
+
 *Krondor, 2026-12-28, for a stick with two dozen buttons: an Engram could not be duplicated, so each had to be set up again. How it works is
 **(ours)**, for Alan and Krondor to change, but for the two points marked as Krondor's. Built in Refactor slice 38.*
 
@@ -3679,6 +3693,8 @@ in the contract so far. It is an open question in [plugin-development.md](plugin
 
 ## D105. A sound is an Engram, and its file is StarVizion's own copy
 
+*Changed since (Krondor and Alan, 2026-12-30, [D109](#d109-no-neuronodes-drawings-go-straight-into-the-vizlet), Refactor slice 48):* there are no NeuroNodes to hide. An Audio on a Synapse plays whether that Synapse is on the Vizlet's list or not.
+
 *Krondor, 2026-12-29, on the plan for Refactor slice 44. Built in two parts: 44a (the Audio Engram, its file, Listen and what is said of a file that is gone) and 44b (a stream event plays it, mute, the overall volume). Both are built.*
 
 **Decided by Krondor**
@@ -3814,7 +3830,7 @@ The rest of what was filled in is with slice 47 in the [refactor brief](build-pl
 
 ## D109. No NeuroNodes: drawings go straight into the Vizlet
 
-*Krondor and Alan, 2026-12-30 ([their chat](decisions/NeuroNodes-2026-12-30.md)). Refactor slice 48, not built yet.*
+*Krondor and Alan, 2026-12-30 ([their chat](decisions/NeuroNodes-2026-12-30.md)). Built the same day in Refactor slice 48.*
 
 **Decided**
 
@@ -3826,6 +3842,15 @@ The rest of what was filled in is with slice 47 in the [refactor brief](build-pl
 
 ![Four Synapses of different sizes on top of each other in one Vizlet](decisions/synapse-size-2026-12-30/synapses-stacked-in-a-vizlet.png)
 
-**Replaces,** once it is built: [D74](#d74-a-neuronode-takes-any-number-of-drawings), the NeuroNode in [D22](#d22-signal-synapse-neuronode-vizlet-one-chain-evaluated-on-change), [D26](#d26-engrams-what-is-drawn-is-its-own-node-synapses-change-it-a-neuronode-is-a-blank-pane), [D36](#d36-engrams-into-neuronodes-native-presets-old-engram-files-dropped), [D40](#d40-neuronodes-run-no-starcalc-synapse-outputs-fall-back-to-their-types-default) and [D43](#d43-graph-connections-are-puzzle-pieces-a-pins-name-is-its-formula-name), and where a copied drawing goes in [D97](#d97-a-node-can-be-duplicated-and-a-signal-dropped-on-another-takes-its-place).
+**Replaces:** [D74](#d74-a-neuronode-takes-any-number-of-drawings), the NeuroNode in [D22](#d22-signal-synapse-neuronode-vizlet-one-chain-evaluated-on-change), [D26](#d26-engrams-what-is-drawn-is-its-own-node-synapses-change-it-a-neuronode-is-a-blank-pane), [D36](#d36-engrams-into-neuronodes-native-presets-old-engram-files-dropped), [D40](#d40-neuronodes-run-no-starcalc-synapse-outputs-fall-back-to-their-types-default) and [D43](#d43-graph-connections-are-puzzle-pieces-a-pins-name-is-its-formula-name), and where a copied drawing goes in [D97](#d97-a-node-can-be-duplicated-and-a-signal-dropped-on-another-takes-its-place).
 
-What was filled in is with slice 48 in the [refactor brief](build-plan/refactor.md).
+Older decisions still say NeuroNode here and there. Read the Vizlet's own list for it.
+
+**How it is built** (*2026-12-30, Refactor slice 48; Krondor approved the first four, our picks*)
+
+- **A new line lands as in D74:** a Synapse above the Engrams and under the other Synapses, an Engram at the bottom, whichever line it is let go on. It replaces nothing, and one that is there already is refused.
+- **"Shown" has no successor:** pull the line off, or use Visible on the Engram.
+- **LIVE and STATIC are gone.** They were only information.
+- **Vizlets made before are not carried over.** One that is opened all the same has everything but its NeuroNodes, and an empty list (`0037__no_neuronodes.sql`).
+- **A place on the list is not a wire** (`Graph::layers`), so what goes by the wires has to ask the list too: what passes a Cortex's edge (`WayOut::Vizlet`), what a Synapse that has nothing left to draw loses, and what a copy is plugged into.
+- **A sound plays also when its Synapse is not on the list** ([D105](#d105-a-sound-is-an-engram-and-its-file-is-starvizions-own-copy)). Pulling such a Synapse off no longer makes it silent, as hiding its NeuroNode did. *Follows from the above; ours, for Krondor and Alan to change.*

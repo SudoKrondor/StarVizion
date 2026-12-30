@@ -32,6 +32,8 @@ impl WayIn {
 pub enum WayOut {
     /// To a node outside.
     Wire(Wire),
+    /// A drawing on the Vizlet's list, straight into the Vizlet node.
+    Vizlet(Endpoint),
     /// A drawing that is plugged in nowhere yet.
     Drawing(Endpoint),
 }
@@ -41,7 +43,7 @@ impl WayOut {
     pub fn from(self) -> Endpoint {
         match self {
             WayOut::Wire(wire) => wire.from,
-            WayOut::Drawing(from) => from,
+            WayOut::Vizlet(from) | WayOut::Drawing(from) => from,
         }
     }
 }
@@ -63,6 +65,8 @@ impl WholeCortex {
         graph.vizlet_node_position = GraphPosition::default();
         graph.vizlet_node_size = GraphSize::default();
         graph.next_node = 0;
+        // WHY: so is its list. A pasted one is plugged in nowhere (D75).
+        graph.layers.clear();
         Some(WholeCortex { id, graph, parts })
     }
 
@@ -195,8 +199,8 @@ impl Graph {
         ends.filter(|end| !self.wires.iter().any(|wire| wire.to == *end))
     }
 
-    /// What goes out of a Cortex: each wire to a node outside, and each drawing in it that is
-    /// plugged in nowhere. The drawings come first, those of its first node before the others.
+    /// What goes out of a Cortex: each wire to a node outside, each drawing in it that goes straight into
+    /// the Vizlet, and each that is plugged in nowhere. The drawings come first, those of its first node before the others.
     pub fn ways_out(&self, cortex: &Cortex, library: &Library) -> Vec<WayOut> {
         let is_in = |node| cortex.members.contains(&node);
         let to_outside = |wire: &&Wire| is_in(wire.from.node) && !is_in(wire.to.node);
@@ -206,10 +210,15 @@ impl Graph {
             node,
             port: Port::Fixed,
         });
-        let unplugged = drawings.filter(|&from| {
-            self.is_drawing(from, library) && !self.wires.iter().any(|wire| wire.from == from)
-        });
-        out.extend(unplugged.map(WayOut::Drawing));
+        for from in drawings {
+            if self.layers.contains(&from.node) {
+                out.push(WayOut::Vizlet(from));
+            } else if self.is_drawing(from, library)
+                && !self.wires.iter().any(|wire| wire.from == from)
+            {
+                out.push(WayOut::Drawing(from));
+            }
+        }
         out.sort_by_key(|way| {
             let from = way.from();
             (!self.is_drawing(from, library), cortex.place_of(from.node))

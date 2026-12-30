@@ -20,11 +20,11 @@ use crate::{
     Audio, CUSTOM_PRESET, CaptureBackground, Coordinate, Custom, DeviceIdentity, DeviceNode,
     Endpoint, Engram, EngramId, GameModeId, Glia, GliaId, Gradient, GradientStop, Graph,
     GraphPosition, GraphSize, Grid, ItemId, Join, Kinesis, KinesisId, Library, Line, Local, Look,
-    ModeVisibility, NeuroNode, NeuroNodeId, Node, NodeKind, Part, PartCounts, Path, PluginNode,
-    Point, Port, Rgba, RowInput, Saved, SavedCortex, SavedKind, SavedPlugin, SavedSummary, Setting,
-    SettingValue, Shape, SignalKind, SignalNaming, Size, SizeLock, Slots, SoundFile, Synapse,
-    SynapseId, TemplateSummary, Text, ValueInput, Vizlet, VizletId, VizletSummary, WholeCortex,
-    WholeVizlet, WindowPosition, WindowSettings, WindowSize, Wire,
+    ModeVisibility, Node, NodeKind, Part, PartCounts, Path, PluginNode, Point, Port, Rgba,
+    RowInput, Saved, SavedCortex, SavedKind, SavedPlugin, SavedSummary, Setting, SettingValue,
+    Shape, SignalKind, SignalNaming, Size, SizeLock, Slots, SoundFile, Synapse, SynapseId,
+    TemplateSummary, Text, ValueInput, Vizlet, VizletId, VizletSummary, WholeCortex, WholeVizlet,
+    WindowPosition, WindowSettings, WindowSize, Wire,
 };
 
 pub(super) fn summaries(connection: &Connection) -> Result<Vec<VizletSummary>, RowError> {
@@ -181,7 +181,6 @@ pub(super) fn vizlet(
         engrams: Vec::new(),
         kineses: Vec::new(),
         glias: Vec::new(),
-        neuronodes: Vec::new(),
     };
     let read = graph_rows(connection, item, &mut whole.vizlet.graph)?;
     for part in read.parts {
@@ -190,7 +189,6 @@ pub(super) fn vizlet(
             Part::Engram(engram) => whole.engrams.push(engram),
             Part::Kinesis(kinesis) => whole.kineses.push(kinesis),
             Part::Glia(glia) => whole.glias.push(glia),
-            Part::NeuroNode(neuronode) => whole.neuronodes.push(neuronode),
             // WHY: a plugin's node is all in the graph; `Place::node` gives no part for it.
             Part::Plugin(_) => {}
         }
@@ -204,7 +202,7 @@ pub(super) fn vizlet(
 
 /// What came with the nodes of a graph.
 struct ReadGraph {
-    /// The Synapses, Engrams, Kineses, Glias and NeuroNodes they refer to, in the order of the nodes.
+    /// The Synapses, Engrams, Kineses and Glias they refer to, in the order of the nodes.
     parts: Vec<Part>,
     /// A line for each node that could not be read.
     problems: Vec<String>,
@@ -481,7 +479,7 @@ struct Place<'a> {
 }
 
 impl Place<'_> {
-    /// Reads the node, and the Synapse, Engram, Kinesis, Glia or NeuroNode it is.
+    /// Reads the node, and the Synapse, Engram, Kinesis or Glia it is.
     fn node(&self, row: &NodeRow) -> Result<(Node, Option<Part>), RowError> {
         let part_id = || self.one("SELECT part_id FROM nodes", "number", |row| uuid(row, 0));
         let name = &row.name;
@@ -507,21 +505,6 @@ impl Place<'_> {
                 let id = GliaId(part_id()?);
                 let glia = self.glia(id, name)?;
                 (NodeKind::Glia(id), Some(Part::Glia(glia)))
-            }
-            "neuronode" => {
-                let id = NeuroNodeId(part_id()?);
-                let shown =
-                    self.one(
-                        "SELECT shown FROM neuronodes",
-                        "node",
-                        |row| Ok(row.get(0)?),
-                    )?;
-                let neuronode = NeuroNode {
-                    id,
-                    name: name.clone(),
-                    shown,
-                };
-                (NodeKind::NeuroNode(id), Some(Part::NeuroNode(neuronode)))
             }
             other => return Err(unknown_word(other)),
         };

@@ -144,7 +144,7 @@ impl GliaRows {
                     Click the bar to add a stop, drag a stop to move it, drag it down to remove it, \
                     click it to pick its colour. Angle in degrees (0 right, 90 down); Radial has no \
                     use for it. Amount 0 is off, 100% the full gradient. In a chain of Synapses the \
-                    Glia nearest the NeuroNode counts.";
+                    Glia nearest the Vizlet counts.";
         ui.add(egui::Label::new(RichText::new(note).small().weak()).wrap());
     }
 
@@ -220,39 +220,39 @@ fn explained(group: Section) -> &'static str {
         Section::Blending => {
             "100% is solid. In a chain of Synapses the opacities of their Glias multiply. The blend mode \
              mixes each Engram with what is behind it in this Vizlet, never with the game; in a chain \
-             the Glia nearest the NeuroNode counts."
+             the Glia nearest the Vizlet counts."
         }
         Section::OuterGlow => {
             "A soft light around the outside of each Engram and each letter; size in pixels. Amount 0 is \
              off, 100% the strongest. It is cut off at the window's edge. In a chain of Synapses the \
-             Glia nearest the NeuroNode counts."
+             Glia nearest the Vizlet counts."
         }
         Section::InnerGlow => {
             "Light inside each Engram and each letter, from its edge or its outline inwards; size in \
              pixels. Amount 0 is off, 100% the strongest. A Line has no inside. In a chain of Synapses \
-             the Glia nearest the NeuroNode counts."
+             the Glia nearest the Vizlet counts."
         }
         Section::Shadow => {
             "A copy behind the drawing, offset in pixels (Y down). Alpha 0 is off. In a chain of \
-             Synapses the Glia nearest the NeuroNode counts."
+             Synapses the Glia nearest the Vizlet counts."
         }
         Section::Blur => {
             "Blurs the whole drawing, in pixels, but not its outer glow and its shadow. 0 is off. In a \
-             chain of Synapses the Glia nearest the NeuroNode counts."
+             chain of Synapses the Glia nearest the Vizlet counts."
         }
         Section::EdgeFade => {
             "Softens the edges inwards, in pixels. 0 is off. In a chain of Synapses the Glia nearest \
-             the NeuroNode counts."
+             the Vizlet counts."
         }
         Section::Tint => {
             "Moves every colour towards the tint's. Amount 0 is off, 100% all tint. In a chain of \
-             Synapses the Glia nearest the NeuroNode counts."
+             Synapses the Glia nearest the Vizlet counts."
         }
         Section::Pulse => {
             "Pulse fades the drawing out and back, Flicker at random. 0 is off, 100% goes all the way. \
              Take care: strong flicker and fast pulses can trigger seizures in people with \
              photosensitive epilepsy, viewers of a stream too. In a chain of Synapses the Glia nearest \
-             the NeuroNode counts."
+             the Vizlet counts."
         }
         _ => "",
     }

@@ -6,9 +6,9 @@
 //! - A [`PluginNode`] is a plugin's node, such as YouTube's: which of its items a Synapse reads.
 //! - A [`Kinesis`] places, turns and resizes the drawings of the Synapses it is plugged into (D69).
 //! - A [`Glia`] gives the drawings of the Synapses it is plugged into their effects (D70).
-//! - A [`NeuroNode`] is one of a Vizlet's layers: a blank pane that draws its list of drawings.
-//! - A [`Vizlet`] is one window: its settings, and the [`Graph`] holding every node, wire, layer
-//!   and Cortex. [`Graph::analyse`] works out the evaluation order, and Live or Static.
+//! - A [`Vizlet`] is one window: its settings, and the [`Graph`] holding every node, wire
+//!   and Cortex, and the list of the Synapses and Engrams the Vizlet shows, its layers (D109). [`Graph::analyse`]
+//!   works out the evaluation order.
 //!
 //! - The [`Database`] holds all of it, and the user's names for devices and Signals; after the
 //!   start [`Autosave`] owns it and reads and writes on its own thread. The [`Library`] is what is
@@ -38,7 +38,6 @@ mod kinesis;
 mod library;
 mod name;
 mod naming;
-mod neuronode;
 mod plugin_node;
 mod point;
 mod preset;
@@ -51,7 +50,7 @@ mod synapse;
 mod user_library;
 mod vizlet;
 
-pub use analysis::{Analysis, NeuroNodeMode};
+pub use analysis::Analysis;
 pub use autosave::{Autosave, Delays, Loaded, LoadedPicture, LoadedSaved, SaveStatus};
 pub use backup::{
     Backup, BackupContents, BackupError, BackupKind, Backups, MadeBackup, OpenedBackup,
@@ -84,7 +83,7 @@ pub use graph::{
     Cortex, CortexId, Endpoint, Graph, GraphError, GraphPosition, GraphSize, Node, NodeId,
     NodeKind, PinType, Port, RowsView, Section, Wire,
 };
-pub use id::{EngramId, GliaId, ItemId, KinesisId, NeuroNodeId, SynapseId, VizletId};
+pub use id::{EngramId, GliaId, ItemId, KinesisId, SynapseId, VizletId};
 pub use kinesis::{
     FIELD_FADE_IN, FIELD_PIVOT_X, FIELD_PIVOT_Y, FIELD_POSITION_X, FIELD_POSITION_Y,
     FIELD_ROTATION, FIELD_SCALE_X, FIELD_SCALE_Y, FIELD_SCROLL_LONG, FIELD_SHAKE, FIELD_SLIDE_FROM,
@@ -94,7 +93,6 @@ pub use kinesis::{
 pub use library::{Item, Library, VizletSummary, WholeVizlet};
 pub use name::{NameError, checked_name, free_name};
 pub use naming::{DeviceIcon, DeviceNaming, SignalNaming};
-pub use neuronode::NeuroNode;
 pub use plugin_node::{PluginNode, TriggerId};
 pub use point::{Coordinate, Join, Point, Renumbered, path_point, point_of_coordinate};
 pub use preset::{CUSTOM_PRESET, PRESETS, Preset};

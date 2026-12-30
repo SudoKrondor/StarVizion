@@ -20,7 +20,7 @@
 //! - Once they have arrived nothing is drawn again, unless a Wave, a Shake or a long line moves.
 //! - A Glia's pulse and flicker are played here too, as they go on by themselves ([`Dimming`], D70): they make the
 //!   drawing more see-through, with its light and its shadow. A pulse starts with the drawing wholly there.
-//! - In a chain of Synapses, a drawing has the effects of the Kinesis nearest the NeuroNode; one it
+//! - In a chain of Synapses, a drawing has the effects of the Kinesis nearest the Vizlet; one it
 //!   does not have goes through from the Synapse before (Alan, 2026-12-27, D88).
 
 use std::f64::consts::TAU;

@@ -1,6 +1,6 @@
 [package]
 name = "starvizion-model"
-description = "Synapses, Engrams, NeuroNodes, Vizlets and HoloFrames, and the database they are saved in"
+description = "Synapses, Engrams, Vizlets and HoloFrames, and the database they are saved in"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

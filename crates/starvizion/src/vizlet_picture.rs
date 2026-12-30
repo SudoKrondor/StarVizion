@@ -60,7 +60,7 @@ pub struct Picture {
     pub soft: Vec<(Range<usize>, SoftEffects)>,
 }
 
-/// What Glias do to a drawing that takes the graphics card (D70), each from the one nearest the NeuroNode
+/// What Glias do to a drawing that takes the graphics card (D70), each from the one nearest the Vizlet
 /// that has it (D88). Each drawing has its own glows (D92). For the edge fade and the blurs, the drawings of
 /// one Synapse that lie on each other and have the same are one picture, whose edges are those of the whole.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -199,14 +199,14 @@ pub struct DrawnEngram {
     pub effects: Effects,
     /// How solid the Glias of its Synapses leave it, all multiplied: 1 is solid, 0 not seen (D70).
     pub opacity: f64,
-    /// The drop shadow of the Glia nearest the NeuroNode that has one; `None` for none (D70, D88).
+    /// The drop shadow of the Glia nearest the Vizlet that has one; `None` for none (D70, D88).
     pub shadow: Option<Shadow>,
     pub soft: SoftEffects,
-    /// The gradient of the Glia nearest the NeuroNode that has one; `None` for none (D88).
+    /// The gradient of the Glia nearest the Vizlet that has one; `None` for none (D88).
     pub gradient: Option<Gradient>,
-    /// The tint of the Glia nearest the NeuroNode that has one; `None` for none (D70, D88).
+    /// The tint of the Glia nearest the Vizlet that has one; `None` for none (D70, D88).
     pub tint: Option<Tint>,
-    /// The pulse and the flicker, each of the Glia nearest the NeuroNode that has it.
+    /// The pulse and the flicker, each of the Glia nearest the Vizlet that has it.
     pub dimming: Dimming,
     /// What a custom shape draws; `None` for any other shape, and for one whose formula is wrong.
     pub custom: Option<CustomShape>,
