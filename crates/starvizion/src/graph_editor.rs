@@ -34,6 +34,7 @@ mod glia_node;
 pub mod graph_place;
 mod kinesis_node;
 mod list_drag;
+mod loose_nodes;
 mod node_resize;
 pub mod place_buttons;
 pub mod plugin_node;
@@ -159,7 +160,7 @@ pub struct GraphEditor {
     evaluated: u32,
     /// The tiles of the shapes pane, drawn the first time they are shown.
     shape_tiles: Option<Vec<(Group, Tile)>>,
-    /// The Cortex last taken with Copy, for any Vizlet.
+    /// What was last taken with Copy, for any Vizlet.
     copied: Option<Copied>,
 }
 
@@ -1589,7 +1590,7 @@ impl Document {
         let asked = (edits.copy.take(), takes_keys);
         edits.merge(self.copy_asked(ui, library, asked, copied));
         let asked = (edits.paste.take(), takes_keys);
-        edits.merge(self.paste_asked(ui, library, asked, copied.as_ref()));
+        edits.merge(self.paste_asked(ui, (library, devices.table), asked, copied.as_ref()));
         // WHY: a device's × takes its node off, and the click on it selects the node.
         self.drop_gone_from_selection();
         self.ask_about_second_one(ui, library, &mut edits);
@@ -1949,8 +1950,8 @@ struct Edits {
     open_synapse: Option<SynapseId>,
     /// Duplicate was picked in the menu of this node or Cortex.
     duplicate: Option<Source>,
-    /// Copy was picked in this Cortex's menu.
-    copy: Option<CortexId>,
+    /// Copy was picked in the menu of this node or Cortex.
+    copy: Option<Source>,
     /// Paste was picked in the graph's menu, opened here.
     paste: Option<GraphPosition>,
     /// Save to Library was picked in the menu of this node or Cortex.
@@ -2402,7 +2403,7 @@ struct Viewer<'a> {
     /// The node to bring into view, and where it was drawn this frame, in graph space.
     going_to: Option<Source>,
     gone_to: Option<Rect>,
-    /// A Cortex was copied.
+    /// Something was copied.
     can_paste: bool,
     edits: Edits,
     /// The click there was this frame.
@@ -3751,7 +3752,7 @@ mod tests {
         pub(super) feed: starvizion_youtube::ChatFeed,
         /// What the Canvas rows read; a test runs it for the Vizlet when it needs to.
         pub(super) runtime: Runtime,
-        /// The Cortex taken with Copy.
+        /// What was taken with Copy.
         pub(super) copied: Option<Copied>,
         time: f64,
     }

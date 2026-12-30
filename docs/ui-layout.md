@@ -373,10 +373,13 @@ The text below describes what slice 3 built; where it differs, the list above ho
   A selected node lies in front of those that are not selected (*Krondor, 2026-12-29*). No node is moved aside for it, and a node being dragged stays in front until it is let go.
 - **Cortexes** (*built 2026-12-29, Refactor slice 34a*)**.** Make Cortex, in the toolbar, puts the selected nodes under one name, which is open for typing. See [Cortexes](#cortexes).
 - **Duplicate** (*built 2026-12-28, Refactor slice 38, [D97](DECISIONS.md#d97-a-node-can-be-duplicated-and-a-signal-dropped-on-another-takes-its-place)*)**.** Ctrl+D copies the selected nodes. A right-click on a node has
-  Duplicate too, with Save to Library under it (*Refactor slice 42a*), and so has Selected Node, for one node. Not a device, a NeuroNode or the Vizlet node. The copy lies just beside the original, is wired
+  Duplicate too, with Copy and Save to Library under it (*Refactor slices 42b and 42a*), and so has Selected Node, for one node. Not a device, a NeuroNode or the Vizlet node. The copy lies just beside the original, is wired
   in the same way, and the copies are selected. A copied Synapse draws at once, 20 pixels to the right and down of the original.
   A Cortex is duplicated with all that is in it (*Refactor slice 34c, 2026-12-29*).
-- **Copy and Paste** (*built 2026-12-29, Refactor slice 34c*) are for a Cortex, here or to another Vizlet: Ctrl+C and Ctrl+V, Copy in its menu, and Paste in the menu of the empty graph. See [Cortexes](#cortexes).
+- **Copy and Paste** (*Refactor slices 34c, 2026-12-29, and 42b, 2026-12-30*) take a Cortex, or the selected nodes, to this Vizlet or another: Ctrl+C and Ctrl+V, Copy in the menu of a node or a Cortex, and Paste in the menu of the empty graph.
+  For a Cortex see [Cortexes](#cortexes). Nodes keep their settings and the wires between them, and the device Signals that went into them come along, with the device's node if the Vizlet has none
+  ([D97](DECISIONS.md#d97-a-node-can-be-duplicated-and-a-signal-dropped-on-another-takes-its-place)). What the first Vizlet showed goes in front in the front NeuroNode of the other, or in a new one. An Engram, a Kinesis, a Glia or a plugin that was not selected stays
+  behind, and a line above the graph names it. Not a device, a NeuroNode or the Vizlet node by itself.
 - **Delete** (or Backspace) removes the selected nodes from this Vizlet's graph, with their wires. The Synapse, Engram or
   NeuroNode stays in the User Library, to be used again. The Vizlet node cannot be deleted.
   *Alan, 2026-12-06 ([D35](DECISIONS.md#d35-build-picks-inputs-name-themselves-names-are-unique-files-carry-two-versions)):* items are deleted for good only in the Library view, and that is final once StarVizion closes ([Undo](#undo-and-redo) brings a Vizlet back until then); the

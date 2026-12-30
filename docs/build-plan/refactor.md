@@ -320,6 +320,8 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/model/src/database/read.rs`, `write.rs` | `graph_rows` in both: the nodes, wires and Cortexes of an item, for a Vizlet and for a saved Cortex | 35 |
 | `crates/starvizion/src/graph_editor.rs`, `copy_paste.rs`, `cortex.rs` | `ToSave`: a node or a Cortex; `GraphEditor::add_cortex`, `Document::add_whole`: one on a graph, for Paste and the Library; `counted`: the pieces and words for its parts | 35 |
 | `crates/starvizion/src/app/user_library.rs`, `library_panel.rs`, `pieces.rs` | `save_from_graph`, `save_cortex`, `picture_of_cortex`, `use_cortex`; the filter Cortexes and its card; `paint_nib` | 35 |
+| `crates/starvizion/src/graph_editor/loose_nodes.rs`, `copy_paste.rs`, `duplicate.rs` | `LooseNodes`: nodes taken with Copy, with the Signals of their devices and what the Vizlet showed of them; `put`: them on a graph. `Copied` is a Cortex or these; `Copies::draw_like` | 42b |
+| `crates/model/src/graph.rs` | `Graph::only`: a graph with some of its nodes and the wires between them | 42b |
 
 ## Open questions
 
@@ -366,7 +368,7 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 | 13 | 21 Chat history | 25b Synapse editor: StarCalc, then 25c: All formulas, Try it, then 22c `spin()`, then 26c New Vizlets easy to find | 19 Blend modes and the rest |
 | 13a | 38 Duplicate a node, then 39a Released and Pressed, then 39b When pressed, then 40a One look for many buttons, then 40b Each button its own place and shape, then 41 One drop zone, and Copies that fold, then 17d Gradient over the Vizlet, then 42a Save to Library in the node's menu, then 43a Triggers, then 43b A trigger only for some Super Chats, then 44a The Audio Engram, then 44b An event plays it, then 42b Copy to another Vizlet | | |
 | 14 | 34a Making a Cortex, then 34b The closed box, then 34c Copying a Cortex | 29 Templates | 37a Making backups, then 37b Putting back |
-| 15 | 35 Cortexes in the Library | 30 New from template, then 47 A Synapse with a size and place of its own, then 45 Turned text and 46 Text direction | 32 Twitch |
+| 15 | 35 Cortexes in the Library | 48 No NeuroNodes, then 47 A Synapse with a size and place of its own, then 30 New from template, then 45 Turned text and 46 Text direction | 32 Twitch |
 | 16 | 31 HoloFrames | 36 Export and import | |
 
 **Only when running a row side by side:**
@@ -385,6 +387,21 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-30, slice 42b built, and with it slice 42 and round 13a. Krondor approved the sources and seven picks. fmt, clippy and all tests pass, but for the 30 that are ignored, which need a graphics card or measure: how things are drawn was not changed.
+  **Nobody has seen or used it in the app yet, on Linux or Windows.**
+  - Decided: "How copying nodes is built" under [D97](../DECISIONS.md#d97-a-node-can-be-duplicated-and-a-signal-dropped-on-another-takes-its-place), with a line under D75. `ui-layout.md` (Duplicate, Copy and Paste) follows. No new dependency and no upgrade of the database; StarCalc and
+    `starvizion-provider-api` are not changed.
+  - "Done when", by tests: a Synapse with its Engram, Kinesis and Glia pasted into an empty Vizlet has all its settings, the stick and a NeuroNode, and changing the copy leaves the first as it was; a Vizlet that has the stick gets no second node of it (`loose_nodes.rs`);
+    and a Synapse with its Engram draws the same picture in another Vizlet, follows the stick at once, goes back in one Undo and is there after a restart (`app.rs`).
+  - "Must keep working", by tests: Ctrl+C and Ctrl+V while a name is typed (`copy_paste.rs`), which formulas and the Multiplier box share, as no key goes to the graph while a text field has the focus; Duplicate, whose tests pass unchanged (`duplicate.rs`); a right-click on a wire (`wires.rs`).
+    A right-click on a pin had no test; it was written on the old code first (`copy_paste.rs`). The menu on a node's name was not changed and has no test of its own for this.
+  - Tests changed: `copy_takes_one_cortex_and_says_so_...` in `copy_paste.rs` said that nodes are refused, and now says it of a device, a NeuroNode and the Vizlet node alone. The one in `app.rs` on a pasted Cortex looks for the new words.
+  - To ask Alan: the seven picks, above all where a pasted drawing goes.
+  - **NeuroNodes go** (Krondor and Alan, 2026-12-30, after this slice was built): [D109](../DECISIONS.md#d109-no-neuronodes-drawings-go-straight-into-the-vizlet).
+  - **Next is 48,** No NeuroNodes, then 47, then 30.
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan), neither done yet: Ctrl+C and Ctrl+V between two Vizlets with the real clipboard, also after copying text elsewhere; a copy that follows a real stick at once; Copy and Paste in the menus; where the copies, the stick and the
+    NeuroNode land on the graph, above all in a new Vizlet, whose own node may be in the way; and Ctrl+C in a formula and in the Multiplier box.
 
 - 2026-12-30, Alan's answers recorded ([Answers-2026-12-30.md](../decisions/Answers-2026-12-30.md)). Only documents changed.
   - Decided: [D106](../DECISIONS.md#d106-turned-text-has-its-room-along-its-own-direction) (turned text), [D107](../DECISIONS.md#d107-text-has-a-direction-of-its-own) (text direction) and [D108](../DECISIONS.md#d108-a-synapse-has-a-drawing-size-of-its-own) (a Synapse's drawing size).
@@ -3215,22 +3232,18 @@ No new dependency, no change to `starvizion-provider-api`.
 **Done when:** a node saved from its menu is in the Library, and there after a restart; Undo takes it back; and the user can tell that it is saved while the right pane is folded.
 **Depends on:** 38.
 
-#### 42b. Copying a node to another Vizlet: **next**
+#### 42b. Copying a node to another Vizlet: **built** 2026-12-30, to be checked by hand
 
 *Asked for by Alan, 2026-12-29, with 42a.*
 
-**Today:** something goes to another Vizlet by way of the Library, one item at a time and without its wires.
+**Before:** something went to another Vizlet by way of the Library, one item at a time and without its wires.
 **Produces:** Copy in the node's menu and Ctrl+C, and Paste by a right-click on empty graph and Ctrl+V, in the same Vizlet or another. What is pasted has the settings, formulas, switches and folds of what was copied, a free name, the wires between the nodes copied together, and no link to the original (D44).
 **What comes along that was not selected** (Alan, 2026-12-30, [D97](../DECISIONS.md#d97-a-node-can-be-duplicated-and-a-signal-dropped-on-another-takes-its-place)): the device Signals wired into what was copied, with the device's node if the other Vizlet does not have it. An Engram, a Kinesis, a Glia or a plugin stays behind.
 **Not for** a Device, a NeuroNode and the Vizlet node, as for Duplicate **(ours)**.
 **Removes or replaces:** Nothing.
 **Must keep working:** Ctrl+C and Ctrl+V in a text field, a formula or the Multiplier box. Duplicate. The menu on a node's name. A right-click on a pin or a wire.
 **Done when:** a Synapse with its Engram, Kinesis and Glia is copied in one Vizlet and pasted into another, looks the same there, and changing one does not change the other; it follows the stick at once, in a Vizlet that had no node for that device and in one that had; one Undo takes the paste back; and it is there after a restart.
-**For the plan of this slice:**
-- **Since 34c most of it is there, for a Cortex:** Ctrl+C and Ctrl+V, both menus and the text on the clipboard (`graph_editor/copy_paste.rs`), and copying nodes to another graph with the wires between them (`Originals::copy_to` in `duplicate.rs`). Left are what is copied for loose nodes, and the line that now says they cannot be (`NOT_LOOSE`).
-- **A pasted Synapse may draw nothing.** A NeuroNode is not copied, and a new Vizlet has none, so "looks the same there" needs a rule for where the drawing goes: to settle in the plan, with Krondor.
-- **Ctrl+C and Ctrl+V come from egui as `Event::Copy` and `Event::Paste`,** not as keys, and it sends no `Event::Paste` while the system's clipboard holds no text. So Copy has to put some text there as well.
-
+How it works is under "How copying nodes is built" in [D97](../DECISIONS.md#d97-a-node-can-be-duplicated-and-a-signal-dropped-on-another-takes-its-place).
 **Depends on:** 42a.
 
 #### 43a. Triggers: stream events that start something: **built** 2026-12-29, to be checked by hand
@@ -3351,9 +3364,35 @@ How it works is under "How an event plays it" in [D105](../DECISIONS.md#d105-a-s
 **For the plan of this slice:** up and down can be laid out as now and turned by a quarter, and upside down by a half. Upright cannot: egui lays out rows only, so the letters of a laid-out line have to be put under each other, about where `lettered` in `crates/render/src/layer.rs` moves them. `scroll_lines` and `Letters::drop` move along X and Y of the row. `reach` in `vizlet_picture.rs` has to know the direction, or previews and cards cut a vertical Text off. The database needs a column, Horizontal on every Text there is.
 **Depends on:** 7b, 10, 12, 45.
 
+#### 48. No NeuroNodes: **next**
+
+*Decided by Krondor and Alan, 2026-12-30 ([D109](../DECISIONS.md#d109-no-neuronodes-drawings-go-straight-into-the-vizlet), [their chat](../decisions/NeuroNodes-2026-12-30.md)). It comes before 47, as stacking goes by the list this slice moves.*
+
+**Today:** a drawing goes into a NeuroNode, and the NeuroNode into the Vizlet node. Both have a list that is dragged into order. A NeuroNode also has a name, a Shown switch, the mark LIVE or STATIC and a card in the Library.
+**Produces:** Synapses and Engrams plug straight into the Vizlet node, in one list, the top one in front.
+**Removes or replaces:** the NeuroNode, with its node, "+ NeuroNode", its panel, Shown, LIVE and STATIC, and its Library card. `Graph::layers` then holds Synapses and Engrams instead of NeuroNodes. In the database, `nodes.layer` stays as it is and the table `neuronodes` goes.
+
+**Filled in (ours), for Krondor and Alan to change:**
+- **The rule for new lines stays** (D74): a new Synapse lands above the Engrams and under the other Synapses, a new Engram at the bottom. A line is dragged, pulled off and refused twice, as on a NeuroNode today.
+- **Shown gets no successor:** pull the piece off, or use Visible on the Engram.
+- **LIVE and STATIC go,** as they were only information.
+- **Vizlets made before this are not carried over** (no conversions before the release). The database is wiped by hand, and the templates are made anew.
+- **Paste** (slice 42b) puts the drawings in front in the Vizlet's list, in the order they had, and makes no node for them.
+
+**Must keep working:** the picture of every template, to the pixel. Dragging lines, with the picture following. A sound without a drawing still plays. Duplicate, Copy and Paste, and "drawn just in front of the original". A chain of Synapses, and one Engram in several. Making, closing and copying a Cortex. Undo. An idle Vizlet still redraws nothing.
+**Done when:** a Synapse and an Engram dropped on the Vizlet node are drawn at once; dragging one above the other puts it in front; both are there in that order after a restart and in a copied Vizlet; a closed Cortex whose Synapse is on the Vizlet's list still draws and shows its piece; each template opens without a NeuroNode; and nothing in the program or its texts says NeuroNode.
+**For the plan of this slice:**
+- **A Cortex's box finds what goes out by the wires** (`Graph::ways_out`), and a place in the Vizlet's list is not a wire. Without a change, a drawing on the list would count as plugged in nowhere. Selecting, deleting and pulling off by the box have to be looked at for the same reason.
+- `is_hidden` in `runtime.rs` keeps a Synapse that only switched-off NeuroNodes show from playing sounds. Without Shown, look at what is left of it.
+- The help on Glias says "nearest the NeuroNode" throughout (`glia_rows.rs`).
+- Many tests build a NeuroNode only to have something drawn. Those change, and the hand-off lists them by file.
+- The design docs, `README.md` and `CLAUDE.md` name NeuroNodes and are changed in this slice.
+
+**Depends on:** 8, 42b.
+
 #### 47. A Synapse with a size and place of its own: todo
 
-*Asked for by Krondor, 2026-12-29 ([the request](../decisions/Requests-2026-12-29.md#a-synapse-smaller-than-the-vizlet)): "this will allow making a frame with round borders, and keep the chat text, including scrolling text within that border". Its place, after 30 and before 36, is **(ours)**. It does not wait for 45 and 46.*
+*Asked for by Krondor, 2026-12-29 ([the request](../decisions/Requests-2026-12-29.md#a-synapse-smaller-than-the-vizlet)): "this will allow making a frame with round borders, and keep the chat text, including scrolling text within that border". Its place, right after 48 and before 30, follows Krondor and Alan's "sooner than later" of 2026-12-30. It does not wait for 45 and 46. Slice 48 takes the NeuroNodes out first: where this entry says the NeuroNode's list, it is the Vizlet's by then.*
 
 **Today:** what a Synapse draws has the whole window. Words wrap at its edges, long lines scroll across all of it, and Position in Fit goes to them. A Wrap Width makes a chat narrower, but turns scrolling off (D69), and nothing cuts off lines above or below a frame. [Krondor's screenshot](../decisions/chat-past-its-frame-2026-12-30.png) shows a long line that runs over both sides of its frame.
 **Produces** ([D108](../DECISIONS.md#d108-a-synapse-has-a-drawing-size-of-its-own)): a width, a height, an X and a Y on the Synapse, in a section of their own that folds (Alan, 2026-12-30). It is as large as the Vizlet until that is changed, never larger, and never less than 1 pixel each way (Krondor, 2026-12-29). X and Y are from the middle of the Vizlet, and it stops when its edge reaches the Vizlet's. **An anchor** says which point of the Synapse they place (Krondor, 2026-12-30): its middle, a corner or the middle of a side. That point stays where it is when the size changes, so a chat anchored at its bottom left grows up and to the right. So several Synapses can be arranged in one Vizlet, side by side or on top of each other (Krondor). Which one is in front is the order of the NeuroNode's list, as now (D74). Inside that area everything works as in a window of that size:
@@ -3376,11 +3415,20 @@ How it works is under "How an event plays it" in [D105](../DECISIONS.md#d105-a-s
 - The border is not the Synapse's: it is a Rectangle with rounded corners and an outline, in a Synapse of its own or straight into the NeuroNode. The area has square corners, so it is made a little smaller than the frame.
 - A gradient over the Vizlet (D103) stays over the Vizlet.
 
-**Removes or replaces:** Nothing. A NeuroNode still has no size of its own (Alan, 2026-12-04). "The position stops at the Vizlet's edge" (D42, D69), and that copies, transitions and animations go past it, hold for the Synapse's edge once it is smaller, with the cut there.
+**Added by Krondor, 2026-12-30** ([with two screenshots](../decisions/Requests-2026-12-29.md#a-synapse-smaller-than-the-vizlet)):
+- **The Synapse is the container of the Engrams in it.** Wrap Width at 0 says "window edge" on the Engram today (`engram_rows.rs`), and has to say whose edge it is.
+- **What looks like a size of the Synapse must be one.** Vizlet Width and Vizlet Height are on it as rows with a number in a box, but are only read. W and H in its editor's PREVIEW can be changed, but are only a size to try, and nothing is saved.
+
+**Proposed for these two, to settle in the plan of this slice:**
+- Wrap Width at 0 says "Synapse edge" on an Engram that goes into a Synapse, and "Vizlet edge" on one that does not.
+- The Synapse's own size and place are the first rows. The Vizlet's size becomes one plain line under them, "Vizlet 600 x 300", whose two numbers can still be dragged into a formula. This changes "always the first two property rows" in D66, which is Alan's.
+- W and H in PREVIEW say that they try another size of the Vizlet.
+
+**Removes or replaces:** Nothing, unless the proposal on Vizlet Width and Vizlet Height is taken. A NeuroNode still has no size of its own (Alan, 2026-12-04). "The position stops at the Vizlet's edge" (D42, D69), and that copies, transitions and animations go past it, hold for the Synapse's edge once it is smaller, with the cut there.
 **Must keep working:** Every Synapse there is, to the pixel. Two Synapses that share one Engram, each with its own size. The live preview in the Synapse editor. The arrangements for many buttons (D101), which are written with `VizletWidth`. An idle Vizlet still redraws nothing.
 **Done when:** a chat history and a long scrolling line both stay inside a rounded frame, with older lines cut off at its top; a Vizlet resized smaller than the Synapse never has the Synapse go over its edge; with each of the nine anchors, that point stays in place while the size changes, until an edge is reached; a chat and a Super Chat each have a frame of their own in one Vizlet, and two that overlap follow the order of the NeuroNode's list; the size and place are there after a restart, in a duplicate and from the Library; and Undo takes a change back.
 **For the plan of this slice:** `drawn_layer`, `pivot_at`, `place_text`, `form` and `Slide` all take the window's size, and `Placement::of` does for Fit, so most of it is giving them the area and adding its corner. Cutting is new: a `Layer` has no edge to be cut at. egui cuts only upright boxes, so an area that a later Synapse turns needs another way, and `gpu_effects.rs` has to cut the light of a glow too. The database needs the new columns: 100 %, 0 and the anchor in the middle on every Synapse there is.
-**Depends on:** 6, 9, 12, 18e, 20.
+**Depends on:** 6, 9, 12, 18e, 20, 48.
 
 ### Stage D. Library and start screen
 
@@ -3532,7 +3580,7 @@ To settle: an Engram, a Kinesis or a Glia left outside, as `drop_rows_without_en
 #### 35. Cortexes in the Library: **built** 2026-12-29, to be checked by hand
 
 **Today:** built, see "How Cortexes are in the Library" in [D60](../DECISIONS.md#d60-the-start-screen).
-**Found in 34c:** `WholeCortex` is a Cortex by itself with its parts, to be saved as one item with several nodes. `Document::paste` in `copy_paste.rs` puts one on a graph. `Copied` also has the names of what stayed behind.
+**Found in 34c:** `WholeCortex` is a Cortex by itself with its parts, to be saved as one item with several nodes. `Document::add_whole` in `copy_paste.rs` puts one on a graph. `Copied` also has the names of what stayed behind.
 **Produces:** saving a Cortex to the User Library, the Cortexes filter, its card as in 1.4, and dragging it onto a graph as a separate copy.
 **Removes or replaces:** Nothing.
 **Must keep working:** The Library from slice 28, with its Vizlets and nodes.

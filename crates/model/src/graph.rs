@@ -591,6 +591,16 @@ impl Graph {
         Ok(())
     }
 
+    /// A copy of this graph with only the nodes `keep` picks, and the wires between them.
+    pub fn only(&self, keep: impl Fn(NodeId) -> bool) -> Graph {
+        let mut graph = self.clone();
+        let nodes = self.nodes.iter().map(|node| node.id);
+        for node in nodes.filter(|&node| !keep(node)) {
+            graph.remove_node(node).expect("the copy has every node");
+        }
+        graph
+    }
+
     /// Moves a node on the graph.
     ///
     /// # Errors

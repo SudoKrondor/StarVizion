@@ -113,11 +113,7 @@ impl Graph {
     /// The Cortex `id` by itself, with what its nodes refer to in `library`.
     pub fn whole_cortex(&self, id: CortexId, library: &Library) -> Option<WholeCortex> {
         let members = self.cortex(id)?.members();
-        let mut graph = self.clone();
-        let outside = self.nodes.iter().map(|node| node.id);
-        for node in outside.filter(|node| !members.contains(node)) {
-            graph.remove_node(node).expect("the copy has every node");
-        }
+        let mut graph = self.only(|node| members.contains(&node));
         // WHY: one whose nodes could not be read has none, and stays when they go.
         graph.cortexes.retain(|cortex| cortex.id == id);
         let parts = library.only(graph.nodes());

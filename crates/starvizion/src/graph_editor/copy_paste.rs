@@ -1,43 +1,77 @@
-//! Copy and Paste of a Cortex (D75, Refactor 34c), within a Vizlet and to another.
+//! Copy and Paste (Refactor 34c, 42b), within a Vizlet and to another: one Cortex (D75), or nodes (`loose_nodes.rs`, D97).
 //!
-//! What is copied is only what is in it. Where a Signal came in from outside, the copy keeps an empty place that takes
-//! another; an Engram, a Kinesis, a Glia or a plugin outside stays behind. The copied Cortex is kept here, not on the
+//! Of a Cortex only what is in it is copied. Where a Signal came in from outside, the copy keeps an empty place that takes
+//! another; an Engram, a Kinesis, a Glia or a plugin outside stays behind. What is copied is kept here, not on the
 //! system's clipboard, and is forgotten when StarVizion closes.
 
 use eframe::egui::{self, Event, Ui, text_selection::LabelSelectionState};
-use starvizion_model::{CortexId, Graph, GraphPosition, Library, PinType, WayIn, WholeCortex};
+use starvizion_model::{
+    CortexId, Graph, GraphPosition, Library, NodeId, PinType, Vizlet, WayIn, WholeCortex,
+};
 
-use super::duplicate::{Originals, free_step, keep_the_last};
+use super::duplicate::{Originals, can_duplicate, free_step, keep_the_last};
+use super::loose_nodes::LooseNodes;
 use super::{Document, DrawnIn, Edits, Viewer, cortex};
 use crate::graph_view::Source;
+use crate::signal_table::SignalTable;
 
-const COPY_HELP: &str =
+const COPY_CORTEX_HELP: &str =
     "Copies the Cortex with what is in it, to be pasted here or in another Vizlet";
-const PASTE_HELP: &str = "Puts the copied Cortex here, closed and plugged in nowhere";
-const NOTHING_COPIED: &str =
-    "Copy a Cortex first: right-click its title bar, or select it and press Ctrl+C";
-const ONE_CORTEX: &str = "Copy takes one Cortex at a time: select only that one";
-const NOT_LOOSE: &str = "only a Cortex can be copied to be pasted: put the nodes in one with Make Cortex, \
-                         or press Ctrl+D for copies in this Vizlet";
+const COPY_HELP: &str = "Copies the node, with the others selected if it is one of them, \
+                         to be pasted here or in another Vizlet";
+const PASTE_HELP: &str = "Puts what was copied here";
+const NOTHING_COPIED: &str = "Copy something first: right-click a node or the title bar of a Cortex, \
+                              or select it and press Ctrl+C";
+const CORTEX_ALONE: &str = "a Cortex is copied by itself: select only that Cortex, or only nodes";
+const NOT_THESE: &str = "a device, a NeuroNode and the Vizlet cannot be copied by themselves";
 
-/// A Cortex taken with Copy, as it was then.
-#[derive(Debug)]
+/// What was taken with Copy, as it was then.
 pub(super) struct Copied {
-    whole: WholeCortex,
-    /// What stays behind outside it, besides Signals, by name.
+    what: What,
+    /// What stays behind, by name, besides the Signals a Cortex keeps an empty place for.
     left: Vec<String>,
     /// What the system's clipboard was given with it.
     text: String,
 }
 
+enum What {
+    Cortex(Box<WholeCortex>),
+    Nodes(Box<LooseNodes>),
+}
+
 impl Copied {
-    fn of(graph: &Graph, id: CortexId, library: &Library) -> Option<Copied> {
+    fn cortex(graph: &Graph, id: CortexId, library: &Library) -> Option<Copied> {
         let whole = graph.whole_cortex(id, library)?;
-        let text = format!("StarVizion Cortex: {}", whole.cortex().name);
         Some(Copied {
             left: left_behind(graph, id, library),
-            whole,
-            text,
+            text: format!("StarVizion Cortex: {}", whole.cortex().name),
+            what: What::Cortex(Box::new(whole)),
+        })
+    }
+
+    fn nodes(vizlet: &Vizlet, nodes: &[NodeId], library: &Library) -> Copied {
+        let names = nodes.iter().map(|&node| vizlet.graph.label(node, library));
+        let names: Vec<String> = names.collect();
+        let nodes = LooseNodes::of(vizlet, nodes, library);
+        Copied {
+            left: nodes.left_behind(&vizlet.graph, library),
+            text: format!("StarVizion nodes: {}", names.join(", ")),
+            what: What::Nodes(Box::new(nodes)),
+        }
+    }
+
+    /// What to say about what stayed behind, once it is pasted; `None` if nothing did.
+    fn without(&self) -> Option<String> {
+        if self.left.is_empty() {
+            return None;
+        }
+        let left = self.left.join(", ");
+        Some(match &self.what {
+            What::Cortex(whole) => format!(
+                "{} is pasted without what was plugged into it from outside: {left}",
+                whole.cortex().name
+            ),
+            What::Nodes(_) => format!("pasted without what was plugged in and not copied: {left}"),
         })
     }
 }
@@ -64,43 +98,85 @@ pub fn left_behind(graph: &Graph, id: CortexId, library: &Library) -> Vec<String
 }
 
 impl Document {
-    /// Copies the selected Cortex if Ctrl+C was pressed, or the one a menu asked for, into `copied`. `takes_keys` says
+    /// Copies what is selected if Ctrl+C was pressed, or what a menu asked for, into `copied`. `takes_keys` says
     /// whether a key pressed is for this graph.
     pub(super) fn copy_asked(
         &self,
         ui: &Ui,
         library: &Library,
-        (asked, takes_keys): (Option<CortexId>, bool),
+        (asked, takes_keys): (Option<Source>, bool),
         copied: &mut Option<Copied>,
     ) -> Edits {
-        let id = if let Some(id) = asked {
-            id
-        } else if takes_keys && copy_pressed(ui) {
-            match self.selected.all()[..] {
-                [] => return Edits::default(),
-                [Source::Cortex(id)] => id,
-                ref several if several.iter().any(|s| matches!(s, Source::Cortex(_))) => {
-                    return Edits::refused(ONE_CORTEX.to_owned());
-                }
-                _ => return Edits::refused(NOT_LOOSE.to_owned()),
-            }
-        } else {
-            return Edits::default();
+        let selected = self.selected.all();
+        let sources = match asked {
+            Some(source @ Source::Cortex(_)) => vec![source],
+            Some(source) if !selected.contains(&source) => vec![source],
+            None if !(takes_keys && copy_pressed(ui)) => return Edits::default(),
+            _ => selected,
         };
-        if let Some(taken) = Copied::of(&self.vizlet.graph, id, library) {
-            // WHY: Ctrl+V comes to StarVizion only while there is text on the clipboard. It also tells whether
-            // something else was copied since.
-            ui.ctx().copy_text(taken.text.clone());
-            *copied = Some(taken);
+        if sources.is_empty() {
+            return Edits::default();
         }
-        Edits::default()
+        let (taken, edits) = match self.taken(&sources, library) {
+            Ok(taken) => taken,
+            Err(reason) => return Edits::refused(reason.to_owned()),
+        };
+        // WHY: Ctrl+V comes to StarVizion only while there is text on the clipboard. It also tells whether
+        // something else was copied since.
+        ui.ctx().copy_text(taken.text.clone());
+        *copied = Some(taken);
+        edits
+    }
+
+    /// `sources` as Copy takes them, and what to say about it, or why they cannot be copied.
+    fn taken(
+        &self,
+        sources: &[Source],
+        library: &Library,
+    ) -> Result<(Copied, Edits), &'static str> {
+        let graph = &self.vizlet.graph;
+        let mut nodes = Vec::new();
+        for source in sources {
+            match *source {
+                Source::Cortex(id) if sources.len() == 1 => {
+                    let taken = Copied::cortex(graph, id, library).ok_or(NOT_THESE)?;
+                    return Ok((taken, Edits::default()));
+                }
+                Source::Cortex(_) => return Err(CORTEX_ALONE),
+                Source::Node(node) => nodes.push(node),
+                Source::Vizlet => {}
+            }
+        }
+        let (nodes, others): (Vec<NodeId>, Vec<NodeId>) = (nodes.into_iter())
+            .partition(|&id| graph.node(id).is_some_and(|node| can_duplicate(&node.kind)));
+        if nodes.is_empty() {
+            return Err(NOT_THESE);
+        }
+        let feeds = |device: NodeId| {
+            let mut wires = graph.wires().iter();
+            wires.any(|wire| wire.from.node == device && nodes.contains(&wire.to.node))
+        };
+        let mut devices = others.iter().filter(|&&node| graph.device(node).is_some());
+        let idle = devices.find(|&&device| !feeds(device));
+        let hint = idle.map(|&device| {
+            format!(
+                "{} is not copied: a device comes along with the nodes its Signals go into",
+                graph.label(device, library)
+            )
+        });
+        let edits = Edits {
+            hint,
+            ..Edits::default()
+        };
+        Ok((Copied::nodes(&self.vizlet, &nodes, library), edits))
     }
 
     /// Pastes `copied` where the graph's menu asked for it, or in the middle of the view if Ctrl+V was pressed.
+    /// `table` has the devices StarVizion knows.
     pub(super) fn paste_asked(
         &mut self,
         ui: &Ui,
-        library: &mut Library,
+        (library, table): (&mut Library, &SignalTable),
         (asked, takes_keys): (Option<GraphPosition>, bool),
         copied: Option<&Copied>,
     ) -> Edits {
@@ -115,19 +191,17 @@ impl Document {
             None => return Edits::default(),
         };
         ui.ctx().request_repaint();
-        self.paste(copied, at, library)
-    }
-
-    /// Puts a copy of `copied` on this graph, closed, with its box at `at` or just beside it, and selects it.
-    fn paste(&mut self, copied: &Copied, at: GraphPosition, library: &mut Library) -> Edits {
-        let mut edits = self.add_whole(&copied.whole, at, library);
-        if !copied.left.is_empty() {
-            edits.hint = Some(format!(
-                "{} is pasted without what was plugged into it from outside: {}",
-                copied.whole.cortex().name,
-                copied.left.join(", ")
-            ));
-        }
+        let mut edits = match &copied.what {
+            What::Cortex(whole) => self.add_whole(whole, at, library),
+            What::Nodes(nodes) => {
+                let (edits, copies) = nodes.put(&mut self.vizlet, at, (library, table));
+                self.select_all(copies.into_iter().map(Source::Node));
+                edits
+            }
+        };
+        let hints = [copied.without(), edits.hint.take()];
+        let hints: Vec<String> = hints.into_iter().flatten().collect();
+        edits.hint = (!hints.is_empty()).then(|| hints.join(". "));
         edits
     }
 
@@ -171,11 +245,15 @@ fn copy_pressed(ui: &Ui) -> bool {
 }
 
 impl Viewer<'_> {
-    /// Copy, in the menu of the Cortex `id`.
-    pub(super) fn copy_in_menu(&mut self, ui: &mut Ui, id: CortexId) {
+    /// Copy, in the menu of the node or the Cortex `source`.
+    pub(super) fn copy_in_menu(&mut self, ui: &mut Ui, source: Source) {
         let copy = egui::Button::new("Copy").shortcut_text("Ctrl+C");
-        if ui.add(copy).on_hover_text(COPY_HELP).clicked() {
-            self.edits.copy = Some(id);
+        let help = match source {
+            Source::Cortex(_) => COPY_CORTEX_HELP,
+            _ => COPY_HELP,
+        };
+        if ui.add(copy).on_hover_text(help).clicked() {
+            self.edits.copy = Some(source);
             ui.close();
         }
     }
@@ -198,7 +276,7 @@ impl Viewer<'_> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::num::NonZeroU16;
 
     use eframe::egui::{Key, Modifiers, OutputCommand, PointerButton, Pos2, pos2, vec2};
@@ -237,7 +315,10 @@ mod tests {
 
     impl Bench {
         /// Ctrl+C with `sources` selected. Returns what was said, and what the system's clipboard got.
-        fn ctrl_c(&mut self, sources: &[Source]) -> (Option<String>, Option<String>) {
+        pub(in crate::graph_editor) fn ctrl_c(
+            &mut self,
+            sources: &[Source],
+        ) -> (Option<String>, Option<String>) {
             self.document.selected.pick(None);
             self.document.select_all(sources.iter().copied());
             let (edits, output) = self.frame_as(vec![Event::Copy], |_| {});
@@ -250,14 +331,14 @@ mod tests {
             (edits.refused, texts.next())
         }
 
-        fn ctrl_v(&mut self, text: &str) -> Edits {
+        pub(in crate::graph_editor) fn ctrl_v(&mut self, text: &str) -> Edits {
             let edits = self.frame(vec![Event::Paste(text.to_owned())]);
             self.frame(Vec::new());
             edits
         }
 
         /// Shows a new, empty Vizlet. Returns the one shown before.
-        fn other_vizlet(&mut self) -> VizletId {
+        pub(in crate::graph_editor) fn other_vizlet(&mut self) -> VizletId {
             let other = new_vizlet(&self.library, WindowPosition::default());
             self.library.insert_vizlet(other.clone());
             let before = self.document.vizlet.clone();
@@ -285,7 +366,7 @@ mod tests {
         }
 
         /// A click with the secondary button at `at`, on screen, and the words that show then.
-        fn right_click(&mut self, at: Pos2) -> Vec<(String, Pos2)> {
+        pub(in crate::graph_editor) fn right_click(&mut self, at: Pos2) -> Vec<(String, Pos2)> {
             self.frame(vec![Event::PointerMoved(at)]);
             for pressed in [true, false] {
                 self.frame(vec![Event::PointerButton {
@@ -309,11 +390,48 @@ mod tests {
         }
     }
 
-    fn find(texts: &[(String, Pos2)], word: &str) -> Option<Pos2> {
+    pub(in crate::graph_editor) fn find(texts: &[(String, Pos2)], word: &str) -> Option<Pos2> {
         let mut texts = texts.iter();
         texts
             .find(|(text, _)| text.contains(word))
             .map(|found| found.1)
+    }
+
+    impl Document {
+        /// The right end of the title bar of `node`, where a Synapse's drawing comes out, in graph space.
+        fn titles_place(&self, node: NodeId) -> Pos2 {
+            let at = self.vizlet.graph.node(node).unwrap().position;
+            let frame = self.frames[&Source::Node(node)];
+            pos2(at.x + frame.right(), at.y + 12.0)
+        }
+    }
+
+    #[test]
+    fn a_right_click_on_a_pin_takes_its_wires_off_and_opens_no_menu() {
+        let mut closed = with_its_kinesis();
+        let id = closed.id;
+        closed.bench.document.vizlet.graph.open_cortex(id);
+        for _ in 0..3 {
+            closed.bench.frame(Vec::new());
+        }
+        let synapse = closed.synapse;
+        let drawn = |closed: &Closed| {
+            let mut drawings = closed.bench.graph().drawings(closed.neuronode);
+            drawings.any(|end| end.node == synapse)
+        };
+        assert!(drawn(&closed));
+        let document = &closed.bench.document;
+        let bar = document.titles_place(synapse);
+        let nibs = document.nibs.iter().map(|nib| nib.center());
+        let nib = nibs
+            .min_by(|a, b| a.distance(bar).total_cmp(&b.distance(bar)))
+            .unwrap();
+        let at = document.view.to_screen() * nib;
+        let texts = closed.bench.right_click(at);
+        assert!(!drawn(&closed), "its wire is off");
+        for word in ["Paste", "Duplicate"] {
+            assert_eq!(find(&texts, word), None, "no menu");
+        }
     }
 
     #[test]
@@ -496,15 +614,16 @@ mod tests {
     }
 
     #[test]
-    fn copy_takes_one_cortex_and_says_so_and_paste_only_what_was_copied_last() {
+    fn copy_takes_one_cortex_or_nodes_and_says_so_and_paste_only_what_was_copied_last() {
         let mut closed = with_its_kinesis();
         let (source, second) = (closed.source(), Source::Node(closed.second));
+        let [neuronode, stick] = [closed.neuronode, closed.stick].map(Source::Node);
         let bench = &mut closed.bench;
         let before = bench.graph().clone();
         assert_eq!(bench.ctrl_c(&[]), (None, None));
         for (picked, why) in [
-            (vec![second], NOT_LOOSE),
-            (vec![second, source], ONE_CORTEX),
+            (vec![neuronode, stick, Source::Vizlet], NOT_THESE),
+            (vec![second, source], CORTEX_ALONE),
         ] {
             assert_eq!(bench.ctrl_c(&picked), (Some(why.to_owned()), None));
         }

@@ -4059,6 +4059,61 @@ mod tests {
     }
 
     #[test]
+    fn nodes_pasted_in_another_vizlet_look_the_same_follow_the_stick_and_go_back_in_one_undo() {
+        let mut bench = Bench::new("paste-nodes");
+        let stick = plug_in_a_stick(&mut bench);
+        let (first, cortex) = a_throttle_cortex(&mut bench, &[0, 1], stick);
+        let mut nodes = Vec::new();
+        change_graph(&mut bench, first, |graph, _| {
+            nodes = graph.cortex(cortex).unwrap().members().to_vec();
+            graph.ungroup(cortex);
+            // The other Synapse, which is not copied, draws too.
+            let other = |node: &&starvizion_model::Node| {
+                is_synapse(&node.kind) && !nodes.contains(&node.id)
+            };
+            let other = graph.nodes().iter().find(other).unwrap().id;
+            graph.remove_node(other).unwrap();
+        });
+        let synapse = nodes[1];
+        bench.app.graph_editor.show_node(first, synapse);
+        for _ in 0..4 {
+            bench.frame(Vec::new());
+        }
+        bench.click("Fit all");
+        for _ in 0..4 {
+            bench.frame(Vec::new());
+        }
+        bench.frame(vec![Event::ModifiersChanged(Modifiers::COMMAND)]);
+        bench.click("ENGRAM");
+        bench.frame(vec![Event::ModifiersChanged(Modifiers::NONE)]);
+        bench.frame(vec![Event::Copy]);
+        let original = bench.app.library.whole_vizlet(first).unwrap();
+        let graph = &original.vizlet.graph;
+        let names = [synapse, nodes[0]].map(|node| graph.label(node, &bench.app.library));
+        let text = format!("StarVizion nodes: {}", names.join(", "));
+
+        let second = bench.vizlet();
+        let empty = bench.nodes(second);
+        bench.frame(vec![Event::Paste(text)]);
+        bench.frame(Vec::new());
+        let pasted = bench.app.library.whole_vizlet(second).unwrap();
+        let kinds = pasted.vizlet.graph.nodes().len();
+        assert_eq!(kinds, 4, "with the stick and a NeuroNode");
+        assert!(follows_the_stick(&mut bench, second));
+        let picture = |bench: &Bench, id| bench.app.runtime.picture(id).unwrap().clone();
+        assert_eq!(picture(&bench, second), picture(&bench, first));
+
+        bench.undo();
+        assert_eq!(bench.nodes(second), empty, "one step");
+        bench.press(Modifiers::COMMAND, Key::Y);
+        assert_eq!(bench.app.library.whole_vizlet(second).unwrap(), pasted);
+        assert_eq!(bench.app.library.whole_vizlet(first).unwrap(), original);
+        bench.restart();
+        bench.until(|app| app.library.vizlet(second).is_some());
+        assert_eq!(bench.app.library.whole_vizlet(second).unwrap(), pasted);
+    }
+
+    #[test]
     fn a_cortex_pasted_in_another_vizlet_goes_back_in_one_undo_and_is_there_after_a_restart() {
         let mut bench = Bench::new("paste-cortex");
         let (first, _) = an_engram_through_two_synapses(&mut bench);
@@ -4088,7 +4143,7 @@ mod tests {
         let original = graph(&bench, first);
         bench.click("CORTEX");
         bench.frame(vec![Event::Copy]);
-        assert!(!bench.has_text("only a Cortex can be copied"));
+        assert!(!bench.has_text("cannot be copied"));
 
         let second = bench.vizlet();
         let empty = graph(&bench, second);

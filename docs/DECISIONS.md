@@ -2262,6 +2262,8 @@ them*)
 
 *Alan, 2026-12-23 (plan 1.4, NeuroNode and Vizlet node).*
 
+*To be replaced (Krondor and Alan, 2026-12-30):* NeuroNodes go, and the list of drawings is the Vizlet's own ([D109](#d109-no-neuronodes-drawings-go-straight-into-the-vizlet)). This describes the app until slice 48 is built.
+
 **Decided:** any number of Synapses and Engrams go into one NeuroNode, in one list that is the drawing order, top in
 front, dragged into any order. The Vizlet node lists its NeuroNodes in the same way. The window's place on the screen is
 set on the Vizlet node only.
@@ -2345,7 +2347,7 @@ In more detail:
 - **One drop fills one empty place.** What fed it is gone, so nothing tells which other places it fed too.
 - **A pasted Cortex is plugged in nowhere.** Its drawings wait at the right of the box, and its picture shows what they are.
 - **Copies arrive closed.** Ctrl+V puts one in the middle of the view, and Paste in the graph's menu where the click was.
-- **Copy takes one Cortex at a time.** For loose nodes a line says that they cannot be copied yet (slice 42b). Ctrl+V pastes only while the system's clipboard still has the text that Copy put there, and the copy is gone after a restart.
+- **Copy takes one Cortex at a time.** Nodes are copied too since slice 42b, but not together with a Cortex ([D97](#d97-a-node-can-be-duplicated-and-a-signal-dropped-on-another-takes-its-place)). Ctrl+V pastes only while the system's clipboard still has the text that Copy put there, and the copy is gone after a restart.
 - **Every closed Cortex shows its empty places,** not only a copy: also where a device was deleted, and a notch for an Engram with nothing in it.
 
 In more detail:
@@ -3319,9 +3321,28 @@ formulas.
 
 The database is not changed.
 
-**Copy to another Vizlet** (*Alan, 2026-12-30: 5A; Refactor slice 42b, not built yet*): what comes along is the nodes that were selected, with their settings and the wires between them, and **the device Signals that
+**Copy to another Vizlet** (*Alan, 2026-12-30: 5A; built the same day, Refactor slice 42b*): what comes along is the nodes that were selected, with their settings and the wires between them, and **the device Signals that
 were wired into them. The device's node is added to the other Vizlet if it is not there,** so the copy works with the stick at once. An Engram, a Kinesis, a Glia or a plugin that was not selected stays behind. A
 copied Cortex keeps its own rule, that it takes only what is inside it ([D75](#d75-cortexes-folding-part-of-a-graph-away)).
+
+**How copying nodes is built** (*2026-12-30, Refactor slice 42b. Krondor approved the sources and these seven; all of it is **(ours)**, for Alan and Krondor to change*)
+
+- **What the first Vizlet showed, the other shows too.** A NeuroNode is not copied, so the drawings go into the front NeuroNode of the other Vizlet, in front of what is there and in the order they had. If it has none, one is made with
+  the name of the original's and plugged into the Vizlet. An Engram that went straight into a NeuroNode is treated the same way.
+- **In the same Vizlet** the drawing goes just in front of the original's and 20 pixels over, as with Duplicate. What was not selected stays behind there too; Ctrl+D is what keeps those wires.
+- **What stays behind is named** in a line above the graph, a plugin whose trigger was on a row included.
+- **Copy in the menu of a selected node** takes all that are selected, and of another node only that one.
+- **A Cortex and nodes selected together are refused,** as the two have different rules for Signals.
+- **On the graph** the copies are laid out as they were, with their top left corner at the click, or in the middle of the view for Ctrl+V, and are selected. A device that is added goes left of them, and a NeuroNode right of them.
+- **A Signal that is still to match** ([D65](#d65-another-device-a-missing-device-an-unplugged-device)) brings a node of its device along, also when the Vizlet has one, as only there can it be matched. Pasted again, it uses that one.
+
+In more detail, chosen while building:
+
+- A Synapse whose drawing went through another one that was not copied goes into the NeuroNode itself. An Engram that only went into such a Synapse is plugged in nowhere, and so is what the first Vizlet did not show.
+- A NeuroNode that is switched off is passed over, as nothing in it would show.
+- Of two alike sticks without a serial, only the node on the same port is used; otherwise one is added.
+- A device selected along that feeds none of the other nodes is not copied, and a line says so.
+- The copy is kept in StarVizion as it was when it was copied, until StarVizion closes. The system's clipboard gets only the text `StarVizion nodes: ` and their names.
 
 *Since 2026-12-29 (Refactor slice 34c):* a Cortex can be duplicated too, with the devices in it, and a Signal can be dropped on a grey name that nothing feeds
 ([D75](#d75-cortexes-folding-part-of-a-graph-away)).
@@ -3790,3 +3811,21 @@ is a picture, is question 3 in [Questions-for-Alan-2026-12-30.md](decisions/Ques
 - **The anchor is nine dots,** as the Pivot of a Kinesis has, and starts in the middle. It is a plain choice, which Signals and formulas do not change.
 
 The rest of what was filled in is with slice 47 in the [refactor brief](build-plan/refactor.md).
+
+## D109. No NeuroNodes: drawings go straight into the Vizlet
+
+*Krondor and Alan, 2026-12-30 ([their chat](decisions/NeuroNodes-2026-12-30.md)). Refactor slice 48, not built yet.*
+
+**Decided**
+
+- **There is no NeuroNode any more.** It is one more thing to manage, and does nothing that the Vizlet's own list cannot.
+- **A Synapse's drawing goes straight into the Vizlet node, and so does an Engram that is not animated.**
+- **Their order in the Vizlet's list is the layers:** the top one is in front.
+- **What each is for:** a Vizlet shows the layers it is given. A Synapse combines elements and data, animates and triggers. An Engram gives a thing: text, a shape, a picture or a sound. A Kinesis, a Glia and the like go into a Synapse. A Cortex is a part to use again.
+- **The Vizlet node gets no new features for it** (Alan). What a layer needs, its size and place among them ([D108](#d108-a-synapse-has-a-drawing-size-of-its-own)), is on the Synapse.
+
+![Four Synapses of different sizes on top of each other in one Vizlet](decisions/synapse-size-2026-12-30/synapses-stacked-in-a-vizlet.png)
+
+**Replaces,** once it is built: [D74](#d74-a-neuronode-takes-any-number-of-drawings), the NeuroNode in [D22](#d22-signal-synapse-neuronode-vizlet-one-chain-evaluated-on-change), [D26](#d26-engrams-what-is-drawn-is-its-own-node-synapses-change-it-a-neuronode-is-a-blank-pane), [D36](#d36-engrams-into-neuronodes-native-presets-old-engram-files-dropped), [D40](#d40-neuronodes-run-no-starcalc-synapse-outputs-fall-back-to-their-types-default) and [D43](#d43-graph-connections-are-puzzle-pieces-a-pins-name-is-its-formula-name), and where a copied drawing goes in [D97](#d97-a-node-can-be-duplicated-and-a-signal-dropped-on-another-takes-its-place).
+
+What was filled in is with slice 48 in the [refactor brief](build-plan/refactor.md).

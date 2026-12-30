@@ -1,9 +1,9 @@
 //! Duplicate (Refactor 38): copies of nodes and of Cortexes (34c), beside them on the same graph and wired as they are.
-//! A copy has an id of its own, so changing one never changes the other (D44). Pasting a Cortex (`copy_paste.rs`)
-//! copies its nodes in the same way.
+//! A copy has an id of its own, so changing one never changes the other (D44). Pasting (`copy_paste.rs`,
+//! `loose_nodes.rs`) copies nodes in the same way.
 //!
 //! Asked for with Ctrl+D, with a right-click on a node or a Cortex, or in Selected Node. The menu of that right-click
-//! is here too, with Save to Library under Duplicate.
+//! is here too, with Copy and Save to Library under Duplicate.
 
 use eframe::egui::{self, Key, Modifiers, Ui};
 use starvizion_model::{
@@ -154,29 +154,46 @@ impl Copies {
             };
             let result = if let Some(node) = self.copy_of(wire.to.node) {
                 graph.connect(from, Endpoint { node, ..wire.to }, library)
-            } else if let Some(copy) = from_copy.filter(|&copy| is_synapse(copy)) {
-                self.drawn.push(copy);
-                match wire.to.port {
-                    Port::Pin(_) => {
-                        draw_into_synapse(graph, (from, wire.to), library, &mut self.edits)
-                    }
-                    _ => draw_into_neuronode(graph, (from, wire.from), wire.to, library),
-                }
             } else {
+                if let Some(copy) = from_copy.filter(|&copy| is_synapse(copy)) {
+                    self.draw_like(graph, (copy, *wire), library);
+                }
                 continue;
             };
             self.edits.merge(Edits::from_result(result));
         }
     }
 
+    /// Lets the drawing of `copy` go where that of its original goes by `wire`, just in front of it.
+    pub(super) fn draw_like(
+        &mut self,
+        graph: &mut Graph,
+        (copy, wire): (NodeId, Wire),
+        library: &mut Library,
+    ) {
+        self.drawn.push(copy);
+        let from = Endpoint {
+            node: copy,
+            ..wire.from
+        };
+        let result = match wire.to.port {
+            Port::Pin(_) => draw_into_synapse(graph, (from, wire.to), library, &mut self.edits),
+            _ => draw_into_neuronode(graph, (from, wire.from), wire.to, library),
+        };
+        self.edits.merge(Edits::from_result(result));
+    }
+
     /// Moves what each copy draws a little in a Vizlet of `size`, so that it and the original's can both be seen.
-    fn draw_beside(&mut self, graph: &Graph, library: &mut Library, size: VizletSize) {
+    pub(super) fn draw_beside(&mut self, graph: &Graph, library: &mut Library, size: VizletSize) {
         for &(original, copy) in &self.of {
             if !self.drawn.contains(&copy) {
                 continue;
             }
             match synapse_rows::shift(graph, library, copy, SHIFT, size) {
                 Some(synapse) => self.edits.items.push(Item::Synapse(synapse)),
+                // WHY: pasted without its Kinesis, it is not where the original is.
+                None if graph.kinesis_on(original).is_some()
+                    != graph.kinesis_on(copy).is_some() => {}
                 None => {
                     self.edits.hint = Some(format!(
                         "{} lies exactly on {} in the Vizlet: change where it is to see both",
@@ -466,7 +483,7 @@ impl Viewer<'_> {
         let node = match source {
             Source::Node(node) => node,
             Source::Cortex(cortex) => {
-                self.copy_in_menu(ui, cortex);
+                self.copy_in_menu(ui, source);
                 if ui.button(SAVE_TO_LIBRARY).clicked()
                     && let DrawnIn::Graph(vizlet) = self.drawn_in
                 {
@@ -477,6 +494,7 @@ impl Viewer<'_> {
             }
             Source::Vizlet => return,
         };
+        self.copy_in_menu(ui, source);
         // WHY: only the node clicked, whatever is selected: what is saved is one card with one name.
         if ui.button(SAVE_TO_LIBRARY).clicked()
             && let Some(node) = self.graph.node(node)
