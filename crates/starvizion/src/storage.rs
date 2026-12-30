@@ -7,12 +7,13 @@ use std::time::Duration;
 
 use eframe::egui;
 use starvizion_model::{
-    Autosave, Database, DatabaseError, Delays, DeviceNaming, Library, SaveStatus, UserLibrary,
-    VizletId, VizletSummary,
+    Autosave, Database, DatabaseError, Delays, DeviceNaming, Library, SaveStatus, TemplateSummary,
+    UserLibrary, VizletId, VizletSummary,
 };
 
 use crate::problems::InGraph;
 use crate::runtime::Problem;
+use crate::templates;
 
 const DELAYS: Delays = Delays {
     // A dragged slider is saved at most twice a second, and never waits longer than this.
@@ -26,6 +27,8 @@ pub struct Opened {
     pub library: Library,
     /// The User Library, by name.
     pub saved: UserLibrary,
+    /// The Vizlets that come with StarVizion, by name.
+    pub templates: Vec<TemplateSummary>,
     pub autosave: Autosave,
     /// The Vizlets to switch on.
     pub shown: Vec<VizletId>,
@@ -72,6 +75,7 @@ pub fn open(
         }
     }
     let saved = UserLibrary::of(database.saved()?);
+    let templates = up_to_date_templates(&mut database)?;
     let (names, name_problems) = database.device_names()?;
     tracing::info!(
         path = %path.display(),
@@ -92,12 +96,25 @@ pub fn open(
     Ok(Opened {
         library,
         saved,
+        templates,
         autosave,
         shown,
         names,
         problems,
         name_problems: problems_of("Device names", None, name_problems),
     })
+}
+
+/// The templates in `database`, after those of another StarVizion were replaced by this one's.
+fn up_to_date_templates(database: &mut Database) -> Result<Vec<TemplateSummary>, DatabaseError> {
+    if database.templates_number()? != templates::NUMBER {
+        match database.replace_templates(templates::NUMBER, &templates::all()) {
+            Ok(()) => tracing::info!(number = templates::NUMBER, "templates replaced"),
+            // WHY: those there still work, and so does everything of the user's.
+            Err(error) => tracing::error!("the templates could not be replaced: {error}"),
+        }
+    }
+    database.templates()
 }
 
 /// The Vizlets to switch on at start: those that were on at the last quit, then those set to open

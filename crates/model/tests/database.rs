@@ -17,8 +17,8 @@ use starvizion_model::{
     GradientOver, Graph, GraphPosition, GraphSize, Join, KINESIS_PROPERTIES, Kinesis,
     LIST_PROPERTIES, Library, Local, Look, ModeVisibility, NodeId, NodeKind, OutlineAlign,
     OutlineStyle, PRESETS, Part, PinId, PluginNode, Port, Preset, Rgba, RowInput, Saved, SavedKind,
-    SavedPlugin, Section, SignalKind, SignalNaming, Size, Slots, SoundFile, StopAt, Synapse, Units,
-    ValueType, WholeVizlet, list_options,
+    SavedPlugin, Section, SignalKind, SignalNaming, Size, Slots, SoundFile, StopAt, Synapse,
+    Template, Units, ValueType, WholeVizlet, list_options,
 };
 
 /// Saved only when the Autosave stops.
@@ -617,6 +617,9 @@ const BEFORE_GLIA: &str = "
 /// Takes back what the scripts for a Path's bends and breaks, Glia and its shadow, Kinesis effects and
 /// Plugin nodes did to the tables; the Vizlets saved have none of them.
 const BEFORE_PLUGINS: &str = "
+    ALTER TABLE items DROP COLUMN description;
+    ALTER TABLE about DROP COLUMN templates;
+    DELETE FROM upgrades WHERE name = '0036__templates';
     ALTER TABLE cortexes DROP COLUMN width;
     ALTER TABLE cortexes DROP COLUMN height;
     DELETE FROM upgrades WHERE name = '0035__cortex_size';
@@ -2056,4 +2059,81 @@ fn two_saved_things_can_take_each_others_names() {
 
     assert_eq!(saved_as(path, &one).name(), "Other");
     assert_eq!(saved_as(path, &other).name(), "One");
+}
+
+/// `whole` as a template called `name`.
+fn template(whole: &WholeVizlet, name: &str) -> Template {
+    Template {
+        whole: whole.copy(name),
+        description: format!("{name} needs a stick."),
+    }
+}
+
+fn template_names(database: &Database) -> Vec<String> {
+    let templates = database.templates().unwrap().into_iter();
+    templates.map(|template| template.name).collect()
+}
+
+/// Slice 29: "Vizlets of the user are never changed when the templates are added or replaced."
+#[test]
+fn replacing_the_templates_changes_nothing_of_the_users() {
+    let folder = TempFolder::new();
+    let path = &folder.database();
+    let vizlet = everything();
+    let library = one_of_each(&vizlet);
+    let id = vizlet.vizlet.id();
+    change(path, |autosave| {
+        autosave.vizlet_changed(vizlet.clone());
+        for saved in &library {
+            autosave.saved_changed(saved.clone());
+        }
+        autosave.shown_changed(vec![id]);
+        autosave.picture_changed(id, vec![1, 2, 3]);
+    });
+    // WHY: with the name of the user's own, which a template may also have.
+    let name = &vizlet.vizlet.name;
+    let first = [template(&vizlet, name), template(&vizlet, "Going")];
+    let mut database = Database::open(path).unwrap();
+    assert_eq!(database.templates_number().unwrap(), 0);
+    database.replace_templates(1, &first).unwrap();
+    assert_eq!(database.templates().unwrap().len(), 2);
+
+    let second = [template(&vizlet, "Coming"), template(&vizlet, name)];
+    database.replace_templates(2, &second).unwrap();
+
+    assert_eq!(database.templates_number().unwrap(), 2);
+    assert_eq!(template_names(&database), ["Coming", name.as_str()]);
+    let summary = &database.templates().unwrap()[0];
+    assert_eq!(summary.description, "Coming needs a stick.");
+    for Template { whole, .. } in &second {
+        let read = database.read_saved(whole.vizlet.id().into()).unwrap();
+        assert_eq!(read.problems, [""; 0]);
+        assert_eq!(read.saved, Saved::Vizlet(Box::new(whole.clone())));
+    }
+    let gone = first[1].whole.vizlet.id();
+    assert!(database.read_saved(gone.into()).is_err());
+    assert_eq!(database.summaries().unwrap().len(), 1);
+    assert_eq!(database.saved().unwrap().len(), library.len());
+    assert_eq!(database.shown().unwrap(), [id]);
+    assert_eq!(database.picture(id).unwrap(), Some(vec![1, 2, 3]));
+    drop(database);
+    assert_eq!(read(path, &vizlet), vizlet);
+    for saved in &library {
+        assert_eq!(saved_as(path, saved), *saved);
+    }
+}
+
+#[test]
+fn templates_that_cannot_all_be_written_leave_those_there() {
+    let folder = TempFolder::new();
+    let vizlet = everything();
+    let mut database = Database::open(&folder.database()).unwrap();
+    let there = [template(&vizlet, "There")];
+    database.replace_templates(1, &there).unwrap();
+
+    let same_name_twice = [template(&vizlet, "Twice"), template(&vizlet, "Twice")];
+    assert!(database.replace_templates(2, &same_name_twice).is_err());
+
+    assert_eq!(template_names(&database), ["There"]);
+    assert_eq!(database.templates_number().unwrap(), 1);
 }

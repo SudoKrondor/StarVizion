@@ -306,6 +306,9 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/model/src/cortex.rs`, `library.rs`, `replacement.rs` | `WholeCortex`, `Graph::whole_cortex`: a Cortex by itself; `ways_in`, `WayIn`: the wires in and the empty places; `with_former_of`: a device copied to another graph | 34c |
 | `crates/starvizion/src/graph_editor/duplicate.rs`, `copy_paste.rs` | `Originals::copy_to`, `Copies`: copies of nodes, on the same graph or another; `Copied`: what Copy took; Copy, Paste and their menus | 34c |
 | `crates/starvizion/src/graph_editor/stack.rs` | `raise_selected`: a selected node goes in front of the others | 34c |
+| `crates/model/src/user_library.rs`, `database.rs`, `database/upgrades/0036__templates.sql` | `Template`, `TemplateSummary`; `Database::templates`, `templates_number`, `replace_templates`: the section of its own | 29 |
+| `crates/starvizion/src/templates.rs`, `storage.rs` | `NUMBER`, `all`: the eight templates, and which set they are; `picture`: one with example values; `up_to_date_templates`: replaces those of another number at the start | 29 |
+| `crates/starvizion/src/library_panel.rs`, `app/user_library.rs`, `new_vizlet_place.rs` | `template_vizlets`: their cards and what they need; `use_vizlet`: where a copy opens; `place`, `area`: also for windows of other widths | 29 |
 
 ## Open questions
 
@@ -365,6 +368,23 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-29, slice 29 built. Krondor approved the sources and five picks. fmt, clippy and all tests pass, but for those that need a graphics card or measure, which were not run: nothing they draw was changed.
+  **Nobody has used the templates in the app yet, on Linux or Windows.** Their cards and graphs were looked at as pictures drawn by a test.
+  - Decided: "How the template Vizlets are built" under [D60](../DECISIONS.md#d60-the-start-screen), with a line under D90 and D94. `ui-layout.md` (Library) and `signals-and-synapses.md` (Libraries and templates) follow. No new dependency;
+    StarCalc and `starvizion-provider-api` are not changed.
+  - "Done when", by tests: the I-bar is one Path and both it and the marker go through a Synapse; the gauge stands, and lies down in a wide window, with the marker beside the bar and pointing at it at each end; every template runs without a Problem with no device and no chat,
+    its device shows as missing, and its description says what it needs (`templates.rs`).
+  - "Must keep working": the user's Vizlets and Library are the same before and after the templates are replaced, and the old templates stay when replacing fails (`crates/model/tests/database.rs`, `app.rs`).
+  - Tests changed: those of `new_vizlet_place.rs` give windows, not only places; the ones on older databases take the two new columns off again.
+  - **When a template changes,** or a type it is made of, `a_template_that_changed_has_a_new_number` fails. Raise `NUMBER` in `templates.rs` and put the new number and fingerprint in the test. Without a higher number nobody who has started StarVizion before gets the change.
+  - Found: `+` in StarCalc does not join a text and a number; `format(n, 0)` makes the number a text first.
+  - **For slice 30:** `LibraryPanel::template_vizlets` has the names and descriptions for its list. `use_in_editor` with a card of one opens the user's own copy in the editor, where a new Vizlet opens and with the outline.
+  - **For slice 32:** a new template is a function and a line in `TEMPLATES`; `youtube_chat::examples` shows how its card gets example lines.
+  - **Next is 37,** Backups, by the order table, then round 15. A backup leaves the templates out. 42b still waits for Alan.
+  - **Tell Alan before he starts this build:** the database is upgraded (`0036__templates.sql`), and an older build cannot open it after that.
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan), neither done yet: the eight cards, and the text when the pointer rests on one; each template on screen and in OBS; a real throttle picked on Throttle Gauge and Throttle Bar, and a stick on Stick Radar and Button Lights, also when full throttle is the other
+    way round; the gauge while its window is dragged from tall to wide; the two chats with YouTube's Try buttons and with a live chat, also in a narrow window.
 
 - 2026-12-29, slice 34c built, and with it slice 34. Krondor approved the sources and seven picks. fmt, clippy and all tests pass, but for those that need a graphics card or measure, which were not run: nothing they draw was changed.
   **Nobody has seen or used it in the app yet, on Linux or Windows.**
@@ -2853,7 +2873,7 @@ says which of it is its own.*
 - The settings are `WindowSettings` in `crates/model/src/vizlet.rs`, with a new column in `windows` by the next numbered script, off for the Vizlets there are. A new Vizlet's values are in `new_vizlet` in `graph_editor.rs`, the buttons in `graph_editor/window_controls.rs`, and the window's drawing in `vizlet_windows.rs`.
 - `MonitorsLink` in `own_window.rs` has the monitors' areas from the start of StarVizion, in physical pixels, with the taskbar's part included. A Vizlet's position is in egui points, and the main monitor need not start at 0, 0 on Linux.
 - **The area without a taskbar** is not in winit. Windows needs a call of its own, so a new dependency or `unsafe` code, to be approved in the sources table. On Linux the X server may say it (`x11rb` is there already); what Linux does is Krondor's to decide (D79).
-- Slice 30 settles whether a Vizlet made from a template starts with the outline.
+- Whether a Vizlet made from a template starts with the outline: it does (slice 29, Krondor, 2026-12-29).
 
 **Depends on:** 26.
 
@@ -3234,7 +3254,9 @@ How it works is under "How an event plays it" in [D105](../DECISIONS.md#d105-a-s
 **Done when:** a Vizlet card dragged from the Library onto the Vizlets column makes a Vizlet there, which a double-click opens in the EDITOR; an Engram card dropped there is refused with a message; changing a copy never changes the Library's item, and templates cannot be changed or deleted.
 **Depends on:** 2, 3, 26, 27. One Synapse card. Cards for Kinesis, Glia and Plugin are added by slices 9, 15 and 13, whichever come after this one.
 
-#### 29. Vizlet templates, including YouTube chat: **next**
+#### 29. Vizlet templates, including YouTube chat: **built** 2026-12-29, to be checked by hand
+
+**Today:** built, see "How the template Vizlets are built" in [D60](../DECISIONS.md#d60-the-start-screen).
 
 **Produces:** the templates that ship, in the template section of the database. YouTube chat and the throttle gauge are required. The others come from the mockup's list, plus the simpler throttle gauge, range rings and a dot grid **(ours)**. Each is built with as few nodes and wires as it can be, since people will copy how it is made.
 **Removes or replaces:** Nothing.
@@ -3293,7 +3315,7 @@ and its names in formulas start with `Twitch`. *Krondor, 2026-12-26 (D84):* it i
 **Since 44a:** the file has to hold the sounds of its Audio Engrams too. One coming in that is there already is not copied again, and another of the same name gets a number, as `take` in `sounds.rs` does ([D105](../DECISIONS.md#d105-a-sound-is-an-engram-and-its-file-is-starvizions-own-copy)).
 **Depends on:** 3, 3b, 28, 35.
 
-#### 37. Backups, and putting things back: todo (in 0.5 since 2026-12-26, D84; round 14 **(ours)**, as it needs only 3)
+#### 37. Backups, and putting things back: **next** (in 0.5 since 2026-12-26, D84; round 14 **(ours)**, as it needs only 3)
 
 **Today:** not built.
 **Produces:** what section 1.6a says about backups: one a day by itself, a limit the user sets, a button for the user's own, and putting back everything or single parts.
@@ -3356,7 +3378,7 @@ the first release the database may also be thrown away, and the hand-off note th
 | Table | One row is |
 |---|---|
 | `about`, `upgrades` | The StarVizion that wrote it and its layout number; one script that has run |
-| `items` | One Vizlet, or one thing in the Library: a Vizlet, or a node by itself, which is an item with one node; later one template |
+| `items` | One Vizlet, or one thing in the Library: a Vizlet, or a node by itself, which is an item with one node; or one template, with its description. `about` has the number of the set of templates |
 | `vizlets`, `vizlet_tags`, `vizlet_modes`, `windows` | What a Vizlet has besides its graph |
 | `shown_vizlets` | One Vizlet that is on |
 | `pictures` | The still picture on the card of one Vizlet, or of one thing in the Library, a PNG |
@@ -3378,8 +3400,7 @@ the first release the database may also be thrown away, and the hand-off note th
 - **A new kind of node** gets its own table, a word in `nodes.kind`, and a branch in `database/read.rs` and
   `database/write.rs`. A new setting is a new column. A new section that folds is a word. The compiler points out an enum value without a word
   (`database/words.rs`).
-- **Not there yet,** each added by the slice that needs it: Glia and plugins;
-  descriptions and the templates' items (29 and 30); HoloFrames (31).
+- **Not there yet,** each added by the slice that needs it: HoloFrames (31).
 
 #### How export uses this later (slice 36)
 

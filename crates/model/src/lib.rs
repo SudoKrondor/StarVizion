@@ -103,7 +103,9 @@ pub use synapse::{
     FIELD_OUTLINE_ON, FIELD_OUTLINE_STYLE, FIELD_TEXT, FIELD_VISIBLE, Local, PinId, RowInput,
     SettingSlot, Slots, Synapse, SynapsePin, ValueInput, ValueType,
 };
-pub use user_library::{Part, Saved, SavedKind, SavedPlugin, SavedSummary, UserLibrary};
+pub use user_library::{
+    Part, Saved, SavedKind, SavedPlugin, SavedSummary, Template, TemplateSummary, UserLibrary,
+};
 pub use vizlet::{
     CaptureBackground, GameModeId, ModeVisibility, Vizlet, WindowPosition, WindowSettings,
     WindowSize, WindowSizeError,

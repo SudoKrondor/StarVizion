@@ -3,6 +3,7 @@
 //! What a saved thing holds is read by the autosave thread when it is needed, so what is asked for
 //! is done a moment later.
 
+use eframe::egui::vec2;
 use starvizion_model::{GraphPosition, Item, ItemId, LoadedSaved, Part, Saved, SavedKind};
 use starvizion_model::{SavedSummary, VizletId, WholeVizlet};
 
@@ -178,7 +179,7 @@ impl StarVizionApp {
             };
             let (_, what) = self.saved_waiting.remove(first);
             // WHY: Undo may have taken it away meanwhile.
-            let Some(name) = self.user_library.get(id).map(|saved| saved.name.clone()) else {
+            let Some(name) = self.name_in_library(id) else {
                 self.saved_waiting.retain(|&(other, _)| other != id);
                 continue;
             };
@@ -211,6 +212,13 @@ impl StarVizionApp {
         }
     }
 
+    /// What something the database has for the Library is called: a thing of the user's, or a template.
+    fn name_in_library(&self, id: ItemId) -> Option<String> {
+        let saved = self.user_library.get(id).map(|saved| &saved.name);
+        let template = || Some(&self.library_panel.template_vizlet(id)?.name);
+        saved.or_else(template).cloned()
+    }
+
     fn do_with_saved(&mut self, saved: Saved, what: ForSaved) {
         match what {
             ForSaved::Use(place) => match &saved {
@@ -227,9 +235,15 @@ impl StarVizionApp {
         }
     }
 
-    /// Makes a Vizlet like one in the Library.
+    /// Makes a Vizlet like one in the Library. One like a template opens where a new Vizlet does (D90).
     fn use_vizlet(&mut self, whole: &WholeVizlet, place: Place) {
-        let vizlet = self.library.add_copy(whole);
+        let mut vizlet = self.library.add_copy(whole);
+        let from = whole.vizlet.id().into();
+        if self.library_panel.template_vizlet(from).is_some() {
+            let size = vizlet.window.size;
+            vizlet.window.position = self.place_of_new_vizlet(vec2(size.width(), size.height()));
+            self.library.insert_vizlet(vizlet.clone());
+        }
         tracing::info!(name = %vizlet.name, "Vizlet made from the Library");
         let new = vizlet.id();
         self.library_changed(vec![Item::Vizlet(vizlet)], By::User);

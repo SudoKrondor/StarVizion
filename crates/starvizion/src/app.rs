@@ -18,7 +18,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
-    self, Align, Color32, Key, Layout, Modifiers, RichText, Ui, ViewportCommand, ViewportId,
+    self, Align, Color32, Key, Layout, Modifiers, RichText, Ui, Vec2, ViewportCommand, ViewportId,
 };
 use egui_winit::winit::window::Window;
 use starvizion_input::InputThread;
@@ -61,7 +61,7 @@ use crate::vizlet_windows::{VizletWindows, WindowAction};
 use crate::youtube_chat::YouTubeChat;
 use user_library::ForSaved;
 
-use crate::{editor_view, main_screen, new_vizlet_place, pin_names, theme, ui_layout};
+use crate::{editor_view, main_screen, new_vizlet_place, pin_names, templates, theme, ui_layout};
 
 pub struct StarVizionApp {
     shell: Shell,
@@ -304,6 +304,7 @@ impl StarVizionApp {
                 let Opened {
                     library,
                     saved,
+                    templates,
                     autosave,
                     shown,
                     names,
@@ -312,6 +313,7 @@ impl StarVizionApp {
                 } = opened;
                 self.library = library;
                 self.user_library = saved;
+                self.library_panel.set_template_vizlets(templates);
                 self.autosave = Ok(autosave);
                 self.windows.start_with(shown);
                 self.names = DeviceNames::new(names);
@@ -694,7 +696,7 @@ impl StarVizionApp {
 
     /// Makes a new Vizlet and opens it in the Editor, its window on.
     fn create_vizlet(&mut self) {
-        let at = self.place_of_new_vizlet();
+        let at = self.place_of_new_vizlet(new_vizlet_place::NEW_SIZE);
         let created = self.graph_editor.create_vizlet(&mut self.library, at);
         let id = created.id();
         self.library_changed(vec![Item::Vizlet(created)], By::User);
@@ -702,14 +704,17 @@ impl StarVizionApp {
         self.windows.set_shown(id, true);
     }
 
-    /// Where a new Vizlet's window opens: at the top right of the main monitor, clear of the new
-    /// ones that are still there (D90).
-    fn place_of_new_vizlet(&self) -> WindowPosition {
+    /// Where the window of a new Vizlet, `size` large, opens: at the top right of the main monitor, clear of the
+    /// new ones that are still there (D90).
+    fn place_of_new_vizlet(&self, size: Vec2) -> WindowPosition {
         let window = self.main_window_link.upgrade();
         let screen = window.and_then(|window| main_screen::free_area(&window));
         let shown = self.windows.shown().iter();
-        let taken = shown.filter_map(|&id| Some(self.library.vizlet(id)?.window.position));
-        new_vizlet_place::place(screen, &taken.collect::<Vec<_>>())
+        let taken = shown.filter_map(|&id| {
+            let window = &self.library.vizlet(id)?.window;
+            Some(new_vizlet_place::area(window))
+        });
+        new_vizlet_place::place(screen, size, &taken.collect::<Vec<_>>())
     }
 
     /// Makes another Vizlet like this one, now or as soon as it is loaded: with its picture,
@@ -759,6 +764,17 @@ impl StarVizionApp {
         for id in self.windows.shown().to_vec() {
             if self.card_pictures.is_blank(id) {
                 self.take_picture(id);
+            }
+        }
+    }
+
+    /// Gives each template whose card is in view and has no picture its first one, of what it draws with examples.
+    fn take_template_pictures(&mut self) {
+        for template in self.library_panel.template_vizlets() {
+            if self.card_pictures.is_blank(template.id)
+                && let Some((picture, window)) = templates::picture(&template.name)
+            {
+                self.card_pictures.take(template.id, &picture, window);
             }
         }
     }
@@ -1346,6 +1362,7 @@ impl eframe::App for StarVizionApp {
         // on the next input.
         self.run_vizlets(ui.ctx(), false);
         self.take_first_pictures();
+        self.take_template_pictures();
     }
 
     /// The pictures are taken once more, and saved with everything else as `autosave` is dropped.
@@ -1568,6 +1585,7 @@ mod tests {
     use eframe::egui::{Event, Id, PointerButton, Pos2, RawInput, Rect, Shape, pos2, vec2};
     use starvizion_model::{
         Engram, EngramId, GraphPosition, NodeId, NodeKind, Preset, Rgba, Saved, SavedKind,
+        TemplateSummary,
     };
 
     use super::*;
@@ -1966,6 +1984,72 @@ mod tests {
         assert_ne!(nodes[0], nodes[1], "one where dropped, one in the middle");
         bench.undo();
         assert_eq!(labels(&bench), ["Ellipse"]);
+    }
+
+    #[test]
+    fn a_template_vizlet_has_a_card_with_a_picture_and_a_double_click_makes_the_users_own() {
+        let mut bench = Bench::new("template-vizlet");
+        bench.click("LIBRARY");
+        bench.click("Template");
+        assert!(bench.has_text("Super Chat on Top"));
+        assert!(!bench.has_text("···"), "a template has no menu");
+        let gauge = |app: &StarVizionApp| {
+            let mut templates = app.library_panel.template_vizlets().iter();
+            let gauge = templates.find(|template| template.name == "Throttle Gauge");
+            gauge.unwrap().id
+        };
+        let id = gauge(&bench.app);
+        let mut frames = 0..1000;
+        while (bench.app.card_pictures.shown(Shown::Item(id), None)).is_none() {
+            assert!(frames.next().is_some(), "no picture in 10 seconds");
+            std::thread::sleep(Duration::from_millis(10));
+            bench.frame(Vec::new());
+        }
+
+        bench.double_click("Throttle Gauge");
+        bench.until(|app| app.library.vizlet_names().count() == 1);
+        let (new, name) = bench.app.library.vizlet_names().next().unwrap();
+        assert_eq!(name, "Throttle Gauge");
+        assert_ne!(ItemId::from(new), id);
+        bench.app.open_in_editor(new);
+        bench.until(|app| app.library.vizlet(new).is_some());
+        let window = &bench.app.library.vizlet(new).unwrap().window;
+        assert_eq!(
+            window.position,
+            new_vizlet_place::place(None, Vec2::ZERO, &[]),
+            "where a new Vizlet opens"
+        );
+        assert!(window.outline);
+
+        bench.undo();
+        assert_eq!(bench.vizlets(), 0);
+        assert_eq!(gauge(&bench.app), id, "the template is still there");
+    }
+
+    #[test]
+    fn templates_of_another_number_are_replaced_at_start_and_the_same_are_left() {
+        let (mut bench, id) = Bench::with_a_saved_vizlet("template-numbers");
+        let saved = bench.app.user_library.saved().to_vec();
+        let templates = |bench: &Bench| bench.app.library_panel.template_vizlets().to_vec();
+        let first = templates(&bench);
+        assert_eq!(first.len(), 8);
+        bench.restart();
+        assert_eq!(templates(&bench), first);
+
+        bench.close();
+        let mut database = Database::open(&bench.app.database_path).unwrap();
+        database.replace_templates(0, &[]).unwrap();
+        drop(database);
+        bench.app = started(&bench.context, &bench.folder);
+        bench.frame(Vec::new());
+
+        let names = |templates: &[TemplateSummary]| -> Vec<String> {
+            let names = templates.iter().map(|template| template.name.clone());
+            names.collect()
+        };
+        assert_eq!(names(&templates(&bench)), names(&first));
+        assert_eq!(bench.app.user_library.saved(), saved);
+        assert_eq!(bench.name(id).as_deref(), Some("Gauge"));
     }
 
     #[test]
@@ -4324,11 +4408,13 @@ mod tests {
         let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(1920.0, 1040.0));
         let place = |bench: &Bench, id| bench.app.library.vizlet(id).unwrap().window.position;
         let first = bench.vizlet();
-        let mut places = Vec::new();
+        let (mut areas, mut places) = (Vec::new(), Vec::new());
         for id in [first, bench.vizlet()] {
-            let at = new_vizlet_place::place(Some(screen), &places);
+            let at = new_vizlet_place::place(Some(screen), new_vizlet_place::NEW_SIZE, &areas);
             bench.app.change_window(id, WindowAction::Moved(at));
             bench.frame(Vec::new());
+            let window = &bench.app.library.vizlet(id).unwrap().window;
+            areas.push(new_vizlet_place::area(window));
             places.push(place(&bench, id));
         }
         assert_ne!(places[0], places[1]);

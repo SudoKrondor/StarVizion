@@ -2053,12 +2053,11 @@ fn dismiss(ui: &mut Ui, message: &mut Option<String>) {
     }
 }
 
-/// A new Vizlet with an empty graph and the default window at `at`, named "New Vizlet 1", or the
-/// lowest number no Vizlet in the library has (`docs/ui-layout.md`, Document Tabs and the Graph).
-fn new_vizlet(library: &Library, at: WindowPosition) -> Vizlet {
-    let window = WindowSettings {
-        size: WindowSize::new(NEW_SIZE.x, NEW_SIZE.y).expect("a new window's size is valid"),
-        position: at,
+/// The window of a new Vizlet, of this size and at `position`.
+pub fn new_window(size: WindowSize, position: WindowPosition) -> WindowSettings {
+    WindowSettings {
+        size,
+        position,
         always_on_top: true,
         click_through: false,
         locked: false,
@@ -2067,9 +2066,15 @@ fn new_vizlet(library: &Library, at: WindowPosition) -> Vizlet {
         capture_background: CaptureBackground::Transparent,
         open_at_start: false,
         outline: true,
-    };
+    }
+}
+
+/// A new Vizlet with an empty graph and the default window at `at`, named "New Vizlet 1", or the
+/// lowest number no Vizlet in the library has (`docs/ui-layout.md`, Document Tabs and the Graph).
+fn new_vizlet(library: &Library, at: WindowPosition) -> Vizlet {
+    let size = WindowSize::new(NEW_SIZE.x, NEW_SIZE.y).expect("a new window's size is valid");
     // WHY: the author comes from Global Settings, which do not exist yet.
-    Vizlet::new(&new_vizlet_name(library), "", window)
+    Vizlet::new(&new_vizlet_name(library), "", new_window(size, at))
 }
 
 fn new_vizlet_name(library: &Library) -> String {

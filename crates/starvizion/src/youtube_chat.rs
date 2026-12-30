@@ -175,6 +175,22 @@ impl Chat {
     }
 }
 
+/// How many of each made-up event [`examples`] has: a few lines of chat, and a Super Chat with two waiting.
+const EXAMPLE_LINES: usize = 3;
+const EXAMPLE_SUPER_CHATS: usize = 3;
+
+/// A chat that has received a few of its made-up events just now, for the picture on a template's card.
+pub fn examples() -> impl Trial {
+    let mut chat = Chat::default();
+    for _ in 0..EXAMPLE_LINES {
+        chat.try_chat_line();
+    }
+    for _ in 0..EXAMPLE_SUPER_CHATS {
+        chat.try_super_chat();
+    }
+    chat
+}
+
 impl Trial for Chat {
     fn try_event(&mut self, id: &str) {
         match id {

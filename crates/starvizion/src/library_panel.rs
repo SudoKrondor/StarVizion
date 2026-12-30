@@ -2,8 +2,8 @@
 //! the start screen's Library column and the Editor's Library tab, with its filters and its search
 //! as they were left.
 //!
-//! Templates come with StarVizion and cannot be changed or deleted: an empty node of each kind, a
-//! node of each plugin, and an Engram of each shape. The user's own are separate
+//! Templates come with StarVizion and cannot be changed or deleted: the Vizlets of `templates.rs`, an empty node of
+//! each kind, a node of each plugin, and an Engram of each shape. The user's own are separate
 //! copies in the database ([`UserLibrary`]). Using a card makes a copy: with its + or a
 //! double-click, or by dragging the card, a [`SavedSummary`], to where it is to go. What a card
 //! can be used for depends on where the panel is, so the app decides that.
@@ -12,7 +12,9 @@ use eframe::egui::{
     self, Align2, CursorIcon, FontId, Id, Pos2, Rect, Role, Sense, Stroke, TextureHandle, Ui, Vec2,
     WidgetInfo, vec2,
 };
-use starvizion_model::{ItemId, PRESETS, Part, SavedKind, SavedPlugin, SavedSummary, UserLibrary};
+use starvizion_model::{
+    ItemId, PRESETS, Part, SavedKind, SavedPlugin, SavedSummary, TemplateSummary, UserLibrary,
+};
 use starvizion_provider_api::Description;
 
 use crate::card::{self, CARD, GAP, NAME, Renaming};
@@ -68,6 +70,8 @@ pub struct LibraryPanel {
     search: String,
     /// The nodes that come with StarVizion, made anew at each start.
     templates: Vec<Part>,
+    /// The Vizlets that come with StarVizion, which are in the database.
+    vizlets: Vec<TemplateSummary>,
     renaming: Option<Renaming<ItemId>>,
     /// The Vizlet the user is asked about deleting.
     deleting: Option<ItemId>,
@@ -80,6 +84,8 @@ struct Card<'a> {
     summary: SavedSummary,
     shown: Shown<'a>,
     is_template: bool,
+    /// What it is for and what it needs; empty for all but a template of a Vizlet.
+    description: &'a str,
     picture: Option<TextureHandle>,
 }
 
@@ -111,15 +117,30 @@ impl LibraryPanel {
             whose: Whose::default(),
             search: String::new(),
             templates: templates(plugins),
+            vizlets: Vec::new(),
             renaming: None,
             deleting: None,
             refused: None,
         }
     }
 
-    /// The template with this id.
+    /// The template of a node with this id.
     pub fn template(&self, id: ItemId) -> Option<&Part> {
         self.templates.iter().find(|part| part.id() == id)
+    }
+
+    /// Shows `vizlets` as the templates under Vizlets.
+    pub fn set_template_vizlets(&mut self, vizlets: Vec<TemplateSummary>) {
+        self.vizlets = vizlets;
+    }
+
+    pub fn template_vizlets(&self) -> &[TemplateSummary] {
+        &self.vizlets
+    }
+
+    /// The template of a Vizlet with this id.
+    pub fn template_vizlet(&self, id: ItemId) -> Option<&TemplateSummary> {
+        self.vizlets.iter().find(|vizlet| vizlet.id == id)
     }
 
     /// Says above the cards why something was not done.
@@ -152,9 +173,10 @@ impl LibraryPanel {
         card::refusal(ui, &mut self.refused);
         ui.add_space(4.0);
         // WHY: taken out while the cards borrow it and the rest of the panel changes.
-        let templates = std::mem::take(&mut self.templates);
-        let action = self.cards(ui, saved, &templates, picture_of);
-        self.templates = templates;
+        let nodes = std::mem::take(&mut self.templates);
+        let vizlets = std::mem::take(&mut self.vizlets);
+        let action = self.cards(ui, saved, (&vizlets, &nodes), picture_of);
+        (self.templates, self.vizlets) = (nodes, vizlets);
         paint_dragged(ui);
         self.ask_about_deleting(ui, saved).or(action)
     }
@@ -175,30 +197,49 @@ impl LibraryPanel {
         ui.add(search);
     }
 
-    /// What the filters and the search leave, the templates in their own order.
-    fn found<'a>(&self, saved: &UserLibrary, templates: &'a [Part]) -> Vec<Card<'a>> {
+    /// What the filters and the search leave: templates of Vizlets by name, those of nodes in their own order.
+    fn found<'a>(
+        &self,
+        saved: &UserLibrary,
+        (vizlets, nodes): (&'a [TemplateSummary], &'a [Part]),
+    ) -> Vec<Card<'a>> {
         let search = self.search.trim().to_lowercase();
         let wanted = |kind: SavedKind, name: &str| {
             Shelf::of(kind) == self.shelf && name.to_lowercase().contains(&search)
         };
         match self.whose {
-            Whose::Template => templates
-                .iter()
-                .filter(|part| wanted(part.kind(), part.name()))
-                .map(|part| Card {
-                    summary: SavedSummary {
-                        id: part.id(),
-                        kind: part.kind(),
-                        name: part.name().to_owned(),
-                    },
-                    shown: match part {
-                        Part::Engram(engram) => Shown::Template(part.id(), engram),
-                        _ => Shown::Item(part.id()),
-                    },
-                    is_template: true,
-                    picture: None,
-                })
-                .collect(),
+            Whose::Template => {
+                let vizlets = (vizlets.iter())
+                    .filter(|vizlet| wanted(SavedKind::Vizlet, &vizlet.name))
+                    .map(|vizlet| Card {
+                        summary: SavedSummary {
+                            id: vizlet.id,
+                            kind: SavedKind::Vizlet,
+                            name: vizlet.name.clone(),
+                        },
+                        shown: Shown::Item(vizlet.id),
+                        is_template: true,
+                        description: &vizlet.description,
+                        picture: None,
+                    });
+                let nodes = (nodes.iter())
+                    .filter(|part| wanted(part.kind(), part.name()))
+                    .map(|part| Card {
+                        summary: SavedSummary {
+                            id: part.id(),
+                            kind: part.kind(),
+                            name: part.name().to_owned(),
+                        },
+                        shown: match part {
+                            Part::Engram(engram) => Shown::Template(part.id(), engram),
+                            _ => Shown::Item(part.id()),
+                        },
+                        is_template: true,
+                        description: "",
+                        picture: None,
+                    });
+                vizlets.chain(nodes).collect()
+            }
             Whose::User => saved
                 .saved()
                 .iter()
@@ -207,6 +248,7 @@ impl LibraryPanel {
                     summary: saved.clone(),
                     shown: Shown::Item(saved.id),
                     is_template: false,
+                    description: "",
                     picture: None,
                 })
                 .collect(),
@@ -217,7 +259,7 @@ impl LibraryPanel {
         &mut self,
         ui: &mut Ui,
         saved: &UserLibrary,
-        templates: &[Part],
+        templates: (&[TemplateSummary], &[Part]),
         picture_of: &mut PictureOf<'_>,
     ) -> Option<PanelAction> {
         let mut found = self.found(saved, templates);
@@ -280,7 +322,12 @@ impl LibraryPanel {
         }
         let hovered = ui.rect_contains_pointer(rect);
         // WHY: before the buttons on the card, whose own hints are then the ones to show.
-        response.on_hover_text("Double-click or drag to use a copy");
+        response.on_hover_ui(|ui| {
+            if !card.description.is_empty() {
+                ui.label(card.description);
+            }
+            ui.label("Double-click or drag to use a copy");
+        });
         if use_button(ui, poster, *id, hovered) {
             action = Some(PanelAction::Use(card.summary.clone()));
         }

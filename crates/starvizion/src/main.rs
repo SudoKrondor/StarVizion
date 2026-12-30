@@ -71,6 +71,7 @@ mod synapse_check;
 mod synapse_rows;
 mod synapse_starcalc;
 mod synapse_step;
+mod templates;
 mod theme;
 mod ui_layout;
 mod unplugged;

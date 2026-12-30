@@ -213,6 +213,7 @@ What can be used again, as cards. The same panel is the first tab of the Editor'
 - **To use one,** click its **+**, double-click it, or drag it to where it goes. That always makes a separate copy. A Vizlet goes on the Vizlets column or into the Editor, a node onto a graph. Anywhere else a short message says where it goes.
 - **"···"** on the user's own cards: **Rename…** and **Delete** (**Delete…** for a Vizlet, which asks first). Templates have no menu: they cannot be changed or deleted.
 - **To save one,** use **Save to Library** in a Vizlet card's "···" menu, in Selected Node, or in the menu of a right-click on a node (*Refactor slice 42a, 2026-12-29*). That menu saves only the node clicked, and with the right pane folded a line above the graph says that it is saved. A Synapse is saved without its Signals.
+- **Template Vizlets** (*Refactor slice 29, 2026-12-29, [D60](DECISIONS.md#d60-the-start-screen)*): under Vizlets and Template there are eight, by name. Resting the pointer on one says what it shows and what it needs, such as a throttle or YouTube. The copy's window opens where a new Vizlet's does, with its outline on.
 - **Plugins** (*Refactor slice 13b, 2026-12-26*): under Nodes and Template there is a card for each plugin StarVizion has, which adds that plugin's node as a new one starts. A Plugin node saved from Selected Node keeps its switches, numbers and folds. Its card says "Data from a program, read by name in formulas" **(ours)**.
 
 Nothing done in the Library changes a Vizlet, and the other way round. Undo and Redo work here too.

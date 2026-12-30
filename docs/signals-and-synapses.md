@@ -434,8 +434,10 @@ the bottom bar shows Synapse evaluations and window redraws per second; both are
   inside it. The template never changes.
 - **The usual path:** start from a Vizlet template, tweak a few NeuroNodes and the Synapses feeding them.
 - **Templates teach:** opening one shows a new user how the pieces fit.
-- **Template inputs** name what they need ("an axis"), not a device. Placing one asks the user to wire a Signal.
-- **Starter sets** include replicas of Elite Intel and Frameshift Command displays, fed by their data.
+- **Template inputs:** a template has a device nobody owns, named after what it needs ("Throttle"). It shows as missing until the user
+  picks their own on its node ([D65](DECISIONS.md#d65-another-device-a-missing-device-an-unplugged-device); built in Refactor slice 29, 2026-12-29). *Before D65 this was a placeholder input that asked for a Signal.*
+- **Starter sets** include replicas of Elite Intel and Frameshift Command displays, fed by their data. *Not in the first eight (Refactor slice 29,
+  [D60](DECISIONS.md#d60-the-start-screen)), as nothing gives StarVizion game data yet.*
 - **Who builds them:** Alan, Krondor and Dominic, as they test StarVizion.
 - In the Editor, both libraries are in the Library drawer, filtered All / Synapses / NeuroNodes / Vizlets
   ([UI Layout](ui-layout.md#bottom-bar)).

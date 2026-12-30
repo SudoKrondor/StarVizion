@@ -1503,7 +1503,7 @@ plan; our picks, for Alan to change*)
 - **User** shows what was saved, not the user's own Vizlets, which are in the column beside it.
 - **Template** has a Synapse, a Kinesis, a NeuroNode, a node of each plugin StarVizion has (since Refactor slice 13b, 2026-12-26;
   its card says "Data from a program, read by name in formulas") and an Engram of each shape in the shape picker. They are made in code, so they
-  cannot be changed or deleted, and have no menu. Template Vizlets come with slice 29.
+  cannot be changed or deleted, and have no menu. The template Vizlets came with slice 29; see below.
 - **Using a card:** its +, a double-click, or dragging it. In LIBRARY a Vizlet comes among the Vizlets, switched off and
   selected. In the EDITOR it opens in a tab, switched on. A node goes where it is dropped, or in the middle of the open graph.
 - **A card in the wrong place** says where it goes: "Ring is an Engram. It goes inside a Vizlet, in the EDITOR." The column that takes a
@@ -1511,6 +1511,25 @@ plan; our picks, for Alan to change*)
 - **Renaming and deleting** are in the "···" menu of the user's own cards. Deleting a Vizlet asks first; deleting a node does not.
   Undo takes back each of them, and saving.
 - **The cards:** a Vizlet has its picture, an Engram the shape it draws, and the others a line on what they do.
+
+**How the template Vizlets are built** (*2026-12-29, Refactor slice 29, Krondor approving the sources and the five picks; our picks, for Alan to change*)
+
+- **Eight ship:** YouTube Chat, Super Chat on Top, Throttle Gauge, Throttle Bar, Stick Radar, Button Lights, Range Rings and Dot Grid.
+  Twitch Chat and Streaming Chat come with slice 32. Left out of the mockup's list: Fuel Gauge, Heading Compass and Ship Radar, which need
+  game data; Axis History, as no past values are kept; Chat Ticker, whose picture mixes in Elite Intel; Throttle Bars, which Throttle Bar
+  covers; and Shared Gauge, which only shows a missing device, as four of the eight do.
+- **They are made in code** (`crates/starvizion/src/templates.rs`), with the functions the editor uses, and kept in the database's template
+  section, each with a description. No file is shipped beside the program.
+- **A number says which set it is,** raised by hand with every change to a template. When the database has another number, the start
+  replaces the whole section in one transaction. Nothing of the user's is touched, copies of templates included. If it fails, the log says so and the old ones stay. A test
+  fails when a template changed and nobody looked at the number.
+- **A Vizlet made from a template opens where a new Vizlet does** ([D90](#d90-a-new-vizlet-opens-at-the-top-right-with-an-outline)), with the outline on.
+- **None has a sound yet,** as a sound is a file the user chooses ([D105](#d105-a-sound-is-an-engram-and-its-file-is-starvizions-own-copy)).
+- **What a template needs** is said when the pointer rests on its card: "Needs YouTube: connect it under Input sources." Its
+  device is one nobody has, so it shows as missing until the user picks theirs ([D65](#d65-another-device-a-missing-device-an-unplugged-device)).
+- **Its card shows it with example values,** the axes moved, some buttons pressed and a few made-up chat lines. The picture is drawn the first time the card is in view.
+- **The throttle gauge's I-bar has its points in a Synapse,** not in the Engram as in the mockup, because only a Synapse knows the
+  window's size ([D86](#d86-the-engram-editor-previews-the-engram-alone-and-an-engram-does-not-read-the-vizlets-size)). Range Rings and Dot Grid are one Grid each, not copies of a shape.
 
 **Replaces:** the Library view of D24 and `ui-layout.md`; copying a template into the User Library before it is used
 (D23, `ui-layout.md`).
@@ -2995,7 +3014,9 @@ A new Vizlet is empty, opened over the graph and was easy to lose.
   place left free is used again, and when the next would leave the screen, or all are taken, it is the corner again.
 - **The outline is two lines of one screen pixel,** a dark one at the edge and a light one inside it, so one of them shows over whatever is
   behind or under it.
-- **A duplicate, and a Vizlet made from the Library,** have the original's place and outline, as its other window settings.
+- **A duplicate, and a Vizlet made from the Library,** have the original's place and outline, as its other window settings. *One made from a
+  template opens where a new Vizlet does (Refactor slice 29, 2026-12-29, [D60](#d60-the-start-screen)). Windows here can differ in width since then, so a place counts as taken by its
+  top right corner.*
 - **On Windows** `GetMonitorInfoW` says where the taskbar is not. That is one `unsafe` call, in `main_screen.rs`, and `windows-sys` as a
   dependency on Windows only, in the version eframe already builds (Krondor, 2026-12-28; amends
   [D47](#d47-vizlet-windows-are-drawn-outside-eframe-on-starvizions-own-event-loop)). winit already makes the same call.
@@ -3146,8 +3167,8 @@ docs link to it.*
   `NightOwl ($5.00)` for a Super Sticker. Memberships are not.
   *Changed by Krondor, 2026-12-29: Super Chats leave the history, for everyone and without a switch. Chat can fly by fast while Super Chats
   queue, and the two are usually shown apart, perhaps as two Vizlets. Built in Refactor slice 43b the same day.*
-- **`superchat.colour` is the colour of the Super Chat's tier,** for a formula such as `Colour = YouTubeSuperchatColour`. A ready-made card can
-  come with the templates (Refactor slice 29).
+- **`superchat.colour` is the colour of the Super Chat's tier,** for a formula such as `Colour = YouTubeSuperchatColour`. The template "Super Chat on Top"
+  uses it (Refactor slice 29, 2026-12-29).
 
 **How it is built**
 

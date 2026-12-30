@@ -19,7 +19,10 @@ use std::time::Duration;
 use jiff::Timestamp;
 use rusqlite::{Connection, ErrorCode, OpenFlags, Row, TransactionBehavior};
 
-use crate::{DeviceNaming, ItemId, Saved, SavedSummary, VizletId, VizletSummary, WholeVizlet};
+use crate::{
+    DeviceNaming, ItemId, Saved, SavedSummary, Template, TemplateSummary, VizletId, VizletSummary,
+    WholeVizlet,
+};
 use words::Word;
 use write::InSection;
 
@@ -195,7 +198,41 @@ impl Database {
         Ok(read::saved_summaries(&self.connection)?)
     }
 
-    /// Reads one thing in the User Library.
+    /// Which set of templates is there, as given to [`Database::replace_templates`]; 0 is none yet.
+    ///
+    /// # Errors
+    ///
+    /// If the database cannot be read.
+    pub fn templates_number(&self) -> Result<u32, DatabaseError> {
+        Ok(read::templates_number(&self.connection)?)
+    }
+
+    /// The Vizlets that come with StarVizion, by name. [`Database::read_saved`] reads one.
+    ///
+    /// # Errors
+    ///
+    /// If the database cannot be read.
+    pub fn templates(&self) -> Result<Vec<TemplateSummary>, DatabaseError> {
+        Ok(read::templates(&self.connection)?)
+    }
+
+    /// Puts `templates`, which are the set `number`, in place of all those there, with their pictures. The user's
+    /// Vizlets and User Library are not touched.
+    ///
+    /// # Errors
+    ///
+    /// If they cannot all be written. Those there then stay as they were.
+    pub fn replace_templates(
+        &mut self,
+        number: u32,
+        templates: &[Template],
+    ) -> Result<(), DatabaseError> {
+        let transaction = self.connection.transaction()?;
+        write::templates(&transaction, number, templates)?;
+        Ok(transaction.commit()?)
+    }
+
+    /// Reads one thing in the User Library, or a template.
     ///
     /// # Errors
     ///

@@ -9,8 +9,8 @@ use crate::graph::NodeId;
 use crate::{
     CaptureBackground, DeviceNode, Endpoint, Engram, FIELD_COLOUR, FIELD_TEXT, Glia, GraphPosition,
     GraphSize, ItemId, Kinesis, ModeVisibility, NeuroNode, Node, NodeKind, Part, PluginNode, Port,
-    RowsView, Saved, SavedKind, SettingValue, Shape, Size, SizeLock, SoundFile, Synapse, Vizlet,
-    VizletId, WholeVizlet,
+    RowsView, Saved, SavedKind, SettingValue, Shape, Size, SizeLock, SoundFile, Synapse, Template,
+    Vizlet, VizletId, WholeVizlet,
 };
 
 /// The number of the one node of a saved part.
@@ -66,6 +66,26 @@ pub(super) enum InSection {
     Mine,
     /// The User Library.
     Library,
+    /// What comes with StarVizion.
+    Template,
+}
+
+/// Puts `templates`, which are the set `number`, in place of those there. Nothing of the user's is touched.
+pub(super) fn templates(
+    transaction: &Transaction<'_>,
+    number: u32,
+    templates: &[Template],
+) -> Written {
+    transaction.execute("DELETE FROM items WHERE section = 'template'", [])?;
+    for Template { whole, description } in templates {
+        vizlet(transaction, InSection::Template, whole, None)?;
+        transaction.execute(
+            "UPDATE items SET description = ?2 WHERE id = ?1",
+            (whole.vizlet.id().to_string(), description),
+        )?;
+    }
+    transaction.execute("UPDATE about SET templates = ?1", [number])?;
+    Ok(())
 }
 
 /// Puts `saved` in place of the thing in the User Library as it was.
@@ -208,6 +228,7 @@ fn item_row(
     let section = match section {
         InSection::Mine => "mine",
         InSection::Library => "library",
+        InSection::Template => "template",
     };
     transaction.execute(
         "INSERT INTO items (id, section, kind, name, created_at, changed_at) \

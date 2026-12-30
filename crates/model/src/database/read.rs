@@ -22,9 +22,9 @@ use crate::{
     GraphPosition, GraphSize, Grid, ItemId, Join, Kinesis, KinesisId, Line, Local, Look,
     ModeVisibility, NeuroNode, NeuroNodeId, Node, NodeKind, Part, Path, PluginNode, Point, Port,
     Rgba, RowInput, Saved, SavedKind, SavedPlugin, SavedSummary, Setting, SettingValue, Shape,
-    SignalKind, SignalNaming, Size, SizeLock, Slots, SoundFile, Synapse, SynapseId, Text,
-    ValueInput, Vizlet, VizletId, VizletSummary, WholeVizlet, WindowPosition, WindowSettings,
-    WindowSize, Wire,
+    SignalKind, SignalNaming, Size, SizeLock, Slots, SoundFile, Synapse, SynapseId,
+    TemplateSummary, Text, ValueInput, Vizlet, VizletId, VizletSummary, WholeVizlet,
+    WindowPosition, WindowSettings, WindowSize, Wire,
 };
 
 pub(super) fn summaries(connection: &Connection) -> Result<Vec<VizletSummary>, RowError> {
@@ -56,7 +56,25 @@ pub(super) fn saved_summaries(connection: &Connection) -> Result<Vec<SavedSummar
     })
 }
 
-/// One thing in the User Library, and the numbers of its nodes that could not be read.
+/// Which set of templates is there; 0 is none yet.
+pub(super) fn templates_number(connection: &Connection) -> Result<u32, rusqlite::Error> {
+    connection.query_row("SELECT templates FROM about", [], |row| row.get(0))
+}
+
+/// The Vizlets that come with StarVizion, by name.
+pub(super) fn templates(connection: &Connection) -> Result<Vec<TemplateSummary>, RowError> {
+    let query = "SELECT id, name, description FROM items \
+                 WHERE section = 'template' AND kind = 'vizlet' ORDER BY name";
+    list(connection, query, [], |row| {
+        Ok(TemplateSummary {
+            id: ItemId(uuid(row, 0)?),
+            name: row.get(1)?,
+            description: row.get(2)?,
+        })
+    })
+}
+
+/// One thing in the User Library, or a template, and the numbers of its nodes that could not be read.
 pub(super) fn saved(
     connection: &Connection,
     id: ItemId,

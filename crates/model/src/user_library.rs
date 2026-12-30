@@ -68,6 +68,22 @@ pub struct SavedSummary {
     pub name: String,
 }
 
+/// A Vizlet that comes with StarVizion. The user makes copies of it and never changes it (D60).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Template {
+    pub whole: WholeVizlet,
+    /// What it is for and what it needs, for its card.
+    pub description: String,
+}
+
+/// What is known of a template without reading it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TemplateSummary {
+    pub id: ItemId,
+    pub name: String,
+    pub description: String,
+}
+
 /// Everything in the User Library, by name.
 #[derive(Debug, Clone, Default)]
 pub struct UserLibrary {
