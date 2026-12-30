@@ -1118,8 +1118,8 @@ impl StarVizionApp {
         if self.graph_editor.take_new_vizlet_asked() {
             self.create_vizlet();
         }
-        if let Some(part) = save.or_else(|| self.graph_editor.take_save_asked()) {
-            self.save_part(&part);
+        if let Some(asked) = save.or_else(|| self.graph_editor.take_save_asked()) {
+            self.save_from_graph(asked);
         }
         if let Some(action) = in_panel {
             self.panel_action(action);
@@ -1618,7 +1618,8 @@ mod tests {
     use eframe::App as _;
     use eframe::egui::{Event, Id, PointerButton, Pos2, RawInput, Rect, Shape, pos2, vec2};
     use starvizion_model::{
-        Engram, EngramId, GraphPosition, NodeId, NodeKind, Preset, Rgba, Saved, SavedKind,
+        Cortex, CortexId, DeviceIdentity, DeviceNode, Endpoint, Engram, EngramId, Graph,
+        GraphPosition, NodeId, NodeKind, Port, Preset, Rgba, Saved, SavedKind, SignalKind,
         TemplateSummary,
     };
 
@@ -1629,6 +1630,7 @@ mod tests {
     use crate::graph_view::Source;
     use crate::library_panel::PanelAction;
     use crate::settings_file::tests::Folder;
+    use crate::synapse_rows;
 
     /// The whole app without controllers, its database in a folder of its own.
     struct Bench {
@@ -2179,6 +2181,342 @@ mod tests {
         save_from_the_menu(&mut bench, "ENGRAM");
         assert!(bench.has_text("⚠ The Library cannot be used while nothing is saved."));
         assert_eq!(kinds(&bench).len(), 1);
+    }
+
+    /// A Vizlet with an Engram whose Width a stick changes, through the Synapse "First", the graph's view on all
+    /// of it. The nodes `inside` picks of [Engram, Synapse, stick] are in the Cortex "Throttle".
+    fn a_throttle_cortex(
+        bench: &mut Bench,
+        inside: &[usize],
+        stick: DeviceIdentity,
+    ) -> (VizletId, CortexId) {
+        let (id, engram) = an_engram_through_two_synapses(bench);
+        let library = &mut bench.app.library;
+        let mut moved = library.engram(engram).unwrap().clone();
+        moved.set_in_synapse("Width", true);
+        library.insert_engram(moved.clone());
+        let mut vizlet = library.vizlet(id).unwrap().clone();
+        let graph = &mut vizlet.graph;
+        let [engram, synapse, layer, second] = [0, 2, 1, 3].map(|at| graph.nodes()[at].id);
+        // WHY: the first two go in it, and the others would lie on its title bar.
+        for (node, x, y) in [
+            (engram, 0.0, 0.0),
+            (synapse, 600.0, 0.0),
+            (layer, 600.0, 1500.0),
+            (second, 1200.0, 1500.0),
+        ] {
+            graph.move_node(node, GraphPosition { x, y }).unwrap();
+        }
+        let kind = NodeKind::Device(DeviceNode::new(stick, "Gladiator", 2, 2));
+        let below = GraphPosition { x: 0.0, y: 1500.0 };
+        let stick = graph.add_node(kind, below, library).unwrap();
+        let at = (synapse, "Width");
+        let synapse_changed =
+            synapse_rows::plug_row(graph, library, at, axis_1(stick), "Axis1").unwrap();
+        library.insert_synapse(synapse_changed.clone());
+        let nodes = [engram, synapse, stick];
+        let members = inside.iter().map(|&at| nodes[at]).collect();
+        let cortex =
+            (graph.add_cortex("Throttle", members, GraphPosition::default(), library)).unwrap();
+        library.insert_vizlet(vizlet.clone());
+        bench.app.graph_editor.vizlet_changed(&vizlet);
+        let changed = vec![
+            Item::Engram(moved),
+            Item::Synapse(synapse_changed),
+            Item::Vizlet(vizlet),
+        ];
+        bench.app.library_changed(changed, By::User);
+        bench.click("Fit all");
+        for _ in 0..4 {
+            bench.frame(Vec::new());
+        }
+        (id, cortex)
+    }
+
+    fn axis_1(node: NodeId) -> Endpoint {
+        let number = std::num::NonZeroU16::MIN;
+        let port = Port::Signal(SignalKind::Axis, number);
+        Endpoint { node, port }
+    }
+
+    /// Uses the one card there is on the graph of `id`, and returns the Cortex that comes of it.
+    fn use_the_cortex(bench: &mut Bench, id: VizletId) -> Cortex {
+        let card = bench.app.user_library.saved()[0].clone();
+        bench.app.panel_action(PanelAction::Use(card));
+        bench.until(Bench::is_idle);
+        let graph = &bench.app.library.vizlet(id).unwrap().graph;
+        graph.cortexes().last().unwrap().clone()
+    }
+
+    /// The node of `cortex` that `is` picks.
+    fn node_in(
+        bench: &Bench,
+        id: VizletId,
+        cortex: &Cortex,
+        is: impl Fn(&NodeKind) -> bool,
+    ) -> NodeId {
+        let graph = &bench.app.library.vizlet(id).unwrap().graph;
+        let mut members = cortex.members().iter();
+        let found = members.find(|&&node| is(&graph.node(node).unwrap().kind));
+        *found.unwrap()
+    }
+
+    /// Changes the graph of `id`, as the user does.
+    fn change_graph(
+        bench: &mut Bench,
+        id: VizletId,
+        change: impl FnOnce(&mut Graph, &mut Library),
+    ) {
+        let library = &mut bench.app.library;
+        let mut vizlet = library.vizlet(id).unwrap().clone();
+        change(&mut vizlet.graph, library);
+        library.insert_vizlet(vizlet.clone());
+        bench.app.graph_editor.vizlet_changed(&vizlet);
+        let changed = vec![Item::Vizlet(vizlet)];
+        bench.app.library_changed(changed, By::User);
+        bench.frame(Vec::new());
+    }
+
+    /// Plugs what `synapse` draws into a new layer of the Vizlet.
+    fn show_what_it_draws(bench: &mut Bench, id: VizletId, synapse: NodeId) {
+        use starvizion_model::NeuroNode;
+        change_graph(bench, id, |graph, library| {
+            let mut layer = NeuroNode::new("Shown");
+            layer.shown = true;
+            let kind = NodeKind::NeuroNode(layer.id());
+            library.insert_neuronode(layer);
+            let at = GraphPosition { x: 900.0, y: 0.0 };
+            let node = graph.add_node(kind, at, library).unwrap();
+            let [from, to] = [synapse, node].map(|node| Endpoint {
+                node,
+                port: Port::Fixed,
+            });
+            graph.connect(from, to, library).unwrap();
+            graph.set_layers(vec![node], library).unwrap();
+        });
+    }
+
+    /// Whether moving the first axis of the stick that is plugged in changes what the Vizlet draws.
+    fn follows_the_stick(bench: &mut Bench, id: VizletId) -> bool {
+        use starvizion_input::{DeviceKey, InputEvent, SignalId, SignalValue};
+        let drawn = [0.25, 0.75].map(|position| {
+            let signal = SignalId {
+                device: DeviceKey::new(1),
+                kind: starvizion_input::SignalKind::Axis,
+                number: std::num::NonZeroU16::MIN,
+            };
+            let value = SignalValue::Axis(position);
+            let moved = InputEvent::SignalChanged { signal, value };
+            bench.app.signals.apply(moved);
+            bench.frame(Vec::new());
+            bench.frame(Vec::new());
+            bench.app.runtime.picture(id).unwrap().clone()
+        });
+        drawn[0] != drawn[1]
+    }
+
+    fn is_synapse(kind: &NodeKind) -> bool {
+        matches!(kind, NodeKind::Synapse(_))
+    }
+
+    #[test]
+    fn a_throttle_cortex_from_the_library_works_in_another_vizlet_and_none_changes_another() {
+        let mut bench = Bench::new("library-cortex");
+        let stick = plug_in_a_stick(&mut bench);
+        let (first, _) = a_throttle_cortex(&mut bench, &[0, 1], stick.clone());
+        save_from_the_menu(&mut bench, "CORTEX");
+        assert!(bench.has_text("Throttle is saved to the Library"));
+        assert!(
+            !bench.has_text("from outside"),
+            "a Signal leaves an empty place"
+        );
+        let original = bench.app.library.whole_vizlet(first).unwrap();
+        let saved = bench.saved();
+        let stick = plug_in_a_stick(&mut bench);
+
+        let second = bench.vizlet();
+        let empty = bench.nodes(second);
+        let copy = use_the_cortex(&mut bench, second);
+        assert_eq!((copy.name.as_str(), copy.open), ("Throttle", false));
+        bench.undo();
+        assert_eq!(bench.nodes(second), empty, "one step");
+        bench.press(Modifiers::COMMAND, Key::Y);
+        let synapse = node_in(&bench, second, &copy, is_synapse);
+        show_what_it_draws(&mut bench, second, synapse);
+        assert!(!follows_the_stick(&mut bench, second), "its place is empty");
+
+        change_graph(&mut bench, second, |graph, library| {
+            let kind = NodeKind::Device(DeviceNode::new(stick, "Gladiator", 2, 2));
+            let at = GraphPosition { x: -900.0, y: 0.0 };
+            let node = graph.add_node(kind, at, library).unwrap();
+            let NodeKind::Synapse(id) = graph.node(synapse).unwrap().kind else {
+                panic!("not a Synapse");
+            };
+            let input = library.synapse(id).unwrap().inputs()[0].id();
+            let port = Port::Pin(input);
+            let to = Endpoint {
+                node: synapse,
+                port,
+            };
+            graph.connect(axis_1(node), to, library).unwrap();
+        });
+        assert!(follows_the_stick(&mut bench, second));
+
+        // The copy is changed, then the first one, then the one in the Library.
+        let rename = |bench: &mut Bench, id: VizletId, node: NodeId| {
+            change_graph(bench, id, |graph, library| {
+                let NodeKind::Synapse(id) = graph.node(node).unwrap().kind else {
+                    panic!("not a Synapse");
+                };
+                let mut synapse = library.synapse(id).unwrap().clone();
+                synapse.slots.set_formula("Width", Some("1"));
+                library.insert_synapse(synapse);
+            });
+        };
+        rename(&mut bench, second, synapse);
+        assert_eq!(bench.app.library.whole_vizlet(first).unwrap(), original);
+        let changed = bench.app.library.whole_vizlet(second).unwrap();
+        rename(&mut bench, first, original.vizlet.graph.nodes()[2].id);
+        assert_eq!(bench.app.library.whole_vizlet(second).unwrap(), changed);
+        assert_eq!(bench.saved(), saved);
+    }
+
+    #[test]
+    fn an_unknown_device_in_a_cortex_from_the_library_is_missing_until_another_is_matched() {
+        let mut bench = Bench::new("library-cortex-device");
+        let theirs = DeviceIdentity::new(0x231d, 0x0200, None, "theirs");
+        a_throttle_cortex(&mut bench, &[0, 1, 2], theirs);
+        save_from_the_menu(&mut bench, "CORTEX");
+        let saved = bench.saved();
+
+        let second = bench.vizlet();
+        let copy = use_the_cortex(&mut bench, second);
+        let device = |kind: &NodeKind| matches!(kind, NodeKind::Device(_));
+        let device = node_in(&bench, second, &copy, device);
+        let synapse = node_in(&bench, second, &copy, is_synapse);
+        show_what_it_draws(&mut bench, second, synapse);
+        change_graph(&mut bench, second, |graph, _| {
+            graph.open_cortex(copy.id());
+        });
+        bench.click("Fit all");
+        for _ in 0..4 {
+            bench.frame(Vec::new());
+        }
+        assert!(bench.has_text("missing"), "{:?}", bench.texts);
+
+        let mine = plug_in_a_stick(&mut bench);
+        assert!(!follows_the_stick(&mut bench, second));
+        change_graph(&mut bench, second, |graph, _| {
+            graph.change_device(device, &DeviceNode::new(mine, "Gladiator", 2, 2));
+            let line = graph.lines_to_match(device)[0].1.id;
+            graph.set_match(device, line, Some(std::num::NonZeroU16::MIN));
+        });
+        for _ in 0..3 {
+            bench.frame(Vec::new());
+        }
+        assert!(!bench.has_text("missing"));
+        assert!(follows_the_stick(&mut bench, second));
+        assert_eq!(
+            bench.saved(),
+            saved,
+            "the saved one has the unknown device still"
+        );
+    }
+
+    #[test]
+    fn an_engram_outside_a_saved_cortex_is_named_and_leaves_no_rows_behind() {
+        let mut bench = Bench::new("library-cortex-left");
+        let stick = plug_in_a_stick(&mut bench);
+        let (first, cortex) = a_throttle_cortex(&mut bench, &[1], stick);
+        bench.click("Library · Selected Node · Vizlet Window");
+        for _ in 0..4 {
+            bench.frame(Vec::new());
+        }
+        let engram = bench.app.library.whole_vizlet(first).unwrap().engrams[0].clone();
+        (bench.app).save_from_graph(crate::graph_editor::ToSave::Cortex(first, cortex));
+        bench.frame(Vec::new());
+        let left = format!("plugged into it from outside: {}", engram.name);
+        assert!(bench.has_text(&left), "said beside the Library too");
+
+        let second = bench.vizlet();
+        let copy = use_the_cortex(&mut bench, second);
+        let synapse = node_in(&bench, second, &copy, is_synapse);
+        assert_eq!(formula(&bench, (second, synapse), "Width"), None);
+        assert!(formula(&bench, (first, cortex_synapse(&bench, first)), "Width").is_some());
+    }
+
+    /// The Synapse in the first Cortex of `id`.
+    fn cortex_synapse(bench: &Bench, id: VizletId) -> NodeId {
+        let cortex = bench.app.library.vizlet(id).unwrap().graph.cortexes()[0].clone();
+        node_in(bench, id, &cortex, is_synapse)
+    }
+
+    #[test]
+    fn a_cortex_saved_from_selected_node_has_a_card_that_is_renamed_and_deleted_without_a_question()
+    {
+        let mut bench = Bench::new("library-cortex-card");
+        let stick = plug_in_a_stick(&mut bench);
+        // WHY: a device alone draws nothing, so its card has words.
+        let (id, _) = a_throttle_cortex(&mut bench, &[2], stick);
+        bench.click("Library · Selected Node · Vizlet Window");
+        for _ in 0..4 {
+            bench.frame(Vec::new());
+        }
+        bench.click("CORTEX");
+        bench.click("Selected Node");
+        bench.click("Save to Library");
+        bench.click("Library");
+        assert!(bench.has_text("1 Device"), "{:?}", bench.texts);
+        bench.click("Nodes");
+        assert!(!bench.has_text("1 Device"));
+        bench.click("Cortexes");
+        assert!(bench.has_text("1 Device"));
+        bench.click("Template");
+        assert!(bench.has_text("No templates yet."));
+
+        let names = |bench: &Bench| -> Vec<String> {
+            let saved = bench.app.user_library.saved().iter();
+            saved.map(|saved| saved.name.clone()).collect()
+        };
+        let item = bench.app.user_library.saved()[0].id;
+        (bench.app).panel_action(PanelAction::Rename(item, "Lever".to_owned()));
+        bench.until(Bench::is_idle);
+        assert_eq!(names(&bench), ["Lever"]);
+        assert_eq!(use_the_cortex(&mut bench, id).name, "Lever");
+        bench.app.panel_action(PanelAction::Delete(item));
+        bench.until(Bench::is_idle);
+        assert!(names(&bench).is_empty());
+        bench.undo();
+        assert_eq!(names(&bench), ["Lever"]);
+        let graph = &bench.app.library.vizlet(id).unwrap().graph;
+        assert_eq!(graph.cortexes().len(), 2, "the copy is no part of it");
+        assert_eq!(bench.saved()[0].name(), "Lever");
+    }
+
+    #[test]
+    fn the_card_of_a_cortex_shows_what_it_draws_with_the_count_of_each_kind_in_it() {
+        let mut bench = Bench::new("library-cortex-picture");
+        let stick = plug_in_a_stick(&mut bench);
+        let (id, cortex) = a_throttle_cortex(&mut bench, &[0, 1, 2], stick);
+        bench.click("Library · Selected Node · Vizlet Window");
+        bench.click("Library");
+        (bench.app).save_from_graph(crate::graph_editor::ToSave::Cortex(id, cortex));
+        let item = bench.app.user_library.saved()[0].id;
+        let mut frames = 0..1000;
+        while (bench.app.card_pictures.shown(Shown::Item(item), None)).is_none() {
+            assert!(frames.next().is_some(), "no picture in 10 seconds");
+            std::thread::sleep(Duration::from_millis(10));
+            bench.frame(Vec::new());
+        }
+        bench.frame(Vec::new());
+        assert!(!bench.has_text("1 Engram"));
+        let card = bench
+            .context
+            .read_response(Id::unique(("library_card", item)));
+        let card = card.unwrap().rect;
+        let on_card = bench.texts.iter().filter(|(_, at)| card.contains(*at));
+        let counts = on_card.filter(|(text, _)| text == "1").count();
+        assert_eq!(counts, 3, "a device, an Engram and a Synapse");
     }
 
     #[test]

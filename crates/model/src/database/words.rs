@@ -39,6 +39,7 @@ macro_rules! words {
 
 words!(SavedKind {
     SavedKind::Vizlet => "vizlet",
+    SavedKind::Cortex => "cortex",
     SavedKind::Synapse => "synapse",
     SavedKind::Engram => "engram",
     SavedKind::Kinesis => "kinesis",

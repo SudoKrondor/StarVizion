@@ -19,12 +19,12 @@ use crate::synapse::{Copies, PinId};
 use crate::{
     Audio, CUSTOM_PRESET, CaptureBackground, Coordinate, Custom, DeviceIdentity, DeviceNode,
     Endpoint, Engram, EngramId, GameModeId, Glia, GliaId, Gradient, GradientStop, Graph,
-    GraphPosition, GraphSize, Grid, ItemId, Join, Kinesis, KinesisId, Line, Local, Look,
-    ModeVisibility, NeuroNode, NeuroNodeId, Node, NodeKind, Part, Path, PluginNode, Point, Port,
-    Rgba, RowInput, Saved, SavedKind, SavedPlugin, SavedSummary, Setting, SettingValue, Shape,
-    SignalKind, SignalNaming, Size, SizeLock, Slots, SoundFile, Synapse, SynapseId,
-    TemplateSummary, Text, ValueInput, Vizlet, VizletId, VizletSummary, WholeVizlet,
-    WindowPosition, WindowSettings, WindowSize, Wire,
+    GraphPosition, GraphSize, Grid, ItemId, Join, Kinesis, KinesisId, Library, Line, Local, Look,
+    ModeVisibility, NeuroNode, NeuroNodeId, Node, NodeKind, Part, PartCounts, Path, PluginNode,
+    Point, Port, Rgba, RowInput, Saved, SavedCortex, SavedKind, SavedPlugin, SavedSummary, Setting,
+    SettingValue, Shape, SignalKind, SignalNaming, Size, SizeLock, Slots, SoundFile, Synapse,
+    SynapseId, TemplateSummary, Text, ValueInput, Vizlet, VizletId, VizletSummary, WholeCortex,
+    WholeVizlet, WindowPosition, WindowSettings, WindowSize, Wire,
 };
 
 pub(super) fn summaries(connection: &Connection) -> Result<Vec<VizletSummary>, RowError> {
@@ -47,11 +47,37 @@ pub(super) fn shown(connection: &Connection) -> Result<Vec<VizletId>, RowError> 
 /// Everything in the User Library, by name.
 pub(super) fn saved_summaries(connection: &Connection) -> Result<Vec<SavedSummary>, RowError> {
     let query = "SELECT id, name, kind FROM items WHERE section = 'library' ORDER BY name";
-    list(connection, query, [], |row| {
+    let mut saved = list(connection, query, [], |row| {
         Ok(SavedSummary {
             id: ItemId(uuid(row, 0)?),
             name: row.get(1)?,
             kind: word(row, 2)?,
+            parts: PartCounts::default(),
+        })
+    })?;
+    for cortex in (saved.iter_mut()).filter(|saved| saved.kind == SavedKind::Cortex) {
+        cortex.parts = part_counts(connection, &cortex.id.to_string())?;
+    }
+    Ok(saved)
+}
+
+/// How many nodes of each kind the Cortex `item` has.
+fn part_counts(connection: &Connection, item: &str) -> Result<PartCounts, RowError> {
+    let query = "SELECT COUNT(*) FILTER (WHERE kind = 'device'), \
+                 COUNT(*) FILTER (WHERE kind = 'plugin'), \
+                 COUNT(*) FILTER (WHERE kind = 'engram'), \
+                 COUNT(*) FILTER (WHERE kind = 'kinesis'), \
+                 COUNT(*) FILTER (WHERE kind = 'glia'), \
+                 COUNT(*) FILTER (WHERE kind = 'synapse') \
+                 FROM nodes WHERE item_id = ?1";
+    one(connection, query, [item], |row| {
+        Ok(PartCounts {
+            devices: row.get(0)?,
+            plugins: row.get(1)?,
+            engrams: row.get(2)?,
+            kineses: row.get(3)?,
+            glias: row.get(4)?,
+            synapses: row.get(5)?,
         })
     })
 }
@@ -92,6 +118,9 @@ pub(super) fn saved(
         };
         return Ok((read, unread));
     }
+    if kind == SavedKind::Cortex {
+        return cortex(connection, id);
+    }
     let query = "SELECT number, name, kind, layer, cortex FROM nodes WHERE item_id = ?1";
     let row = one(connection, query, [item], node_row)?;
     let place = Place {
@@ -110,6 +139,23 @@ pub(super) fn saved(
         problems: Vec::new(),
     };
     Ok((read, HashSet::new()))
+}
+
+/// A Cortex in the User Library, and the numbers of its nodes that could not be read.
+fn cortex(connection: &Connection, id: ItemId) -> Result<(ReadSaved, HashSet<u32>), DatabaseError> {
+    let mut graph = Graph::default();
+    let read = graph_rows(connection, &id.to_string(), &mut graph)?;
+    let mut parts = Library::default();
+    for part in read.parts {
+        parts.insert_part(part);
+    }
+    let whole = WholeCortex::of(graph, parts)
+        .ok_or_else(|| RowError::Invalid("its Cortex is missing".to_owned()))?;
+    let saved = ReadSaved {
+        saved: Saved::Cortex(Box::new(SavedCortex { id, whole })),
+        problems: read.problems,
+    };
+    Ok((saved, read.unread))
 }
 
 /// The picture on an item's card, a PNG; `None` if it has none.
@@ -137,8 +183,46 @@ pub(super) fn vizlet(
         glias: Vec::new(),
         neuronodes: Vec::new(),
     };
-    let mut problems = Vec::new();
-    let mut unread = HashSet::new();
+    let read = graph_rows(connection, item, &mut whole.vizlet.graph)?;
+    for part in read.parts {
+        match part {
+            Part::Synapse(synapse) => whole.synapses.push(synapse),
+            Part::Engram(engram) => whole.engrams.push(engram),
+            Part::Kinesis(kinesis) => whole.kineses.push(kinesis),
+            Part::Glia(glia) => whole.glias.push(glia),
+            Part::NeuroNode(neuronode) => whole.neuronodes.push(neuronode),
+            // WHY: a plugin's node is all in the graph; `Place::node` gives no part for it.
+            Part::Plugin(_) => {}
+        }
+    }
+    let vizlet = ReadVizlet {
+        vizlet: whole,
+        problems: read.problems,
+    };
+    Ok((vizlet, read.unread))
+}
+
+/// What came with the nodes of a graph.
+struct ReadGraph {
+    /// The Synapses, Engrams, Kineses, Glias and NeuroNodes they refer to, in the order of the nodes.
+    parts: Vec<Part>,
+    /// A line for each node that could not be read.
+    problems: Vec<String>,
+    /// The numbers of those nodes.
+    unread: HashSet<u32>,
+}
+
+/// Reads the nodes of `item`, and all that hangs on them, into `graph`.
+fn graph_rows(
+    connection: &Connection,
+    item: &str,
+    graph: &mut Graph,
+) -> Result<ReadGraph, DatabaseError> {
+    let mut read = ReadGraph {
+        parts: Vec::new(),
+        problems: Vec::new(),
+        unread: HashSet::new(),
+    };
     let rows = list(
         connection,
         "SELECT number, name, kind, layer, cortex FROM nodes WHERE item_id = ?1 ORDER BY number",
@@ -155,16 +239,7 @@ pub(super) fn vizlet(
         };
         let node = match place.node(&row) {
             Ok((node, part)) => {
-                match part {
-                    Some(Part::Synapse(synapse)) => whole.synapses.push(synapse),
-                    Some(Part::Engram(engram)) => whole.engrams.push(engram),
-                    Some(Part::Kinesis(kinesis)) => whole.kineses.push(kinesis),
-                    Some(Part::Glia(glia)) => whole.glias.push(glia),
-                    Some(Part::NeuroNode(neuronode)) => whole.neuronodes.push(neuronode),
-                    // WHY: a plugin's node, like a device's, is all in the graph; `node` gives
-                    // no part for it.
-                    Some(Part::Plugin(_)) | None => {}
-                }
+                read.parts.extend(part);
                 node
             }
             Err(RowError::Sql(error)) => return Err(error.into()),
@@ -173,8 +248,9 @@ pub(super) fn vizlet(
                     "" => format!("node {}", row.number),
                     name => format!("\"{name}\""),
                 };
-                problems.push(format!("{name} could not be read and was left out: {why}"));
-                unread.insert(row.number);
+                let problem = format!("{name} could not be read and was left out: {why}");
+                read.problems.push(problem);
+                read.unread.insert(row.number);
                 continue;
             }
         };
@@ -185,25 +261,19 @@ pub(super) fn vizlet(
         if let Some(cortex) = all.find(|cortex| Some(cortex.id.0) == row.cortex) {
             cortex.members.push(node.id);
         }
-        whole.vizlet.graph.nodes.push(node);
+        graph.nodes.push(node);
     }
     layers.sort_unstable_by_key(|&(layer, _)| layer);
-    let graph = &mut whole.vizlet.graph;
     graph.layers = layers.into_iter().map(|(_, node)| node).collect();
     graph.cortexes = cortexes;
     graph.replacements = replacements(connection, item)?;
     graph.wires = wires(connection, item)?;
     // WHY: a wire of a node that was left out has nothing to hold on to. The database keeps it.
+    let is_unread = |end: Endpoint| read.unread.contains(&end.node.0);
     graph
         .wires
-        .retain(|wire| !unread.contains(&wire.from.node.0) && !unread.contains(&wire.to.node.0));
-    Ok((
-        ReadVizlet {
-            vizlet: whole,
-            problems,
-        },
-        unread,
-    ))
+        .retain(|wire| !is_unread(wire.from) && !is_unread(wire.to));
+    Ok(read)
 }
 
 struct NodeRow {

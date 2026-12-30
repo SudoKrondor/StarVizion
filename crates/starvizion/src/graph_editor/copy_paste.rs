@@ -43,7 +43,7 @@ impl Copied {
 }
 
 /// The names of the nodes outside the Cortex `id` that go into it and leave no empty place for a Signal.
-fn left_behind(graph: &Graph, id: CortexId, library: &Library) -> Vec<String> {
+pub fn left_behind(graph: &Graph, id: CortexId, library: &Library) -> Vec<String> {
     let mut left = Vec::new();
     let Some(cortex) = graph.cortex(id) else {
         return left;
@@ -120,7 +120,25 @@ impl Document {
 
     /// Puts a copy of `copied` on this graph, closed, with its box at `at` or just beside it, and selects it.
     fn paste(&mut self, copied: &Copied, at: GraphPosition, library: &mut Library) -> Edits {
-        let (whole, graph) = (&copied.whole, &mut self.vizlet.graph);
+        let mut edits = self.add_whole(&copied.whole, at, library);
+        if !copied.left.is_empty() {
+            edits.hint = Some(format!(
+                "{} is pasted without what was plugged into it from outside: {}",
+                copied.whole.cortex().name,
+                copied.left.join(", ")
+            ));
+        }
+        edits
+    }
+
+    /// Puts a copy of `whole` on this graph, closed, with its box at `at` or just beside it, and selects it.
+    pub(super) fn add_whole(
+        &mut self,
+        whole: &WholeCortex,
+        at: GraphPosition,
+        library: &mut Library,
+    ) -> Edits {
+        let graph = &mut self.vizlet.graph;
         let by = free_step(graph, &[at], 0.0);
         let at = GraphPosition {
             x: at.x + by,
@@ -137,13 +155,6 @@ impl Document {
         self.select_all(made.map(Source::Cortex));
         let mut edits = copies.edits;
         keep_the_last(&mut edits.items);
-        if !copied.left.is_empty() {
-            edits.hint = Some(format!(
-                "{} is pasted without what was plugged into it from outside: {}",
-                whole.cortex().name,
-                copied.left.join(", ")
-            ));
-        }
         edits
     }
 }
@@ -530,7 +541,7 @@ mod tests {
 
         let on_bar = closed.frame().right_top() + vec2(-14.0, 14.0);
         let texts = closed.bench.right_click(on_bar);
-        assert!(find(&texts, "Save to Library").is_none());
+        assert!(find(&texts, "Save to Library").is_some());
         closed
             .bench
             .click_screen(find(&texts, "Copy").expect("it is there"));

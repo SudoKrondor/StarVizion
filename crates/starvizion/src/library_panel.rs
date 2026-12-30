@@ -13,15 +13,21 @@ use eframe::egui::{
     WidgetInfo, vec2,
 };
 use starvizion_model::{
-    ItemId, PRESETS, Part, SavedKind, SavedPlugin, SavedSummary, TemplateSummary, UserLibrary,
+    ItemId, PRESETS, Part, PartCounts, SavedKind, SavedPlugin, SavedSummary, TemplateSummary,
+    UserLibrary,
 };
 use starvizion_provider_api::Description;
 
 use crate::card::{self, CARD, GAP, NAME, Renaming};
 use crate::card_pictures::{PictureOf, Shown};
-use crate::graph_editor::{NewNode, new_engram, new_part};
+use crate::graph_editor::{NewNode, new_engram, new_part, parts_counted};
+use crate::pieces;
 use crate::plugins;
 use crate::theme::{self, POSTER};
+
+/// The room for one kind of part on a Cortex's card, and how many go beside each other, clear of the round button.
+const PART: Vec2 = vec2(23.0, 14.0);
+const PARTS_IN_A_ROW: usize = 3;
 
 /// What the user asked for in the Library.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,12 +46,14 @@ enum Shelf {
     #[default]
     Vizlets,
     Nodes,
+    Cortexes,
 }
 
 impl Shelf {
     fn of(kind: SavedKind) -> Shelf {
         match kind {
             SavedKind::Vizlet => Shelf::Vizlets,
+            SavedKind::Cortex => Shelf::Cortexes,
             SavedKind::Synapse
             | SavedKind::Engram
             | SavedKind::Kinesis
@@ -183,7 +191,11 @@ impl LibraryPanel {
 
     fn filters(&mut self, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {
-            for (shelf, label) in [(Shelf::Vizlets, "Vizlets"), (Shelf::Nodes, "Nodes")] {
+            for (shelf, label) in [
+                (Shelf::Vizlets, "Vizlets"),
+                (Shelf::Nodes, "Nodes"),
+                (Shelf::Cortexes, "Cortexes"),
+            ] {
                 ui.selectable_value(&mut self.shelf, shelf, label);
             }
             ui.separator();
@@ -216,6 +228,7 @@ impl LibraryPanel {
                             id: vizlet.id,
                             kind: SavedKind::Vizlet,
                             name: vizlet.name.clone(),
+                            parts: PartCounts::default(),
                         },
                         shown: Shown::Item(vizlet.id),
                         is_template: true,
@@ -229,6 +242,7 @@ impl LibraryPanel {
                             id: part.id(),
                             kind: part.kind(),
                             name: part.name().to_owned(),
+                            parts: PartCounts::default(),
                         },
                         shown: match part {
                             Part::Engram(engram) => Shown::Template(part.id(), engram),
@@ -299,7 +313,12 @@ impl LibraryPanel {
     }
 
     fn card(&mut self, ui: &mut Ui, saved: &UserLibrary, card: &Card<'_>) -> Option<PanelAction> {
-        let SavedSummary { id, kind, name } = &card.summary;
+        let SavedSummary {
+            id,
+            kind,
+            name,
+            parts,
+        } = &card.summary;
         let size = vec2(CARD, CARD + NAME);
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
         // WHY: an id of its own, so a card scrolled out of view while it is dragged stays dragged.
@@ -310,6 +329,12 @@ impl LibraryPanel {
         card::paint(ui, rect, poster, card.picture.as_ref(), false);
         if let Some(what) = what_it_does(*kind) {
             paint_words(ui, poster, what);
+        }
+        let in_it = words_for(*parts);
+        if card.picture.is_some() {
+            paint_parts(ui, poster, *parts);
+        } else {
+            paint_words(ui, poster, &in_it);
         }
         let tag = word_of(*kind).to_uppercase();
         card::paint_badge(ui, poster, &tag, POSTER.kind_words, POSTER.kind);
@@ -325,6 +350,9 @@ impl LibraryPanel {
         response.on_hover_ui(|ui| {
             if !card.description.is_empty() {
                 ui.label(card.description);
+            }
+            if !in_it.is_empty() {
+                ui.label(&in_it);
             }
             ui.label("Double-click or drag to use a copy");
         });
@@ -358,7 +386,7 @@ impl LibraryPanel {
 
     /// The "···" menu, on the user's own cards only.
     fn menu(&mut self, ui: &mut Ui, poster: Rect, card: &Card<'_>) -> Option<PanelAction> {
-        let SavedSummary { id, kind, name } = &card.summary;
+        let SavedSummary { id, kind, name, .. } = &card.summary;
         let button = card::more_button(ui, poster, Id::unique(("library_menu", *id)));
         let mut action = None;
         egui::Popup::menu(&button).show(|ui| {
@@ -366,7 +394,7 @@ impl LibraryPanel {
                 self.refused = None;
                 self.renaming = Some(Renaming::new(*id, name));
             }
-            // WHY: a node is one small thing, and Undo brings it back.
+            // WHY: only a Vizlet has the question (D80), and Undo brings the others back.
             if *kind == SavedKind::Vizlet {
                 if ui.button("Delete…").clicked() {
                     self.deleting = Some(*id);
@@ -401,6 +429,7 @@ impl LibraryPanel {
 pub fn word_of(kind: SavedKind) -> &'static str {
     match kind {
         SavedKind::Vizlet => "Vizlet",
+        SavedKind::Cortex => "Cortex",
         SavedKind::Synapse => "Synapse",
         SavedKind::Engram => "Engram",
         SavedKind::Kinesis => "Kinesis",
@@ -427,12 +456,40 @@ fn has_picture(kind: SavedKind) -> bool {
 /// What the card says in place of a picture, for what draws nothing by itself.
 fn what_it_does(kind: SavedKind) -> Option<&'static str> {
     match kind {
-        SavedKind::Vizlet | SavedKind::Engram => None,
+        SavedKind::Vizlet | SavedKind::Cortex | SavedKind::Engram => None,
         SavedKind::Synapse => Some("Signals change a drawing"),
         SavedKind::Kinesis => Some("Places, turns and scales a drawing"),
         SavedKind::Glia => Some("Gives a drawing its effects"),
         SavedKind::NeuroNode => Some("Puts drawings into the Vizlet"),
         SavedKind::Plugin => Some("Data from a program, read by name in formulas"),
+    }
+}
+
+/// "1 Device", "2 Synapses": what is in a Cortex, a line for each kind; empty for anything else.
+fn words_for(parts: PartCounts) -> String {
+    let lines = parts_counted(parts).map(|(_, count, word)| format!("{count} {word}"));
+    lines.collect::<Vec<_>>().join("\n")
+}
+
+/// The same as small pieces with their counts, at the bottom left over the picture.
+fn paint_parts(ui: &Ui, poster: Rect, parts: PartCounts) {
+    let parts: Vec<_> = parts_counted(parts).collect();
+    let painter = ui.painter();
+    let rows = parts.chunks(PARTS_IN_A_ROW);
+    let top = poster.bottom() - card::INSET - PART.y * rows.len() as f32;
+    for (row, parts) in rows.enumerate() {
+        let corner = Pos2::new(poster.left() + card::INSET, top + PART.y * row as f32);
+        let behind = Rect::from_min_size(corner, vec2(PART.x * parts.len() as f32, PART.y));
+        painter.rect_filled(behind, 3.0, POSTER.badge);
+        for (at, &(nib, count, _)) in parts.iter().enumerate() {
+            let left = corner + vec2(PART.x * at as f32 + 2.0, PART.y / 2.0);
+            let nib_rect = Rect::from_min_size(left - vec2(0.0, 4.5), Vec2::splat(9.0));
+            pieces::paint_nib(painter, nib, nib_rect);
+            let font = FontId::proportional(10.0);
+            let count = count.to_string();
+            let beside = left + vec2(11.0, 0.0);
+            painter.text(beside, Align2::LEFT_CENTER, count, font, POSTER.sign);
+        }
     }
 }
 

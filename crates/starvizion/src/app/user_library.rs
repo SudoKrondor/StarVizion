@@ -4,14 +4,21 @@
 //! is done a moment later.
 
 use eframe::egui::vec2;
-use starvizion_model::{GraphPosition, Item, ItemId, LoadedSaved, Part, Saved, SavedKind};
-use starvizion_model::{SavedSummary, VizletId, WholeVizlet};
+use starvizion_model::{
+    CortexId, GraphPosition, Item, ItemId, LoadedSaved, Part, Saved, SavedCortex, SavedKind,
+    SavedSummary, VizletId, WholeCortex, WholeVizlet, WindowSize,
+};
 
 use super::{By, StarVizionApp};
+use crate::graph_editor::{ToSave, left_behind};
 use crate::library_panel::{self, PanelAction};
 use crate::library_view::Column;
+use crate::plugins::{Plugin, Plugins};
+use crate::runtime::{Draws, Runtime};
 use crate::shell::{RightTab, View};
 use crate::synapse_rows;
+use crate::synapse_step::Readings;
+use crate::vizlet_picture::Picture;
 
 const NOTHING_IS_SAVED: &str = "The Library cannot be used while nothing is saved.";
 
@@ -57,6 +64,64 @@ impl StarVizionApp {
         }
     }
 
+    /// Saves a copy of what Save to Library was picked for on a graph.
+    pub(super) fn save_from_graph(&mut self, asked: ToSave) {
+        match asked {
+            ToSave::Part(part) => self.save_part(&part),
+            ToSave::Cortex(vizlet, cortex) => self.save_cortex(vizlet, cortex),
+        }
+    }
+
+    /// Saves a copy of a Cortex to the Library, with only what is in it, and names what stays behind.
+    fn save_cortex(&mut self, vizlet: VizletId, cortex: CortexId) {
+        let Some(graph) = self.library.vizlet(vizlet).map(|vizlet| &vizlet.graph) else {
+            return;
+        };
+        let Some(whole) = graph.whole_cortex(cortex, &self.library) else {
+            return;
+        };
+        let left = left_behind(graph, cortex, &self.library);
+        let name = (self.user_library).free_name(SavedKind::Cortex, &whole.cortex().name);
+        let saved = SavedCortex::new(&name, &whole);
+        let id = saved.id;
+        if !self.add_from_graph(Saved::Cortex(Box::new(saved))) {
+            return;
+        }
+        if let Some((picture, window)) = self.picture_of_cortex(vizlet, cortex) {
+            self.card_pictures.take(id, &picture, window);
+        }
+        if !left.is_empty() {
+            let left = left.join(", ");
+            self.graph_editor.say_done(format!(
+                "{name} is saved to the Library without what was plugged into it from outside: {left}"
+            ));
+        }
+    }
+
+    /// What goes out of a Cortex now, in a window of its Vizlet's size, as on its closed box; `None` if that is
+    /// nothing to draw.
+    fn picture_of_cortex(
+        &self,
+        vizlet: VizletId,
+        cortex: CortexId,
+    ) -> Option<(Picture, WindowSize)> {
+        let mut vizlet = self.library.vizlet(vizlet)?.clone();
+        // WHY: a capture window's solid colour is for OBS to take out.
+        vizlet.window.capture_window = false;
+        let youtube = self.youtube.plugin();
+        let list: [&dyn Plugin; 1] = [&youtube];
+        let readings = Readings {
+            signals: &self.signals,
+            plugins: Plugins::new(&list),
+            tried: None,
+        };
+        let mut runtime = Runtime::default();
+        let draws = (&vizlet, Draws::Cortex(cortex));
+        runtime.preview_of(draws, &self.library, readings, 0.0, true);
+        let picture = runtime.picture(vizlet.id())?.clone();
+        (!picture.layers.is_empty()).then_some((picture, vizlet.window.size))
+    }
+
     /// Saves a copy of a node to the Library. A Synapse is saved without what is plugged into it.
     pub(super) fn save_part(&mut self, part: &Part) {
         let name = self.user_library.free_name(part.kind(), part.name());
@@ -66,20 +131,27 @@ impl StarVizionApp {
             }
             _ => part.copy(&name),
         };
-        if !self.add_saved(Saved::Part(Box::new(copy.clone()))) {
+        if self.add_from_graph(Saved::Part(Box::new(copy.clone())))
+            && let Part::Engram(engram) = &copy
+        {
+            self.card_pictures.take_engram(copy.id(), engram);
+        }
+    }
+
+    /// Adds something from a graph to the Library, and shows or says that it is there. Returns whether it could.
+    fn add_from_graph(&mut self, saved: Saved) -> bool {
+        let message = format!("{} is saved to the Library", saved.name());
+        if !self.add_saved(saved) {
             // WHY: the Library, which says so too, may be folded away or behind another tab.
             self.graph_editor.refuse(NOTHING_IS_SAVED.to_owned());
-            return;
-        }
-        if let Part::Engram(engram) = &copy {
-            self.card_pictures.take_engram(copy.id(), engram);
+            return false;
         }
         // WHY: so the user sees that it is there, and where.
         self.shell.right_tab = RightTab::Library;
         if self.shell.right_folded {
-            let message = format!("{} is saved to the Library", copy.name());
             self.graph_editor.say_done(message);
         }
+        true
     }
 
     /// Adds something new to the Library and shows it there. Returns whether it could.
@@ -223,6 +295,7 @@ impl StarVizionApp {
         match what {
             ForSaved::Use(place) => match &saved {
                 Saved::Vizlet(whole) => self.use_vizlet(whole, place),
+                Saved::Cortex(cortex) => self.use_cortex(&cortex.whole, place),
                 Saved::Part(part) => self.use_part(part, place),
             },
             ForSaved::Rename(name) => self.rename_saved(saved, &name),
@@ -264,6 +337,16 @@ impl StarVizionApp {
         };
         let library = &mut self.library;
         let changed = self.graph_editor.add_part((vizlet, at), part, library);
+        self.library_changed(changed, By::User);
+    }
+
+    /// Puts a Cortex like `whole` on a graph.
+    fn use_cortex(&mut self, whole: &WholeCortex, place: Place) {
+        let Place::Graph(vizlet, at) = place else {
+            return;
+        };
+        let library = &mut self.library;
+        let changed = (self.graph_editor).add_cortex((vizlet, at), whole, library);
         self.library_changed(changed, By::User);
     }
 

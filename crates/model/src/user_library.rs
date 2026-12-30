@@ -5,13 +5,15 @@
 
 use crate::{
     Engram, Glia, GliaId, Item, ItemId, Kinesis, KinesisId, NameError, NeuroNode, NeuroNodeId,
-    NodeKind, PluginNode, Synapse, SynapseId, WholeVizlet, checked_name, free_name,
+    Node, NodeKind, PluginNode, Synapse, SynapseId, WholeCortex, WholeVizlet, checked_name,
+    free_name,
 };
 
 /// What kind of thing is saved. Names are unique within one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SavedKind {
     Vizlet,
+    Cortex,
     Synapse,
     Engram,
     Kinesis,
@@ -24,7 +26,25 @@ pub enum SavedKind {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Saved {
     Vizlet(Box<WholeVizlet>),
+    Cortex(Box<SavedCortex>),
     Part(Box<Part>),
+}
+
+/// A Cortex with everything in it (D75). In a Vizlet it has only a number, so the card's id is kept beside it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SavedCortex {
+    pub id: ItemId,
+    pub whole: WholeCortex,
+}
+
+impl SavedCortex {
+    /// A card called `name` for a separate copy of `whole`, with an id of its own.
+    pub fn new(name: &str, whole: &WholeCortex) -> SavedCortex {
+        SavedCortex {
+            id: ItemId::generate(),
+            whole: whole.copy(name),
+        }
+    }
 }
 
 /// A node that can be saved by itself. Its wires and its place on a graph are not part of it.
@@ -66,6 +86,38 @@ pub struct SavedSummary {
     pub id: ItemId,
     pub kind: SavedKind,
     pub name: String,
+    /// What is in a Cortex; none of anything else.
+    pub parts: PartCounts,
+}
+
+/// How many nodes of each kind a Cortex has.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PartCounts {
+    pub devices: usize,
+    pub plugins: usize,
+    pub engrams: usize,
+    pub kineses: usize,
+    pub glias: usize,
+    pub synapses: usize,
+}
+
+impl PartCounts {
+    pub fn of(nodes: &[Node]) -> PartCounts {
+        let mut counts = PartCounts::default();
+        for node in nodes {
+            match node.kind {
+                NodeKind::Device(_) => counts.devices += 1,
+                NodeKind::Plugin(_) => counts.plugins += 1,
+                NodeKind::Engram(_) => counts.engrams += 1,
+                NodeKind::Kinesis(_) => counts.kineses += 1,
+                NodeKind::Glia(_) => counts.glias += 1,
+                NodeKind::Synapse(_) => counts.synapses += 1,
+                // WHY: it is never in a Cortex.
+                NodeKind::NeuroNode(_) => {}
+            }
+        }
+        counts
+    }
 }
 
 /// A Vizlet that comes with StarVizion. The user makes copies of it and never changes it (D60).
@@ -94,6 +146,7 @@ impl Saved {
     pub fn id(&self) -> ItemId {
         match self {
             Saved::Vizlet(whole) => whole.vizlet.id().into(),
+            Saved::Cortex(cortex) => cortex.id,
             Saved::Part(part) => part.id(),
         }
     }
@@ -101,6 +154,7 @@ impl Saved {
     pub fn kind(&self) -> SavedKind {
         match self {
             Saved::Vizlet(_) => SavedKind::Vizlet,
+            Saved::Cortex(_) => SavedKind::Cortex,
             Saved::Part(part) => part.kind(),
         }
     }
@@ -108,6 +162,7 @@ impl Saved {
     pub fn name(&self) -> &str {
         match self {
             Saved::Vizlet(whole) => &whole.vizlet.name,
+            Saved::Cortex(cortex) => &cortex.whole.cortex().name,
             Saved::Part(part) => part.name(),
         }
     }
@@ -115,18 +170,20 @@ impl Saved {
     pub fn set_name(&mut self, name: &str) {
         let of = match self {
             Saved::Vizlet(whole) => &mut whole.vizlet.name,
+            Saved::Cortex(cortex) => return cortex.whole.set_name(name),
             Saved::Part(part) => part.name_mut(),
         };
         name.clone_into(of);
     }
 
     /// Every Engram in it.
-    pub(crate) fn engrams_mut(&mut self) -> &mut [Engram] {
+    pub(crate) fn engrams_mut(&mut self) -> Vec<&mut Engram> {
         match self {
-            Saved::Vizlet(whole) => &mut whole.engrams,
+            Saved::Vizlet(whole) => whole.engrams.iter_mut().collect(),
+            Saved::Cortex(cortex) => cortex.whole.engrams_mut().collect(),
             Saved::Part(part) => match &mut **part {
-                Part::Engram(engram) => std::slice::from_mut(engram),
-                _ => &mut [],
+                Part::Engram(engram) => vec![engram],
+                _ => Vec::new(),
             },
         }
     }
@@ -136,6 +193,10 @@ impl Saved {
             id: self.id(),
             kind: self.kind(),
             name: self.name().to_owned(),
+            parts: match self {
+                Saved::Cortex(cortex) => PartCounts::of(cortex.whole.graph().nodes()),
+                Saved::Vizlet(_) | Saved::Part(_) => PartCounts::default(),
+            },
         }
     }
 }
@@ -262,6 +323,9 @@ impl UserLibrary {
         }
         match saved {
             Saved::Vizlet(whole) => Saved::Vizlet(Box::new(whole.copy(&name))),
+            Saved::Cortex(cortex) => {
+                Saved::Cortex(Box::new(SavedCortex::new(&name, &cortex.whole)))
+            }
             Saved::Part(part) => Saved::Part(Box::new(part.copy(&name))),
         }
     }

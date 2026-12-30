@@ -12,7 +12,7 @@ use starvizion_model::{
 };
 use starvizion_starcalc::{VizletSize, rename_copied};
 
-use super::{Document, DrawnIn, Edits, Viewer, add_part, cortex, synapse_at};
+use super::{Document, DrawnIn, Edits, ToSave, Viewer, add_part, cortex, synapse_at};
 use crate::graph_view::{Kind, Source};
 use crate::{multiplier, synapse_rows};
 
@@ -465,14 +465,24 @@ impl Viewer<'_> {
         }
         let node = match source {
             Source::Node(node) => node,
-            Source::Cortex(cortex) => return self.copy_in_menu(ui, cortex),
+            Source::Cortex(cortex) => {
+                self.copy_in_menu(ui, cortex);
+                if ui.button(SAVE_TO_LIBRARY).clicked()
+                    && let DrawnIn::Graph(vizlet) = self.drawn_in
+                {
+                    self.edits.save = Some(ToSave::Cortex(vizlet, cortex));
+                    ui.close();
+                }
+                return;
+            }
             Source::Vizlet => return,
         };
         // WHY: only the node clicked, whatever is selected: what is saved is one card with one name.
         if ui.button(SAVE_TO_LIBRARY).clicked()
             && let Some(node) = self.graph.node(node)
         {
-            self.edits.save = self.library.part(&node.kind);
+            let part = self.library.part(&node.kind);
+            self.edits.save = part.map(|part| ToSave::Part(Box::new(part)));
             ui.close();
         }
     }

@@ -1499,7 +1499,7 @@ plan; our picks, for Alan to change*)
   that was clicked, also when several are selected. While the right pane is folded it stays folded, and a line above the graph says "New Kinesis is saved to the Library", until the next edit, its × or Undo.
 - **A saved Synapse is the node alone.** Its typed formulas and its Variables stay. Its Signals, and the formulas
   StarVizion wrote for them, do not, as the Signals belong to a device. A typed formula shows an error until a Signal
-  of that name is plugged in. A Synapse together with its Engram and Signals is a Cortex (slice 35).
+  of that name is plugged in. A Synapse together with its Engram and Signals is saved as a Cortex (Refactor slice 35; see below).
 - **User** shows what was saved, not the user's own Vizlets, which are in the column beside it.
 - **Template** has a Synapse, a Kinesis, a NeuroNode, a node of each plugin StarVizion has (since Refactor slice 13b, 2026-12-26;
   its card says "Data from a program, read by name in formulas") and an Engram of each shape in the shape picker. They are made in code, so they
@@ -1511,6 +1511,18 @@ plan; our picks, for Alan to change*)
 - **Renaming and deleting** are in the "···" menu of the user's own cards. Deleting a Vizlet asks first; deleting a node does not.
   Undo takes back each of them, and saving.
 - **The cards:** a Vizlet has its picture, an Engram the shape it draws, and the others a line on what they do.
+
+**How Cortexes are in the Library** (*2026-12-29, Refactor slice 35. Krondor approved the sources and the six picks; all of it is ours, for Alan and Krondor to change*)
+
+- **Save to Library** is in the menu of a right-click on a Cortex, open or closed, and a button in Selected Node. It takes only what is inside ([D75](#d75-cortexes-folding-part-of-a-graph-away)): a Signal from outside leaves an empty place. An Engram, a Kinesis,
+  a Glia or a plugin outside stays behind, and a line above the graph names it, also when the Library is open.
+- **It arrives as a pasted one does:** closed, plugged in nowhere, where it was dropped or in the middle of the graph, and with a number if a Cortex there has its name.
+- **Its card** has a still picture of what goes out of the Cortex when it is saved, in a window of the Vizlet's size, with a small piece and a count for each kind of node in it at the bottom. Resting the pointer on it says the same in words. One that
+  draws nothing has only the words.
+- **The filter is Cortexes,** beside Vizlets and Nodes. There are no templates of Cortexes yet: no slice names any, though the mockup shows eight. To ask Alan.
+- **Deleting one does not ask,** as for a node ([D80](#d80-what-may-open-over-the-window)). Undo brings it back.
+- **A device in it comes along,** with what it took the place of. One the user does not have shows as missing until another is picked and its Signals are matched ([D65](#d65-another-device-a-missing-device-an-unplugged-device)).
+- **The database is not upgraded.** A saved Cortex is an item of the kind `cortex` with its nodes and one row in `cortexes`. An older build cannot list the Library once there is one in it.
 
 **How the template Vizlets are built** (*2026-12-29, Refactor slice 29, Krondor approving the sources and the five picks; our picks, for Alan to change*)
 
@@ -2334,6 +2346,8 @@ In more detail:
 - Its piece on the box is dashed and has the name it would have with a wire. On the Synapse's own node, the grey name takes a Signal too.
 - A device in the Cortex comes along, with what it took the place of, so Match Signals still works in the copy.
 - The copied Cortex is kept in StarVizion, as it was when it was copied (`WholeCortex` in `crates/model/src/cortex.rs`). The system's clipboard gets only the text `StarVizion Cortex: ` and its name.
+
+Saving one to the Library is under [D60](#d60-the-start-screen), "How Cortexes are in the Library".
 
 ## D76. StarCalc in both editors
 

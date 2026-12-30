@@ -71,7 +71,7 @@ use starvizion_model::{
     CaptureBackground, Cortex, CortexId, DeviceIcon, DeviceIdentity, Endpoint, Engram, EngramId,
     Glia, Graph, GraphError, GraphPosition, Item, Kinesis, Library, Look, NeuroNode, NodeId,
     NodeKind, Part, PinId, PinType, Port, Preset, Rgba, RowsView, SavedSummary, Synapse, SynapseId,
-    Vizlet, VizletId, WindowPosition, WindowSettings, WindowSize, free_name,
+    Vizlet, VizletId, WholeCortex, WindowPosition, WindowSettings, WindowSize, free_name,
 };
 use starvizion_starcalc::VizletSize;
 
@@ -97,6 +97,8 @@ use crate::{devices, node_panel, theme, window_panel};
 use canvas_row::{DraggedItem, ITEM_GOES};
 use copies_box::DraggedCopy;
 use copy_paste::Copied;
+pub use copy_paste::left_behind;
+pub use cortex::counted as parts_counted;
 use cortex_box::CortexPictures;
 use device_match::DeviceUi;
 use duplicate::SAVE_TO_LIBRARY;
@@ -131,8 +133,8 @@ pub struct GraphEditor {
     new_vizlet_asked: bool,
     /// A card from the Library dropped on a graph, or where one would be, until the app takes it.
     dropped_card: Option<DroppedCard>,
-    /// Save to Library was picked in this node's menu, until the app takes it.
-    save_asked: Option<Part>,
+    /// Save to Library was picked in the menu of this node or Cortex, until the app takes it.
+    save_asked: Option<ToSave>,
     /// Why the last edit was refused, or what to do after it, until the next edit or until dismissed.
     refused: Option<String>,
     /// What was just done where the user cannot see it, until the next edit or until dismissed.
@@ -184,8 +186,16 @@ pub struct PanelEdits {
     pub items: Vec<Item>,
     /// The user asked for the Vizlet Window tab.
     pub open_window_tab: bool,
-    /// The node to save to the Library.
-    pub save: Option<Part>,
+    /// The node or the Cortex to save to the Library.
+    pub save: Option<ToSave>,
+}
+
+/// What Save to Library was asked for.
+#[derive(Debug, Clone)]
+pub enum ToSave {
+    Part(Box<Part>),
+    /// A Cortex of this Vizlet, with what is in it.
+    Cortex(VizletId, CortexId),
 }
 
 /// One open Vizlet. Its graph is edited here and copied into the library whenever it changes.
@@ -467,8 +477,8 @@ impl GraphEditor {
                 let at = Some((id, at));
                 self.dropped_card = Some(DroppedCard { card, at });
             }
-            if let Some(part) = edits.save.take() {
-                self.save_asked = Some(part);
+            if let Some(save) = edits.save.take() {
+                self.save_asked = Some(save);
             }
             for (from, to) in std::mem::take(&mut edits.moved) {
                 names.moved(&from, &to);
@@ -804,9 +814,14 @@ impl GraphEditor {
                     duplicated = Some(source);
                 }
                 if ui.button(SAVE_TO_LIBRARY).clicked() {
-                    edits.save = Some(part);
+                    edits.save = Some(ToSave::Part(Box::new(part)));
                 }
             });
+        }
+        if let Source::Cortex(cortex) = source
+            && ui.button(SAVE_TO_LIBRARY).clicked()
+        {
+            edits.save = Some(ToSave::Cortex(id, cortex));
         }
         if let Some(Source::Node(node)) = duplicated {
             let (made, copies) = document.duplicate(&[node], library);
@@ -906,8 +921,8 @@ impl GraphEditor {
         self.dropped_card.take()
     }
 
-    /// The node whose menu was asked to save it to the Library since the last call.
-    pub fn take_save_asked(&mut self) -> Option<Part> {
+    /// The node or the Cortex whose menu was asked to save it to the Library since the last call.
+    pub fn take_save_asked(&mut self) -> Option<ToSave> {
         self.save_asked.take()
     }
 
@@ -951,6 +966,24 @@ impl GraphEditor {
         if let Some(node) = node {
             document.selected.pick(Some(Source::Node(node)));
         }
+        self.take_edits(id, edits, library)
+    }
+
+    /// Puts a copy of the Cortex `whole` on the graph of an open Vizlet, closed, and selects it. Returns what
+    /// changed, already in the library, to be saved.
+    pub fn add_cortex(
+        &mut self,
+        (id, at): (VizletId, GraphPosition),
+        whole: &WholeCortex,
+        library: &mut Library,
+    ) -> Vec<Item> {
+        let Some(index) = self.document_index(id) else {
+            return Vec::new();
+        };
+        let document = &mut self.documents[index];
+        let mut edits = document.add_whole(whole, at, library);
+        // WHY: the rows of a Kinesis or a Glia that stayed behind when it was saved.
+        document.drop_rows_without_engram(library, &mut edits);
         self.take_edits(id, edits, library)
     }
 
@@ -1920,8 +1953,8 @@ struct Edits {
     copy: Option<CortexId>,
     /// Paste was picked in the graph's menu, opened here.
     paste: Option<GraphPosition>,
-    /// Save to Library was picked in this node's menu.
-    save: Option<Part>,
+    /// Save to Library was picked in the menu of this node or Cortex.
+    save: Option<ToSave>,
 }
 
 impl Edits {

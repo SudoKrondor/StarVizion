@@ -316,6 +316,10 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/model/src/database.rs`, `library.rs`, `user_library.rs` | `Database::replace`, `remove`, `check_is_ours`, `rename_sounds`; `Library::add_old` and `UserLibrary::as_new`: something as it once was, beside what is there | 37b |
 | `crates/starvizion/src/backup_page.rs`, `backups.rs`, `settings_dialog.rs` | The page about one backup; `Wanted`, `Taken`, `Opened`: what is asked of the thread and what it hands back; `SettingsAction` | 37b |
 | `crates/starvizion/src/app/put_back.rs`, `device_names.rs`, `card_pictures.rs` | Putting it where it goes; `start_over`: the app with another database; `DeviceNames::take_over`; `CardPictures::give` | 37b |
+| `crates/model/src/user_library.rs`, `cortex.rs`, `library.rs` | `Saved::Cortex`, `SavedCortex`, `SavedKind::Cortex` (the word `cortex`); `PartCounts`: how many nodes of each kind are in one; `WholeCortex::copy`, its parts with ids of their own; `Library::insert_part` | 35 |
+| `crates/model/src/database/read.rs`, `write.rs` | `graph_rows` in both: the nodes, wires and Cortexes of an item, for a Vizlet and for a saved Cortex | 35 |
+| `crates/starvizion/src/graph_editor.rs`, `copy_paste.rs`, `cortex.rs` | `ToSave`: a node or a Cortex; `GraphEditor::add_cortex`, `Document::add_whole`: one on a graph, for Paste and the Library; `counted`: the pieces and words for its parts | 35 |
+| `crates/starvizion/src/app/user_library.rs`, `library_panel.rs`, `pieces.rs` | `save_from_graph`, `save_cortex`, `picture_of_cortex`, `use_cortex`; the filter Cortexes and its card; `paint_nib` | 35 |
 
 ## Open questions
 
@@ -376,6 +380,20 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 
 Hand-off notes, newest first:
 
+- 2026-12-29, slice 35 built. Krondor approved the sources and the six picks. fmt, clippy and all tests pass, but for those that need a graphics card or measure, which were not run: how pictures are drawn was not changed.
+  **Nobody has seen or used it in the app yet, on Linux or Windows.**
+  - Decided: "How Cortexes are in the Library" under [D60](../DECISIONS.md#d60-the-start-screen). `ui-layout.md` (Library, Cortexes) follows. No new dependency and no upgrade of the database; StarCalc and `starvizion-provider-api` are not changed.
+  - **For Alan's builds:** once a Cortex is saved in the Library, a build from before this slice cannot list the Library.
+  - "Done when", by tests in `app.rs`: a throttle Cortex saved from one Vizlet, used in another, follows the stick once its empty place has a Signal; one with an unknown device shows "missing", and follows the stick once that device is changed and its line matched; and the first Vizlet, the copy and the saved one never change each other.
+    The Signal and the device are set on the graph there. Dropping a Signal on the box's empty place, and matching with the mouse, are tested in `copy_paste.rs` and `device_match.rs`.
+  - Also by tests: the database gives a Cortex back exactly, with every kind of node in it, and keeps a node it cannot read (`crates/model/tests/database.rs`); a Cortex put back from a backup brings its sound (`putting_back.rs`); Undo and Redo, renaming, deleting, the filter and the card (`app.rs`).
+  - "Must keep working", by tests: the Library's own tests for Vizlets and nodes pass unchanged.
+  - Tests changed: `the_menu_of_a_box_copies_it_...` in `copy_paste.rs` said that the box's menu has no Save to Library, and now says that it has. Two in `database.rs` have a Cortex among what is saved, so they count one more.
+  - To ask Alan: whether there should be templates of Cortexes, and which; whether the filter is called Cortexes (plan) or Cortex (mockup); and the six picks.
+  - For 30: templates of Vizlets are in `LibraryPanel::template_vizlets`, and `use_card` with `Place::Tab` opens a copy of one in the editor.
+  - For 36: a saved Cortex is one `Saved`, with an id of its own beside its `WholeCortex`. `SavedCortex::new` makes the copy an import needs.
+  - **Next is 30,** New Vizlet from template, by the order table. 42b still waits for Alan.
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan), neither done yet: the card in the four themes, its small pieces on a light and a dark picture, with six kinds and with counts of two digits; a Cortex dragged from the Library onto a graph, and a Signal dropped on its empty place; one with a device of somebody else's in it; and the line about what stayed behind.
 - 2026-12-29, slice 37b built, and with it all of 37. Krondor approved the sources and the picks. fmt, clippy and all tests pass, but for those that need a graphics card or measure, which were not run: nothing they draw was changed.
   **Nobody has seen or used it in the app yet, on Linux or Windows.**
   - Decided: "How things are put back" under [D78](../DECISIONS.md#d78-after-05-export-import-and-backups). `ui-layout.md` (Undo and Redo, Global Settings), `holoframes-and-persistence.md`, the roadmap and the plan's 1.6a follow. No new dependency and no upgrade of the database; StarCalc and `starvizion-provider-api` are not changed.
@@ -3300,7 +3318,7 @@ How it works is under "How an event plays it" in [D105](../DECISIONS.md#d105-a-s
 **Done when:** the throttle gauge's I-bar is one Path and its marker goes through a Synapse; it lies down when its window is made wider than it is tall, with the triangle pointing the right way; each template works on a clean install, one that needs a device shows it as a missing device, and one that needs a plugin says so.
 **Depends on:** 3b, 14, 20, 22b, 23, 24, 28, 40b (for a stick with buttons).
 
-#### 30. New Vizlet from template: todo
+#### 30. New Vizlet from template: **next**
 
 **Produces:** the toolbar button and its list.
 **Removes or replaces:** Nothing.
@@ -3417,9 +3435,9 @@ What holds for all three:
 To settle: an Engram, a Kinesis or a Glia left outside, as `drop_rows_without_engram` then takes the Signals' rows off. It need not wait for Alan's answer on 42b, as D75 says what a copied Cortex takes along.
 **Depends on:** 34b.
 
-#### 35. Cortexes in the Library: **next**
+#### 35. Cortexes in the Library: **built** 2026-12-29, to be checked by hand
 
-**Today:** not built.
+**Today:** built, see "How Cortexes are in the Library" in [D60](../DECISIONS.md#d60-the-start-screen).
 **Found in 34c:** `WholeCortex` is a Cortex by itself with its parts, to be saved as one item with several nodes. `Document::paste` in `copy_paste.rs` puts one on a graph. `Copied` also has the names of what stayed behind.
 **Produces:** saving a Cortex to the User Library, the Cortexes filter, its card as in 1.4, and dragging it onto a graph as a separate copy.
 **Removes or replaces:** Nothing.
@@ -3440,7 +3458,7 @@ the first release the database may also be thrown away, and the hand-off note th
 | Table | One row is |
 |---|---|
 | `about`, `upgrades` | The StarVizion that wrote it and its layout number; one script that has run |
-| `items` | One Vizlet, or one thing in the Library: a Vizlet, or a node by itself, which is an item with one node; or one template, with its description. `about` has the number of the set of templates |
+| `items` | One Vizlet, or one thing in the Library: a Vizlet, a Cortex with its nodes, or a node by itself, which is an item with one node; or one template, with its description. `about` has the number of the set of templates |
 | `vizlets`, `vizlet_tags`, `vizlet_modes`, `windows` | What a Vizlet has besides its graph |
 | `shown_vizlets` | One Vizlet that is on |
 | `pictures` | The still picture on the card of one Vizlet, or of one thing in the Library, a PNG |

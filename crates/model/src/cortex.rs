@@ -3,8 +3,8 @@
 //! And a Cortex by itself, as it is copied (34c).
 
 use crate::{
-    Cortex, CortexId, Endpoint, Graph, GraphPosition, GraphSize, Library, NodeId, NodeKind, Port,
-    Synapse, Wire,
+    Cortex, CortexId, Endpoint, Engram, Graph, GraphPosition, GraphSize, Library, NodeId, NodeKind,
+    Port, Synapse, Wire,
 };
 
 /// What goes into a closed Cortex, on the left of its box.
@@ -48,7 +48,7 @@ impl WayOut {
 
 /// A Cortex by itself (D75): what is in it, and nothing from outside. Changing what it was taken
 /// from does not change it.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct WholeCortex {
     id: CortexId,
     graph: Graph,
@@ -56,6 +56,43 @@ pub struct WholeCortex {
 }
 
 impl WholeCortex {
+    /// The one Cortex of `graph`, which has only its nodes; `None` if it has none. `parts` is what they refer to.
+    pub(crate) fn of(mut graph: Graph, parts: Library) -> Option<WholeCortex> {
+        let id = graph.cortexes.first()?.id;
+        // WHY: these are the Vizlet's. No node is ever added here.
+        graph.vizlet_node_position = GraphPosition::default();
+        graph.vizlet_node_size = GraphSize::default();
+        graph.next_node = 0;
+        Some(WholeCortex { id, graph, parts })
+    }
+
+    /// A separate one called `name` that is otherwise the same: each part has an id of its own.
+    pub fn copy(&self, name: &str) -> WholeCortex {
+        let mut copy = WholeCortex {
+            id: self.id,
+            graph: self.graph.clone(),
+            parts: Library::default(),
+        };
+        for node in &mut copy.graph.nodes {
+            // WHY: a device's node has no part, and holds all of it.
+            if let Some(part) = self.parts.part(&node.kind) {
+                let part = part.copy(part.name());
+                node.kind = part.node_kind();
+                copy.parts.insert_part(part);
+            }
+        }
+        copy.set_name(name);
+        copy
+    }
+
+    pub(crate) fn set_name(&mut self, name: &str) {
+        self.graph.rename_cortex(self.id, name);
+    }
+
+    pub(crate) fn engrams_mut(&mut self) -> impl Iterator<Item = &mut Engram> {
+        self.parts.engrams_mut()
+    }
+
     pub fn cortex(&self) -> &Cortex {
         let cortex = self.graph.cortex(self.id);
         cortex.expect("it was made with its Cortex")
@@ -81,11 +118,10 @@ impl Graph {
         for node in outside.filter(|node| !members.contains(node)) {
             graph.remove_node(node).expect("the copy has every node");
         }
-        Some(WholeCortex {
-            id,
-            parts: library.only(graph.nodes()),
-            graph,
-        })
+        // WHY: one whose nodes could not be read has none, and stays when they go.
+        graph.cortexes.retain(|cortex| cortex.id == id);
+        let parts = library.only(graph.nodes());
+        WholeCortex::of(graph, parts)
     }
 
     /// Closes an open Cortex to a box at `at`. Returns whether it was open.

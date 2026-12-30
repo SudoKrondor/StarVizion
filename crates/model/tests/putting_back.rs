@@ -12,8 +12,9 @@ use std::time::Duration;
 use common::{StickDot, TempFolder};
 use jiff::civil::date;
 use starvizion_model::{
-    Autosave, BackupError, BackupKind, Backups, Database, Delays, Engram, ItemId, Library, Look,
-    OpenedBackup, Part, Preset, Rgba, Saved, SavedSummary, SoundFile, UserLibrary, WholeVizlet,
+    Autosave, BackupError, BackupKind, Backups, Database, Delays, Engram, GraphPosition, ItemId,
+    Library, Look, NodeKind, OpenedBackup, Part, Preset, Rgba, Saved, SavedCortex, SavedSummary,
+    SoundFile, UserLibrary, WholeVizlet,
 };
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
@@ -176,6 +177,47 @@ fn a_sound_that_is_there_is_not_copied_again_and_another_of_its_name_stays() {
     fs::remove_dir_all(&made.backups.sounds).unwrap();
     assert_eq!(sound_of(&take().saved), "horn.wav");
     assert_eq!(made.sound("horn.wav"), "first");
+}
+
+#[test]
+fn a_cortex_is_put_back_with_the_sound_in_it() {
+    let folder = TempFolder::new();
+    let backups = backups(&folder);
+    let Saved::Part(part) = audio("Horn", "horn.wav") else {
+        panic!("not a part");
+    };
+    let Part::Engram(horn) = *part else {
+        panic!("not an Engram");
+    };
+    let (mut library, mut graph) = (Library::default(), starvizion_model::Graph::default());
+    let (at, kind) = (GraphPosition::default(), NodeKind::Engram(horn.id()));
+    library.insert_engram(horn);
+    let node = graph.add_node(kind, at, &library).unwrap();
+    let id = graph.add_cortex("Alarm", vec![node], at, &library).unwrap();
+    let whole = graph.whole_cortex(id, &library).unwrap();
+    let cortex = Saved::Cortex(Box::new(SavedCortex::new("Alarm", &whole)));
+    save(&backups.database, |autosave| {
+        autosave.saved_changed(cortex.clone());
+    });
+    fs::create_dir(&backups.sounds).unwrap();
+    fs::write(backups.sounds.join("horn.wav"), "first").unwrap();
+    let now = date(2026, 12, 29).at(1, 2, 3, 0);
+    let path = backups.make(BackupKind::Own, now).unwrap().unwrap().path;
+    fs::write(backups.sounds.join("horn.wav"), "another").unwrap();
+
+    let mut opened = backups.open(&path, LARGEST_SOUND).unwrap();
+    let taken = opened.take(cortex.id(), &backups.sounds).unwrap();
+    assert!(taken.problems.is_empty(), "{:?}", taken.problems);
+    let Saved::Cortex(taken) = taken.saved else {
+        panic!("not a Cortex");
+    };
+    let NodeKind::Engram(engram) = taken.whole.graph().nodes()[0].kind else {
+        panic!("not an Engram");
+    };
+    let sound = taken.whole.parts().engram(engram).unwrap().sound_file();
+    assert_eq!(sound.unwrap().name(), "horn (2).wav");
+    let sound = fs::read_to_string(backups.sounds.join("horn (2).wav"));
+    assert_eq!(sound.unwrap(), "first");
 }
 
 #[test]

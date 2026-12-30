@@ -550,9 +550,14 @@ pub fn nib_outline(nib: Nib, rect: Rect) -> NibOutline {
 /// The nib alone, `size` across, as a sign of what it stands for.
 pub fn show_nib(ui: &mut Ui, nib: Nib, size: f32) {
     let (rect, _) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
-    let colour = colour(ui.ctx(), nib);
+    paint_nib(ui.painter(), nib, rect);
+}
+
+/// The same, painted in `rect`.
+pub fn paint_nib(painter: &Painter, nib: Nib, rect: Rect) {
+    let colour = colour(painter.ctx(), nib);
     for part in nib_outline(nib, rect).fills {
-        (ui.painter()).add(PathShape::convex_polygon(part, colour, Stroke::NONE));
+        painter.add(PathShape::convex_polygon(part, colour, Stroke::NONE));
     }
 }
 

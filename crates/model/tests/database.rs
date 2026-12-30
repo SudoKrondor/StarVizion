@@ -16,9 +16,9 @@ use starvizion_model::{
     DeviceNaming, DeviceNode, Endpoint, Engram, GameModeId, Glia, Gradient, GradientKind,
     GradientOver, Graph, GraphPosition, GraphSize, Join, KINESIS_PROPERTIES, Kinesis,
     LIST_PROPERTIES, Library, Local, Look, ModeVisibility, NodeId, NodeKind, OutlineAlign,
-    OutlineStyle, PRESETS, Part, PinId, PluginNode, Port, Preset, Rgba, RowInput, Saved, SavedKind,
-    SavedPlugin, Section, SignalKind, SignalNaming, Size, Slots, SoundFile, StopAt, Synapse,
-    Template, Units, ValueType, WholeVizlet, list_options,
+    OutlineStyle, PRESETS, Part, PartCounts, PinId, PluginNode, Port, Preset, Rgba, RowInput,
+    Saved, SavedCortex, SavedKind, SavedPlugin, Section, SignalKind, SignalNaming, Size, Slots,
+    SoundFile, StopAt, Synapse, Template, Units, ValueType, WholeVizlet, list_options,
 };
 
 /// Saved only when the Autosave stops.
@@ -1953,7 +1953,23 @@ fn one_of_each(whole: &WholeVizlet) -> Vec<Saved> {
     let parts = parts.map(|part| Saved::Part(Box::new(part.copy(part.name()))));
     let mut each = vec![Saved::Vizlet(Box::new(copy))];
     each.extend(parts);
+    each.push(Saved::Cortex(Box::new(everything_in_a_cortex(whole))));
     each
+}
+
+/// A Cortex with every node of `whole` but the NeuroNode.
+fn everything_in_a_cortex(whole: &WholeVizlet) -> SavedCortex {
+    let mut library = Library::default();
+    library.load(whole.clone());
+    let mut graph = whole.vizlet.graph.clone();
+    graph.ungroup(graph.cortexes()[0].id());
+    let nodes = graph.nodes().iter();
+    let members = nodes.filter(|node| !matches!(node.kind, NodeKind::NeuroNode(_)));
+    let members = members.map(|node| node.id).collect();
+    let at = GraphPosition { x: 12.5, y: -3.0 };
+    let id = graph.add_cortex("Throttle", members, at, &library).unwrap();
+    graph.close_cortex(id, at);
+    SavedCortex::new("Throttle", &graph.whole_cortex(id, &library).unwrap())
 }
 
 fn saved_as(path: &Path, saved: &Saved) -> Saved {
@@ -1984,7 +2000,24 @@ fn what_is_in_the_user_library_reads_back_and_is_none_of_the_users_vizlets() {
     assert_eq!(mine.len(), 1);
     assert_eq!(mine[0].id, vizlet.vizlet.id());
     let kinds: HashSet<SavedKind> = database.saved().unwrap().iter().map(|s| s.kind).collect();
-    assert_eq!(kinds.len(), 6);
+    assert_eq!(kinds.len(), 7);
+    let summaries = database.saved().unwrap();
+    let cortex = summaries.iter().find(|s| s.kind == SavedKind::Cortex);
+    let cortex = cortex.unwrap();
+    assert_eq!(
+        *cortex,
+        library[6].summary(),
+        "with the counts of its parts"
+    );
+    let expected = PartCounts {
+        devices: 1,
+        plugins: 2,
+        engrams: vizlet.engrams.len(),
+        kineses: 1,
+        glias: 1,
+        synapses: 1,
+    };
+    assert_eq!(cortex.parts, expected);
     drop(database);
     for saved in &library {
         assert_eq!(saved_as(path, saved), *saved);
@@ -1994,6 +2027,11 @@ fn what_is_in_the_user_library_reads_back_and_is_none_of_the_users_vizlets() {
     engram.set_name("Another name");
     change(path, |autosave| autosave.saved_changed(engram.clone()));
     assert_eq!(saved_as(path, engram), *engram);
+    let cortex = &mut library[6];
+    cortex.set_name("Another Cortex");
+    change(path, |autosave| autosave.saved_changed(cortex.clone()));
+    assert_eq!(saved_as(path, cortex), *cortex);
+    assert_eq!(saved_as(path, cortex).name(), "Another Cortex");
     assert_eq!(read(path, &vizlet), vizlet);
 }
 
@@ -2012,7 +2050,7 @@ fn deleting_in_the_user_library_leaves_the_vizlet_and_the_other_way_round() {
 
     change(path, |autosave| autosave.delete(library[0].id()));
     assert_eq!(read(path, &vizlet), vizlet);
-    assert_eq!(Database::open(path).unwrap().saved().unwrap().len(), 5);
+    assert_eq!(Database::open(path).unwrap().saved().unwrap().len(), 6);
 
     change(path, |autosave| autosave.delete(vizlet.vizlet.id()));
     for saved in &library[1..] {
@@ -2025,7 +2063,9 @@ fn deleting_in_the_user_library_leaves_the_vizlet_and_the_other_way_round() {
         }
     });
     let connection = Connection::open(path).unwrap();
-    let tables = ["items", "nodes", "wires", "engrams", "synapses", "kineses"];
+    let tables = [
+        "items", "nodes", "wires", "engrams", "synapses", "kineses", "glias", "cortexes",
+    ];
     let plugin_tables = [
         "plugin_nodes",
         "plugin_node_items",
@@ -2038,6 +2078,30 @@ fn deleting_in_the_user_library_leaves_the_vizlet_and_the_other_way_round() {
         let left: u32 = connection.query_row(&count, [], |row| row.get(0)).unwrap();
         assert_eq!(left, 0, "{table}");
     }
+}
+
+#[test]
+fn a_node_of_a_saved_cortex_that_cannot_be_read_is_left_out_and_kept_when_it_is_renamed() {
+    let folder = TempFolder::new();
+    let path = &folder.database();
+    let mut saved = Saved::Cortex(Box::new(everything_in_a_cortex(&everything())));
+    change(path, |autosave| autosave.saved_changed(saved.clone()));
+    let connection = Connection::open(path).unwrap();
+    let broken = "UPDATE nodes SET kind = 'later' WHERE kind = 'glia'";
+    assert_eq!(connection.execute(broken, []).unwrap(), 1);
+
+    let mut database = Database::open(path).unwrap();
+    let read = database.read_saved(saved.id()).unwrap();
+    assert_eq!(read.problems.len(), 1);
+    assert_eq!(read.saved.summary().parts.glias, 0);
+    saved = read.saved;
+    saved.set_name("Renamed");
+    let autosave = Autosave::start(database, AT_THE_END, |_| {}).unwrap();
+    autosave.saved_changed(saved);
+    drop(autosave);
+    let count = "SELECT COUNT(*) FROM nodes WHERE kind = 'later'";
+    let kept: u32 = connection.query_row(count, [], |row| row.get(0)).unwrap();
+    assert_eq!(kept, 1);
 }
 
 #[test]

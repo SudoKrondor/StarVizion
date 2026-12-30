@@ -7,7 +7,8 @@ use eframe::egui::{
     Stroke, StrokeKind, Ui, UiBuilder, Vec2, pos2,
 };
 use starvizion_model::{
-    Cortex, CortexId, Graph, GraphPosition, Library, NodeId, NodeKind, ValueType, free_name,
+    Cortex, CortexId, Graph, GraphPosition, Library, NodeId, NodeKind, PartCounts, ValueType,
+    free_name,
 };
 
 use super::{Document, Edits, NameField, Naming, Viewer};
@@ -247,16 +248,34 @@ pub(super) struct Part {
     pub(super) names: Vec<String>,
 }
 
+/// What the nodes of each kind that can be in a Cortex are called, one and several, and the piece that stands for them.
+const KINDS: [(&str, &str, Nib); 6] = [
+    ("Device", "Devices", Nib::Value(ValueType::Number)),
+    ("Plugin", "Plugins", Nib::Plugin),
+    ("Engram", "Engrams", Nib::Engram),
+    ("Kinesis", "Kineses", Nib::Kinesis),
+    ("Glia", "Glias", Nib::Glia),
+    ("Synapse", "Synapses", Nib::Drawing),
+];
+
+/// Each kind there is any of among `counts`: its piece, how many, and what they are called.
+pub fn counted(counts: PartCounts) -> impl Iterator<Item = (Nib, usize, &'static str)> {
+    let PartCounts {
+        devices,
+        plugins,
+        engrams,
+        kineses,
+        glias,
+        synapses,
+    } = counts;
+    let counts = [devices, plugins, engrams, kineses, glias, synapses];
+    let all = KINDS.into_iter().zip(counts);
+    all.filter(|&(_, count)| count > 0)
+        .map(|((one, several, nib), count)| (nib, count, if count == 1 { one } else { several }))
+}
+
 /// What is in `cortex`, a part for each kind of node there.
 pub(super) fn parts(graph: &Graph, cortex: &Cortex, library: &Library) -> Vec<Part> {
-    let kinds = [
-        ("Device", "Devices", Nib::Value(ValueType::Number)),
-        ("Plugin", "Plugins", Nib::Plugin),
-        ("Engram", "Engrams", Nib::Engram),
-        ("Kinesis", "Kineses", Nib::Kinesis),
-        ("Glia", "Glias", Nib::Glia),
-        ("Synapse", "Synapses", Nib::Drawing),
-    ];
     let names_of = |one: &str| {
         let nodes = cortex.members().iter().filter_map(|&id| graph.node(id));
         nodes
@@ -264,7 +283,7 @@ pub(super) fn parts(graph: &Graph, cortex: &Cortex, library: &Library) -> Vec<Pa
             .map(|node| graph.label(node.id, library))
             .collect()
     };
-    let parts = kinds.map(|(one, several, nib)| Part {
+    let parts = KINDS.map(|(one, several, nib)| Part {
         one,
         several,
         nib,

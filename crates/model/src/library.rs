@@ -13,7 +13,7 @@ use crate::{
 
 /// Every Vizlet there is, and everything the graphs of the loaded ones can refer to. Nothing here
 /// touches the database.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Library {
     synapses: HashMap<SynapseId, Synapse>,
     engrams: HashMap<EngramId, Engram>,
@@ -322,17 +322,29 @@ impl Library {
     pub(crate) fn only(&self, nodes: &[Node]) -> Library {
         let mut only = Library::default();
         for node in nodes {
-            match self.part(&node.kind) {
-                Some(Part::Synapse(synapse)) => only.insert_synapse(synapse),
-                Some(Part::Engram(engram)) => only.insert_engram(engram),
-                Some(Part::Kinesis(kinesis)) => only.insert_kinesis(kinesis),
-                Some(Part::Glia(glia)) => only.insert_glia(glia),
-                Some(Part::NeuroNode(neuronode)) => only.insert_neuronode(neuronode),
-                // WHY: a plugin's node holds all of it, and so does a device's.
-                Some(Part::Plugin(_)) | None => {}
+            // WHY: a device's node holds all of it.
+            if let Some(part) = self.part(&node.kind) {
+                only.insert_part(part);
             }
         }
         only
+    }
+
+    /// Adds what a node refers to, replacing one with the same id.
+    pub(crate) fn insert_part(&mut self, part: Part) {
+        match part {
+            Part::Synapse(synapse) => self.insert_synapse(synapse),
+            Part::Engram(engram) => self.insert_engram(engram),
+            Part::Kinesis(kinesis) => self.insert_kinesis(kinesis),
+            Part::Glia(glia) => self.insert_glia(glia),
+            Part::NeuroNode(neuronode) => self.insert_neuronode(neuronode),
+            // WHY: a plugin's node holds all of it.
+            Part::Plugin(_) => {}
+        }
+    }
+
+    pub(crate) fn engrams_mut(&mut self) -> impl Iterator<Item = &mut Engram> {
+        self.engrams.values_mut()
     }
 
     /// The loaded Vizlet `item` belongs to; `None` for a part no graph uses, such as one whose

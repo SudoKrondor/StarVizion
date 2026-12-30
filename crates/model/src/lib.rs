@@ -111,7 +111,8 @@ pub use synapse::{
     SettingSlot, Slots, Synapse, SynapsePin, ValueInput, ValueType,
 };
 pub use user_library::{
-    Part, Saved, SavedKind, SavedPlugin, SavedSummary, Template, TemplateSummary, UserLibrary,
+    Part, PartCounts, Saved, SavedCortex, SavedKind, SavedPlugin, SavedSummary, Template,
+    TemplateSummary, UserLibrary,
 };
 pub use vizlet::{
     CaptureBackground, GameModeId, ModeVisibility, Vizlet, WindowPosition, WindowSettings,

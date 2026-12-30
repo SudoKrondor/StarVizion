@@ -208,11 +208,12 @@ One card per [HoloFrame](holoframes-and-persistence.md#holoframes): on/off for t
 
 What can be used again, as cards. The same panel is the first tab of the Editor's right pane, and all of that pane while no Vizlet is open.
 
-- **Filters:** **Vizlets** or **Nodes**, and **Template** or **User**. **Search library…** finds a part of a name. Cortexes come with slice 35.
+- **Filters:** **Vizlets**, **Nodes** or **Cortexes**, and **Template** or **User**. **Search library…** finds a part of a name.
 - **A card** shows the picture of a Vizlet, the shape of an Engram, or a line on what a Synapse, Kinesis or NeuroNode does; its kind at the top left; and its name.
 - **To use one,** click its **+**, double-click it, or drag it to where it goes. That always makes a separate copy. A Vizlet goes on the Vizlets column or into the Editor, a node onto a graph. Anywhere else a short message says where it goes.
 - **"···"** on the user's own cards: **Rename…** and **Delete** (**Delete…** for a Vizlet, which asks first). Templates have no menu: they cannot be changed or deleted.
 - **To save one,** use **Save to Library** in a Vizlet card's "···" menu, in Selected Node, or in the menu of a right-click on a node (*Refactor slice 42a, 2026-12-29*). That menu saves only the node clicked, and with the right pane folded a line above the graph says that it is saved. A Synapse is saved without its Signals.
+- **Cortexes** (*Refactor slice 35, 2026-12-29*): **Save to Library** is in Selected Node and in the menu of a right-click on a Cortex. Its card shows what it draws, with a small piece and a count for each kind of node in it; one that draws nothing says it in words. Used on a graph it arrives closed and plugged in nowhere, with an empty place for each Signal that came from outside. There are no templates of Cortexes yet **(ours)**.
 - **Template Vizlets** (*Refactor slice 29, 2026-12-29, [D60](DECISIONS.md#d60-the-start-screen)*): under Vizlets and Template there are eight, by name. Resting the pointer on one says what it shows and what it needs, such as a throttle or YouTube. The copy's window opens where a new Vizlet's does, with its outline on.
 - **Plugins** (*Refactor slice 13b, 2026-12-26*): under Nodes and Template there is a card for each plugin StarVizion has, which adds that plugin's node as a new one starts. A Plugin node saved from Selected Node keeps its switches, numbers and folds. Its card says "Data from a program, read by name in formulas" **(ours)**.
 
@@ -777,4 +778,4 @@ A Cortex is a part of a graph under one name. It draws nothing itself and has no
 - **Something let go on the box beside its pieces** opens it, and a line says to drop it where it goes.
 - **An empty place** (*built 2026-12-29, Refactor slice 34c*) in a closed one has a dashed piece at the left, with the same name as before: an input of a Synapse that nothing feeds, which counts as 0 or off and keeps its formula, or a notch without an Engram. A Signal or an Engram dropped on it fills it.
 - **Copying one** (*34c*)**.** A right-click on its title bar, open or closed, has **Duplicate** and **Copy**. Duplicate, or Ctrl+D, puts a copy beside it with the same wires from outside. Copy, or Ctrl+C, takes only what is in it. **Paste**, by a right-click on the empty graph, or Ctrl+V, puts it into this Vizlet or another, closed and plugged in nowhere, with an empty place for each Signal that came from outside. Anything else that was plugged in from outside stays behind, and a line above the graph names it.
-- Saving one to the User Library is slice 35 of the [refactor brief](build-plan/refactor.md).
+- **Saving one** (*built 2026-12-29, Refactor slice 35*)**.** **Save to Library**, in the same menu and in Selected Node, puts a separate copy of what is in it into the [Library](#library-right), to be used in any Vizlet. As with Copy, a line above the graph names what stays behind.

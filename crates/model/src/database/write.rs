@@ -7,10 +7,10 @@ use rusqlite::{Transaction, params};
 use super::words::{self, Word};
 use crate::graph::NodeId;
 use crate::{
-    CaptureBackground, DeviceNode, Endpoint, Engram, FIELD_COLOUR, FIELD_TEXT, Glia, GraphPosition,
-    GraphSize, ItemId, Kinesis, ModeVisibility, NeuroNode, Node, NodeKind, Part, PluginNode, Port,
-    RowsView, Saved, SavedKind, SettingValue, Shape, Size, SizeLock, SoundFile, Synapse, Template,
-    Vizlet, VizletId, WholeVizlet,
+    CaptureBackground, DeviceNode, Endpoint, Engram, FIELD_COLOUR, FIELD_TEXT, Glia, Graph,
+    GraphPosition, GraphSize, ItemId, Kinesis, ModeVisibility, NeuroNode, Node, NodeKind, Part,
+    PluginNode, Port, RowsView, Saved, SavedCortex, SavedKind, SettingValue, Shape, Size, SizeLock,
+    SoundFile, Synapse, Template, Vizlet, VizletId, WholeVizlet,
 };
 
 /// The number of the one node of a saved part.
@@ -96,8 +96,35 @@ pub(super) fn saved(
 ) -> Written {
     match saved {
         Saved::Vizlet(whole) => vizlet(transaction, InSection::Library, whole, unread),
+        Saved::Cortex(cortex) => saved_cortex(transaction, cortex, unread),
         Saved::Part(part) => saved_part(transaction, part),
     }
+}
+
+/// A saved Cortex is an item with its nodes and one Cortex.
+fn saved_cortex(
+    transaction: &Transaction<'_>,
+    cortex: &SavedCortex,
+    unread: Option<&HashSet<u32>>,
+) -> Written {
+    let (item, whole) = (&cortex.id.to_string(), &cortex.whole);
+    let kind = (InSection::Library, SavedKind::Cortex);
+    item_row(transaction, item, kind, &whole.cortex().name, &super::now())?;
+    let parts = whole.parts();
+    graph_rows(
+        transaction,
+        item,
+        whole.graph(),
+        unread,
+        |kind| match kind {
+            NodeKind::Device(_) | NodeKind::Plugin(_) => None,
+            NodeKind::Synapse(id) => parts.synapse(*id).map(PartRef::Synapse),
+            NodeKind::Engram(id) => parts.engram(*id).map(PartRef::Engram),
+            NodeKind::Kinesis(id) => parts.kinesis(*id).map(PartRef::Kinesis),
+            NodeKind::Glia(id) => parts.glia(*id).map(PartRef::Glia),
+            NodeKind::NeuroNode(id) => parts.neuronode(*id).map(PartRef::NeuroNode),
+        },
+    )
 }
 
 /// A saved part is an item with one node.
@@ -143,10 +170,50 @@ pub(super) fn vizlet(
     item_row(transaction, item, kind, &vizlet.name, &created)?;
     vizlet_rows(transaction, item, vizlet)?;
     window_row(transaction, item, vizlet)?;
+    graph_rows(
+        transaction,
+        item,
+        &vizlet.graph,
+        unread,
+        |kind| match kind {
+            NodeKind::Device(_) | NodeKind::Plugin(_) => None,
+            NodeKind::Synapse(id) => {
+                let mut all = whole.synapses.iter();
+                all.find(|part| part.id() == *id).map(PartRef::Synapse)
+            }
+            NodeKind::Engram(id) => {
+                let mut all = whole.engrams.iter();
+                all.find(|part| part.id() == *id).map(PartRef::Engram)
+            }
+            NodeKind::Kinesis(id) => {
+                let mut all = whole.kineses.iter();
+                all.find(|part| part.id() == *id).map(PartRef::Kinesis)
+            }
+            NodeKind::Glia(id) => {
+                let mut all = whole.glias.iter();
+                all.find(|part| part.id() == *id).map(PartRef::Glia)
+            }
+            NodeKind::NeuroNode(id) => {
+                let mut all = whole.neuronodes.iter();
+                all.find(|part| part.id() == *id).map(PartRef::NeuroNode)
+            }
+        },
+    )
+}
+
+/// Puts `graph` in place of the nodes `item` had, with all that hangs on them, but for those in `unread`.
+/// `part_of` gives what a node refers to; nothing for a device or a plugin, which are all in the graph.
+fn graph_rows<'a>(
+    transaction: &Transaction<'_>,
+    item: &str,
+    graph: &'a Graph,
+    unread: Option<&HashSet<u32>>,
+    part_of: impl Fn(&NodeKind) -> Option<PartRef<'a>>,
+) -> Written {
     let kept = unread.map_or_else(Vec::new, |unread| unread.iter().copied().collect());
     let kept_wires = remove_nodes(transaction, item, &kept)?;
-    replacements(transaction, item, vizlet)?;
-    for cortex in vizlet.graph.cortexes() {
+    replacements(transaction, item, graph)?;
+    for cortex in graph.cortexes() {
         transaction
             .prepare_cached(
                 "INSERT INTO cortexes (item_id, number, name, is_open, x, y, width, height) \
@@ -163,16 +230,16 @@ pub(super) fn vizlet(
                 cortex.size.height,
             ])?;
     }
-    for node in vizlet.graph.nodes() {
-        node_rows(transaction, item, whole, node)?;
+    for node in graph.nodes() {
+        node_rows(transaction, item, (graph, node), part_of(&node.kind))?;
     }
-    wires(transaction, item, vizlet, &kept_wires)
+    wires(transaction, item, graph, &kept_wires)
 }
 
 /// The devices others took the place of, each with its Signals and what does their job now.
-fn replacements(transaction: &Transaction<'_>, item: &str, vizlet: &Vizlet) -> Written {
+fn replacements(transaction: &Transaction<'_>, item: &str, graph: &Graph) -> Written {
     transaction.execute("DELETE FROM replaced_devices WHERE item_id = ?1", [item])?;
-    for replacement in &vizlet.graph.replacements {
+    for replacement in &graph.replacements {
         for (position, former) in replacement.devices().iter().enumerate() {
             let device = &former.device;
             transaction
@@ -383,15 +450,14 @@ impl PartRef<'_> {
 fn node_rows(
     transaction: &Transaction<'_>,
     item: &str,
-    whole: &WholeVizlet,
-    node: &Node,
+    (graph, node): (&Graph, &Node),
+    part: Option<PartRef<'_>>,
 ) -> Written {
     let place = Place {
         transaction,
         item,
         node: node.id.0,
     };
-    let graph = &whole.vizlet.graph;
     let at = InGraph {
         layer: graph.layers().iter().position(|&layer| layer == node.id),
         cortex: graph.cortex_of(node.id).map(|cortex| cortex.id.0),
@@ -402,26 +468,7 @@ fn node_rows(
             return place.device(device);
         }
         NodeKind::Plugin(plugin) => Some(PartRef::Plugin(plugin)),
-        NodeKind::Synapse(id) => {
-            let mut all = whole.synapses.iter();
-            all.find(|part| part.id() == *id).map(PartRef::Synapse)
-        }
-        NodeKind::Engram(id) => {
-            let mut all = whole.engrams.iter();
-            all.find(|part| part.id() == *id).map(PartRef::Engram)
-        }
-        NodeKind::Kinesis(id) => {
-            let mut all = whole.kineses.iter();
-            all.find(|part| part.id() == *id).map(PartRef::Kinesis)
-        }
-        NodeKind::Glia(id) => {
-            let mut all = whole.glias.iter();
-            all.find(|part| part.id() == *id).map(PartRef::Glia)
-        }
-        NodeKind::NeuroNode(id) => {
-            let mut all = whole.neuronodes.iter();
-            all.find(|part| part.id() == *id).map(PartRef::NeuroNode)
-        }
+        _ => part,
     };
     let part = part.ok_or_else(|| {
         rusqlite::Error::ToSqlConversionFailure("one of its nodes is not in the library".into())
@@ -896,9 +943,8 @@ impl Place<'_> {
     }
 }
 
-/// The Vizlet's wires, then the `kept` ones whose two nodes are both still there.
-fn wires(transaction: &Transaction<'_>, item: &str, vizlet: &Vizlet, kept: &[WireRow]) -> Written {
-    let graph = &vizlet.graph;
+/// The wires of `graph`, then the `kept` ones whose two nodes are both still there.
+fn wires(transaction: &Transaction<'_>, item: &str, graph: &Graph, kept: &[WireRow]) -> Written {
     let of_graph = graph.wires().iter().map(|wire| {
         let (from_port, from_pin) = port(wire.from);
         let (to_port, to_pin) = port(wire.to);
