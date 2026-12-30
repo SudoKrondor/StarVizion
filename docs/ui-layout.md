@@ -168,7 +168,7 @@ The main window has two views, switched at the top left: **Library** (the landin
 - **One history for all Vizlets,** in the LIBRARY and the EDITOR. If the Vizlet's tab is open, it comes forward. The history
   has the last 500 steps and goes when StarVizion closes.
 - **What it takes back:** every change to a Vizlet, its graph and its window settings; the names and icons of devices; and
-  making, duplicating and deleting a Vizlet. A deleted one comes back with its picture, on if it was on, its tab closed.
+  making, duplicating and deleting a Vizlet; and one thing put back from a backup, though not everything at once (Refactor slice 37b). A deleted one comes back with its picture, on if it was on, its tab closed.
 - **One step** is one press of the mouse until it is let go, such as a whole drag, or one stay of the cursor in a text field.
 - **In a text field** the keys undo the typing there. They do nothing during a drag or while a question is open.
 - **Not in it:** folding, In use only and Filled only; where a window is dragged to on the desktop, though X and Y typed in
@@ -703,8 +703,11 @@ Colours are stored as `#RRGGBBAA` (D29); the picker hides that.
 
 - **Automatic:** how many of the backups StarVizion makes by itself are kept, 1 to 99, 7 at first.
 - **Back up now** makes one of the user's own. It is grey while one is being made, while nothing is saved, and while the user has made nothing.
-- **The list,** newest first: when, automatic or yours, and its size. One the user gave another name shows that name. Resting the pointer on a line says where the file is.
+- **The list,** newest first: when, automatic or yours, and its size. One the user gave another name shows that name. Resting the pointer on a line says where the file is, and a click opens it.
 - **One that could not be made** is said here and in Problems, with why.
+- **A backup opened** (*Refactor slice 37b, 2026-12-29*) takes the place of the settings in the dialog, with **‹ Back**. It lists the Vizlets, what is in the Library, and the names of devices as one line.
+  Each has **Put back**, or **Put back a copy** if it is still there. What was put back, or why it was not, is said above the list.
+- **Put everything back…** asks on the same page. The dialog cannot be closed until it is done. The tabs of Vizlets that are in the backup too stay open.
 
 Opened from the settings gear in the top bar: Vizlet storage folder (default: StarVizion's per-user application data folder), HoloFrame storage folder, keyboard capture opt-in (off by default, [D5](DECISIONS.md#d5-keyboard-capture-is-opt-in)), theme, default node opacity, and an attribution name that appears as the `author` field in new Vizlet files. Grid snapping and alignment guides, which served the old editor's canvas, are dropped (*Alan, 2026-12-04*); Vizlets do not snap on the desktop ([Vizlets and the Node System](vizlet-and-node-system.md#user-interaction-with-a-live-vizlet)).
 

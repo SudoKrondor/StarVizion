@@ -1,12 +1,13 @@
 //! The Settings dialog, opened with the gear (D62), and what it sets: the theme and the moving
 //! dashes, and how loud sounds are, with the mute of the top bar (D105). Kept in `settings.json`, outside the database (D77), with the colour picker's palette
 //! (Refactor 7c).
-//! It also shows the backups there are and makes one (D78).
+//! It also shows the backups there are, makes one, and shows what is in one to put it back (D78, `backup_page.rs`).
 
 use eframe::egui::{self, Color32, Id, Ui, vec2};
 use serde::{Deserialize, Serialize};
 use starvizion_model::{Backup, BackupKind, Rgba};
 
+use crate::backup_page::{self, Now, PageAction};
 use crate::backups::{BackupMaker, State};
 use crate::folders::Folders;
 use crate::settings_file::{self, LatestSave};
@@ -51,6 +52,16 @@ pub struct SettingsDialog {
     settings: AppSettings,
     save: LatestSave<AppSettings>,
     is_open: bool,
+    /// The user is asked whether to put everything back from the backup opened.
+    asks_about_everything: bool,
+}
+
+/// What was clicked that the app has to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingsAction {
+    BackUp,
+    /// Put back everything in the backup opened; the user has confirmed.
+    PutEverythingBack,
 }
 
 impl SettingsDialog {
@@ -69,6 +80,7 @@ impl SettingsDialog {
             settings,
             save: LatestSave::new(Ok(path), "settings"),
             is_open: false,
+            asks_about_everything: false,
         }
     }
 
@@ -97,44 +109,79 @@ impl SettingsDialog {
         self.is_open = true;
     }
 
-    /// Shows the dialog while it is open. A change applies at once and is saved. Returns whether a backup is to be made,
-    /// which it can be if `can_back_up`.
+    /// Shows the dialog while it is open: the settings, or the backup the user looks into. A change applies at once
+    /// and is saved. Returns what the app has to do.
     pub fn show(
         &mut self,
         context: &egui::Context,
         backups: &BackupMaker,
-        can_back_up: bool,
-    ) -> bool {
+        now: Now<'_>,
+    ) -> Option<SettingsAction> {
         if !self.is_open {
-            return false;
+            return None;
         }
         let before = self.settings.clone();
+        let state = backups.state();
+        let is_busy = state.opened.as_ref().is_some_and(|opened| opened.is_busy);
         let dialog = egui::Modal::new(Id::unique("settings"))
             // WHY: lighter than egui's own, so the theme picked is seen behind the dialog.
             .backdrop_color(Color32::from_black_alpha(50))
             .show(context, |ui| {
-                contents(ui, &mut self.settings);
-                let back_up = backups_section(ui, &mut self.settings, backups, can_back_up);
+                ui.set_width(WIDTH);
+                let action = if state.opened.is_some() {
+                    self.page(ui, &state, (backups, now))
+                } else {
+                    contents(ui, &mut self.settings);
+                    backups_section(ui, &mut self.settings, &state, (backups, now))
+                };
                 ui.add_space(8.0);
-                (ui.button("Close").clicked(), back_up)
+                let close = ui.add_enabled(!is_busy, egui::Button::new("Close"));
+                (close.clicked(), action)
             });
-        let (is_closed, back_up) = dialog.inner;
-        if is_closed || dialog.should_close() {
+        let (is_closed, action) = dialog.inner;
+        // WHY: while everything is put back a change made meanwhile would be lost, so the window waits.
+        if is_closed || (dialog.should_close() && !is_busy) {
             self.is_open = false;
+            self.asks_about_everything = false;
+            backups.close();
         }
         if self.settings == before {
-            return back_up;
+            return action;
         }
         if self.settings.theme != before.theme {
             self.settings.theme.apply(context);
         }
         self.save.save(self.settings.clone());
-        back_up
+        action
+    }
+
+    /// The backup the user looks into, in place of the settings.
+    fn page(
+        &mut self,
+        ui: &mut Ui,
+        state: &State,
+        with: (&BackupMaker, Now<'_>),
+    ) -> Option<SettingsAction> {
+        let opened = state.opened.as_ref()?;
+        let title = line_of(&opened.backup);
+        let asks = &mut self.asks_about_everything;
+        match backup_page::show(ui, (&title, opened), state.said.as_ref(), asks, with)? {
+            PageAction::PutEverythingBack => Some(SettingsAction::PutEverythingBack),
+            PageAction::Back => {
+                *asks = false;
+                with.0.close();
+                None
+            }
+        }
+    }
+
+    /// Everything was put back, or could not be: the question is answered.
+    pub fn everything_answered(&mut self) {
+        self.asks_about_everything = false;
     }
 }
 
 fn contents(ui: &mut Ui, settings: &mut AppSettings) {
-    ui.set_width(WIDTH);
     ui.heading("Settings");
     ui.add_space(6.0);
     ui.strong("Theme");
@@ -164,18 +211,21 @@ fn contents(ui: &mut Ui, settings: &mut AppSettings) {
     }
 }
 
-/// The backups, how many are kept, and the button for one of the user's own. Returns whether it was clicked.
+/// The backups, how many are kept, and the button for one of the user's own.
 fn backups_section(
     ui: &mut Ui,
     settings: &mut AppSettings,
-    backups: &BackupMaker,
-    can_back_up: bool,
-) -> bool {
+    state: &State,
+    (backups, now): (&BackupMaker, Now<'_>),
+) -> Option<SettingsAction> {
     let State {
         list,
         is_making,
         failed,
-    } = backups.state();
+        opened: _,
+        said,
+    } = state;
+    let can_back_up = now.can_save && now.has_something;
     ui.add_space(8.0);
     ui.strong("Backups")
         .on_hover_text(format!("They are in {}", backups.folder()));
@@ -184,7 +234,7 @@ fn backups_section(
         "StarVizion makes a backup on the first start of a day. This is how many of those it keeps: \
          when a new one is made, the oldest goes. Your own are never removed",
     );
-    let label = if is_making {
+    let label = if *is_making {
         "Backing up…"
     } else {
         "Back up now"
@@ -199,6 +249,7 @@ fn backups_section(
         let why = format!("⚠ The last backup was not made: {why}");
         ui.colored_label(ui.visuals().error_fg_color, why);
     }
+    backup_page::said(ui, said.as_ref());
     egui::ScrollArea::vertical()
         .id_salt("backups")
         .max_height(BACKUPS_HEIGHT)
@@ -207,12 +258,18 @@ fn backups_section(
             if list.is_empty() {
                 ui.weak("No backups yet.");
             }
-            for backup in &list {
-                ui.label(line_of(backup))
-                    .on_hover_text(backup.path.display().to_string());
+            for backup in list {
+                let line = ui.add(egui::Button::new(line_of(backup)).frame(false).truncate());
+                let line = line.on_hover_ui(|ui| {
+                    ui.label("Click to see what is in it and to put it back");
+                    ui.weak(backup.path.display().to_string());
+                });
+                if line.clicked() {
+                    backups.open(backup.clone());
+                }
             }
         });
-    clicked
+    clicked.then_some(SettingsAction::BackUp)
 }
 
 /// `2026-12-29 16:18 · automatic · 58 KB`, or the name the user gave the file in place of the time.

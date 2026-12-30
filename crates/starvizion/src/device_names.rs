@@ -43,6 +43,34 @@ impl DeviceNames {
         self.changed();
     }
 
+    /// Gives each device in `old`, out of a backup (D78), the names and the icon it has there in place of those it
+    /// has now. One without any there keeps today's, and so do all others. Returns how many devices that is.
+    pub fn take_over(&mut self, mut old: Vec<DeviceNaming>, table: &SignalTable) -> usize {
+        old.retain(|entry| !is_plain(entry));
+        // WHY: the very same ones first, so that one on another port does not get the names of one that is here.
+        old.sort_by_key(|entry| !self.has(&entry.device));
+        let mut done = Vec::new();
+        for entry in old {
+            let index = self.entry_of(&entry.device, table);
+            let index = match index.filter(|index| !done.contains(index)) {
+                Some(index) => {
+                    let now = &mut self.devices[index];
+                    (now.name, now.icon, now.signals) = (entry.name, entry.icon, entry.signals);
+                    index
+                }
+                None => {
+                    self.devices.push(entry);
+                    self.devices.len() - 1
+                }
+            };
+            done.push(index);
+        }
+        if !done.is_empty() {
+            self.changed();
+        }
+        done.len()
+    }
+
     /// Every name, if one changed since the last call: to be saved.
     pub fn take_changed(&mut self) -> Option<Vec<DeviceNaming>> {
         std::mem::take(&mut self.changed).then(|| self.devices.clone())
@@ -234,6 +262,11 @@ pub fn numbered(kind: SignalKind, number: NonZeroU16) -> String {
     }
 }
 
+/// How many of `devices` the user gave a name or an icon.
+pub fn named(devices: &[DeviceNaming]) -> usize {
+    devices.iter().filter(|entry| !is_plain(entry)).count()
+}
+
 /// Whether the user gave a device neither a name nor an icon.
 fn is_plain(entry: &DeviceNaming) -> bool {
     let mut signals = entry.signals.iter();
@@ -346,6 +379,58 @@ mod tests {
         assert_eq!(names.device_name(&left, &table), Some("Left"));
         assert!(names.has(&right));
         assert!(names.take_changed().is_some(), "to be saved");
+    }
+
+    #[test]
+    fn names_out_of_a_backup_replace_those_of_their_devices_only() {
+        let [left, right, throttle] = ["A1", "B2", "C3"].map(|serial| stick(Some(serial), "a"));
+        let table = table_of(&[&left, &right, &throttle]);
+        let mut names = DeviceNames::default();
+        names.devices_seen(&table);
+        names.set_device_name(&left, &table, "Left".to_owned());
+        names.set_signal_name(&left, AXIS, ONE, &table, "Roll".to_owned());
+        let backup = names.all().to_vec();
+        names.set_device_name(&left, &table, "Other".to_owned());
+        names.set_signal_name(&left, SignalKind::Button, ONE, &table, "Fire".to_owned());
+        names.set_device_name(&right, &table, "Right".to_owned());
+
+        assert_eq!(names.take_over(backup.clone(), &table), 1);
+
+        assert_eq!(names.device_name(&left, &table), Some("Left"));
+        assert_eq!(names.signal_name(&left, AXIS, ONE, &table), Some("Roll"));
+        let button = names.signal_name(&left, SignalKind::Button, ONE, &table);
+        assert_eq!(button, None);
+        assert_eq!(
+            names.device_name(&right, &table),
+            Some("Right"),
+            "it had none in the backup"
+        );
+        assert_eq!(names.all().len(), 3);
+
+        // On another computer it is a device the user has not had there.
+        let mut names = DeviceNames::default();
+        assert_eq!(names.take_over(backup, &SignalTable::default()), 1);
+        assert_eq!(names.all().len(), 1);
+    }
+
+    #[test]
+    fn alike_devices_get_each_its_own_names_out_of_a_backup() {
+        let (a, b) = (stick(None, "a"), stick(None, "b"));
+        let table = table_of(&[&a, &b]);
+        let mut names = DeviceNames::default();
+        names.set_device_name(&a, &table, "Left".to_owned());
+        names.set_device_name(&b, &table, "Right".to_owned());
+        let backup = names.all().to_vec();
+
+        // Only one of them was plugged in since.
+        let table = table_of(&[&b]);
+        let mut names = DeviceNames::default();
+        names.devices_seen(&table);
+        names.take_over(backup, &table);
+
+        assert_eq!(names.device_name(&b, &table), Some("Right"));
+        assert_eq!(names.device_name(&a, &table), Some("Left"));
+        assert_eq!(names.all().len(), 2);
     }
 
     #[test]

@@ -83,7 +83,7 @@ impl StarVizionApp {
     }
 
     /// Adds something new to the Library and shows it there. Returns whether it could.
-    fn add_saved(&mut self, saved: Saved) -> bool {
+    pub(super) fn add_saved(&mut self, saved: Saved) -> bool {
         let Ok(autosave) = &self.autosave else {
             self.library_panel.refuse(NOTHING_IS_SAVED.to_owned());
             return false;

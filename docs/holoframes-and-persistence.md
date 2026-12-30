@@ -53,7 +53,7 @@ This is deliberately whole-group, not per-member — a HoloFrame is the grouping
   the per-user config folder.
 - **After 0.5:** export and import to files, without serial numbers, and automatic and manual backups. *In 0.5 since 2026-12-26 (Krondor and Alan, D84).*
 - **Backups** (*Refactor slice 37a, 2026-12-29, [D78](DECISIONS.md#d78-after-05-export-import-and-backups)*): one on the first start of a day, and one whenever the user clicks **Back up now** in Settings.
-  Each is one `.svb` file, a zip with the database and the sound files it uses, in `backups` next to the database. Putting back is slice 37b.
+  Each is one `.svb` file, a zip with the database and the sound files it uses, in `backups` next to the database. One thing in it can be put back, or everything (slice 37b), from the same place.
 
 ## Vizlet Persistence
 

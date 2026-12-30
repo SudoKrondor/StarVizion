@@ -2,7 +2,9 @@
 //! templates, and the sound files used in it. It needs nothing beside it, so it can be kept anywhere.
 //!
 //! In it are `about.json`, `starvizion.db` and `sounds/`. A backup StarVizion made by itself says so in its name, and only
-//! those are ever removed.
+//! those are ever removed. [`OpenedBackup`] is one opened to put things back.
+
+mod opened;
 
 use std::collections::HashSet;
 use std::fmt;
@@ -18,6 +20,7 @@ use zip::write::SimpleFileOptions;
 
 use crate::database::copy_of_the_users;
 use crate::{DatabaseError, SoundFile};
+pub use opened::{BackupContents, OpenedBackup, ReadyDatabase, TakenItem};
 
 /// Raised when what is in a backup changes so that an older StarVizion cannot read it.
 const FORMAT: u32 = 1;
@@ -25,6 +28,9 @@ const ENDING: &str = "svb";
 const NAME: &str = "starvizion-backup-";
 const AUTOMATIC: &str = "-automatic";
 const TIME: &str = "%Y-%m-%d-%H%M%S";
+/// What is in the zip.
+const ABOUT: &str = "about.json";
+const DATABASE: &str = "starvizion.db";
 
 /// Where backups are made from, and where they go.
 #[derive(Debug, Clone)]
@@ -63,13 +69,19 @@ pub struct MadeBackup {
     pub missing_sounds: Vec<String>,
 }
 
-/// Why there is no backup.
+/// Why a backup was not made, or nothing put back from one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BackupError {
     /// The database could not be copied.
     Database(DatabaseError),
     /// A file could not be read or written.
     File { path: PathBuf, why: String },
+    /// The backup is not one, or something in it makes no sense.
+    Damaged(String),
+    /// The copy of the backup's database could not be used, as on a full disk.
+    NotRead(String),
+    /// A newer StarVizion made the backup.
+    Newer { version: String },
 }
 
 /// `about.json`.
@@ -214,9 +226,9 @@ impl Backups {
         let failed_here = failed(archive);
         let mut zip = ZipWriter::new(File::create(archive).map_err(&failed_here)?);
         let about = serde_json::to_vec_pretty(about).map_err(|error| failed_here(error.into()))?;
-        add(&mut zip, "about.json", &mut about.as_slice()).map_err(&failed_here)?;
+        add(&mut zip, ABOUT, &mut about.as_slice()).map_err(&failed_here)?;
         let mut database = File::open(copy).map_err(failed(copy))?;
-        add(&mut zip, "starvizion.db", &mut database).map_err(&failed_here)?;
+        add(&mut zip, DATABASE, &mut database).map_err(&failed_here)?;
         let mut missing = Vec::new();
         let mut sounds: Vec<String> = sounds.into_iter().collect();
         sounds.sort();
@@ -236,7 +248,7 @@ impl Backups {
                 }
                 Err(error) => return Err(failed(&path)(error)),
             };
-            add(&mut zip, &format!("sounds/{file}"), &mut sound).map_err(failed(&path))?;
+            add(&mut zip, &name_in_zip(&file), &mut sound).map_err(failed(&path))?;
         }
         let written = zip.finish().map_err(|error| failed_here(error.into()))?;
         written.sync_all().map_err(failed_here)?;
@@ -284,6 +296,11 @@ fn add(zip: &mut ZipWriter<File>, name: &str, from: &mut impl io::Read) -> io::R
     zip.flush()
 }
 
+/// Where a sound file is in the zip.
+fn name_in_zip(file: &SoundFile) -> String {
+    format!("sounds/{file}")
+}
+
 fn remove_if_there(path: &Path) -> io::Result<()> {
     match fs::remove_file(path) {
         Err(error) if error.kind() != ErrorKind::NotFound => Err(error),
@@ -305,6 +322,11 @@ impl fmt::Display for BackupError {
             BackupError::Database(error) => write!(f, "the database could not be copied: {error}"),
             BackupError::File { path, why } => {
                 write!(f, "{} could not be read or written: {why}", path.display())
+            }
+            BackupError::Damaged(why) => write!(f, "the backup is damaged ({why})"),
+            BackupError::NotRead(why) => write!(f, "the backup could not be read: {why}"),
+            BackupError::Newer { version } => {
+                write!(f, "a newer StarVizion made the backup, version {version}")
             }
         }
     }

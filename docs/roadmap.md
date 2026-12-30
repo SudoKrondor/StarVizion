@@ -10,7 +10,7 @@
 
 - **Pulling editor tabs off** onto other screens, so that an Engram, a Synapse and the Vizlet can be edited at the same time (Alan, 2026-12-23).
 - **HoloFrames**, with the list of HoloFrames a Vizlet belongs to.
-- **Export and import** (slice 36), and **backups** with putting single parts back (slice 37; making them is built, 37a, putting back is 37b). Section 1.6a says how Alan wants them.
+- **Export and import** (slice 36), and **backups** with putting single parts back (slice 37, built 2026-12-29). Section 1.6a says how Alan wants them.
 - **The real icon set** for devices and plugins. Alan has ideas and wants to look into what is available first (Alan, 2026-12-23).
 - **Maybe: a Vesicle node, and sharing values between Synapses again** (Alan, 2026-12-23). This is an idea, and Alan has not decided to build it.
   - The outputs in the app today are removed in slice 5, because Alan thinks sending out a value from a Synapse was probably the wrong idea. If sharing values comes back, it is designed again from the start.

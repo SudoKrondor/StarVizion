@@ -10,6 +10,7 @@
 
 mod app;
 mod arrangement;
+mod backup_page;
 mod backups;
 mod button_blocks;
 mod button_values;

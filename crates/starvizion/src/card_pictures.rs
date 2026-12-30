@@ -212,9 +212,16 @@ impl CardPictures {
         let id = id.into();
         // WHY: with none here, the database is asked once the card is in view. It still has the
         // picture if the item came back before the delete was saved.
-        let Some(Some(png)) = self.deleted.remove(&id) else {
-            return;
-        };
+        if let Some(Some(png)) = self.deleted.remove(&id) {
+            self.give(id, png, autosave);
+        }
+    }
+
+    /// Gives `id`, which was just handed over to be saved, the picture `png`, a PNG.
+    pub fn give(&mut self, id: impl Into<ItemId>, png: Vec<u8>, autosave: Option<&Autosave>) {
+        let id = id.into();
+        // WHY: it may be one deleted before, whose picture was kept apart.
+        self.deleted.remove(&id);
         if let Some(autosave) = autosave {
             autosave.picture_changed(id, png.clone());
         }

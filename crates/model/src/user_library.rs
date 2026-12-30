@@ -120,6 +120,17 @@ impl Saved {
         name.clone_into(of);
     }
 
+    /// Every Engram in it.
+    pub(crate) fn engrams_mut(&mut self) -> &mut [Engram] {
+        match self {
+            Saved::Vizlet(whole) => &mut whole.engrams,
+            Saved::Part(part) => match &mut **part {
+                Part::Engram(engram) => std::slice::from_mut(engram),
+                _ => &mut [],
+            },
+        }
+    }
+
     pub fn summary(&self) -> SavedSummary {
         SavedSummary {
             id: self.id(),
@@ -239,6 +250,20 @@ impl UserLibrary {
 
     pub fn remove(&mut self, id: ItemId) {
         self.saved.retain(|saved| saved.id != id);
+    }
+
+    /// `saved`, out of a backup (D78), as it can be added without changing anything here: as itself if it was deleted, else a copy.
+    /// A name that is taken gets a number.
+    pub fn as_new(&self, mut saved: Saved) -> Saved {
+        let name = self.free_name(saved.kind(), saved.name());
+        if self.get(saved.id()).is_none() {
+            saved.set_name(&name);
+            return saved;
+        }
+        match saved {
+            Saved::Vizlet(whole) => Saved::Vizlet(Box::new(whole.copy(&name))),
+            Saved::Part(part) => Saved::Part(Box::new(part.copy(&name))),
+        }
     }
 
     /// `base`, numbered if something of this kind has that name.

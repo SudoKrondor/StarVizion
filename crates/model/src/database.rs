@@ -22,8 +22,8 @@ use jiff::Timestamp;
 use rusqlite::{Connection, ErrorCode, OpenFlags, Row, TransactionBehavior};
 
 use crate::{
-    DeviceNaming, ItemId, Saved, SavedSummary, Template, TemplateSummary, VizletId, VizletSummary,
-    WholeVizlet,
+    DeviceNaming, ItemId, Saved, SavedSummary, SoundFile, Template, TemplateSummary, VizletId,
+    VizletSummary, WholeVizlet,
 };
 pub(crate) use for_backup::copy_of_the_users;
 use words::Word;
@@ -126,25 +126,51 @@ impl Database {
     ///
     /// If the file cannot be renamed. It is then still where it was.
     pub fn set_aside(path: &Path) -> Result<PathBuf, DatabaseError> {
-        let time = Timestamp::now().strftime("%Y-%m-%d-%H%M%S").to_string();
-        let aside = path.with_file_name(format!("starvizion-old-{time}.db"));
-        let beside = |file: &Path, end: &str| {
-            let mut name = file.as_os_str().to_owned();
-            name.push(end);
-            PathBuf::from(name)
+        let time = Timestamp::now().strftime("%Y-%m-%d-%H%M%S");
+        // WHY: two can be set aside in one second, and a rename would write over the first.
+        let aside = (1..)
+            .map(|number| match number {
+                1 => path.with_file_name(format!("starvizion-old-{time}.db")),
+                _ => path.with_file_name(format!("starvizion-old-{time}-{number}.db")),
+            })
+            .find(|aside| !aside.exists())
+            .expect("some number is free");
+        move_database(path, &aside)?;
+        Ok(aside)
+    }
+
+    /// Puts the database at `new` in the place of the one at `path`, neither of them in use, and returns where
+    /// the one from `path` is now, as [`Database::set_aside`] does. Both are on the same disk.
+    ///
+    /// # Errors
+    ///
+    /// If a file cannot be renamed. The one at `path` is then still there.
+    pub fn replace(path: &Path, new: &Path) -> Result<PathBuf, DatabaseError> {
+        let old = Database::set_aside(path)?;
+        let Err(error) = move_database(new, path) else {
+            return Ok(old);
         };
-        // WHY: SQLite keeps the newest changes in these two files beside the database. The
-        // database goes last, so if one fails it is still found and the user is asked again.
-        for end in ["-wal", "-shm", ""] {
-            let from = beside(path, end);
-            if !end.is_empty() && !from.exists() {
-                continue;
-            }
-            std::fs::rename(&from, beside(&aside, end)).map_err(|error| {
-                DatabaseError::Failed(format!("{} could not be renamed: {error}", from.display()))
+        match move_database(&old, path) {
+            Ok(()) => Err(error),
+            Err(second) => Err(DatabaseError::Failed(format!(
+                "{error}; and the database from before is still at {}: {second}",
+                old.display()
+            ))),
+        }
+    }
+
+    /// Removes the database at `path`, which is not in use.
+    ///
+    /// # Errors
+    ///
+    /// If a file of it cannot be removed.
+    pub fn remove(path: &Path) -> Result<(), DatabaseError> {
+        for file in files_of(path) {
+            std::fs::remove_file(&file).map_err(|error| {
+                DatabaseError::Failed(format!("{} could not be removed: {error}", file.display()))
             })?;
         }
-        Ok(aside)
+        Ok(())
     }
 
     /// Every Vizlet's name and whether it opens at start; none is loaded.
@@ -269,6 +295,25 @@ impl Database {
     /// The same of the database at `path`, which is not in use.
     pub(crate) fn sounds_used_in(path: &Path) -> Result<HashSet<String>, DatabaseError> {
         for_backup::sounds_used_in(path)
+    }
+
+    /// Gives every Engram whose sound file is a key in `new_names` the file it says.
+    pub(crate) fn rename_sounds(
+        &mut self,
+        new_names: &HashMap<String, SoundFile>,
+    ) -> Result<(), DatabaseError> {
+        let transaction = self.connection.transaction()?;
+        for_backup::rename_sounds(&transaction, new_names)?;
+        Ok(transaction.commit()?)
+    }
+
+    /// Checks that the file at `path`, which is not in use, is a database StarVizion made.
+    ///
+    /// # Errors
+    ///
+    /// If it is not, or cannot be read.
+    pub(crate) fn check_is_ours(path: &Path) -> Result<(), DatabaseError> {
+        for_backup::check_is_ours(path)
     }
 
     /// StarVizion's other databases in the same folder: the copies made before an upgrade, and those set aside.
@@ -403,6 +448,38 @@ impl Database {
         }
         failures
     }
+}
+
+/// The files of the database at `path` that are there: the two SQLite keeps the newest changes in, then the database.
+fn files_of(path: &Path) -> Vec<PathBuf> {
+    let mut files: Vec<PathBuf> = ["-wal", "-shm"]
+        .iter()
+        .map(|end| beside(path, end))
+        .filter(|file| file.exists())
+        .collect();
+    files.push(path.to_owned());
+    files
+}
+
+fn beside(path: &Path, end: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(end);
+    PathBuf::from(name)
+}
+
+/// Renames the database at `from`, which is not in use, to `to`.
+fn move_database(from: &Path, to: &Path) -> Result<(), DatabaseError> {
+    // WHY: the database goes last, so if one fails it is still found where it was.
+    for end in ["-wal", "-shm", ""] {
+        let file = beside(from, end);
+        if !end.is_empty() && !file.exists() {
+            continue;
+        }
+        std::fs::rename(&file, beside(to, end)).map_err(|error| {
+            DatabaseError::Failed(format!("{} could not be renamed: {error}", file.display()))
+        })?;
+    }
+    Ok(())
 }
 
 impl Changes {

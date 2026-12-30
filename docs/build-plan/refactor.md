@@ -312,6 +312,10 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/model/src/backup.rs`, `database/for_backup.rs` | `Backups`: makes today's or the user's own, removes the oldest automatic ones, lists them; `copy_of_the_users`: the database without the templates; `sounds_used` | 37a |
 | `crates/model/src/sound_folder.rs`, `autosave.rs` | `add_sound`: puts a file in the `sounds` folder, out of `take` in `sounds.rs`; `remove_unused_sounds`; `Autosave::save_now` | 37a |
 | `crates/starvizion/src/backups.rs`, `settings_dialog.rs`, `storage.rs`, `folders.rs` | `BackupMaker`: the thread that makes them, and the Problem about one that failed; `backups_section`, `AppSettings::backups_kept`; `clear_up`; `Folders::backups` | 37a |
+| `crates/model/src/backup/opened.rs` | `OpenedBackup`: a backup checked and opened, `contents`, `take` for one thing with its sounds, `take_everything`; `ReadyDatabase` | 37b |
+| `crates/model/src/database.rs`, `library.rs`, `user_library.rs` | `Database::replace`, `remove`, `check_is_ours`, `rename_sounds`; `Library::add_old` and `UserLibrary::as_new`: something as it once was, beside what is there | 37b |
+| `crates/starvizion/src/backup_page.rs`, `backups.rs`, `settings_dialog.rs` | The page about one backup; `Wanted`, `Taken`, `Opened`: what is asked of the thread and what it hands back; `SettingsAction` | 37b |
+| `crates/starvizion/src/app/put_back.rs`, `device_names.rs`, `card_pictures.rs` | Putting it where it goes; `start_over`: the app with another database; `DeviceNames::take_over`; `CardPictures::give` | 37b |
 
 ## Open questions
 
@@ -371,6 +375,20 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-29, slice 37b built, and with it all of 37. Krondor approved the sources and the picks. fmt, clippy and all tests pass, but for those that need a graphics card or measure, which were not run: nothing they draw was changed.
+  **Nobody has seen or used it in the app yet, on Linux or Windows.**
+  - Decided: "How things are put back" under [D78](../DECISIONS.md#d78-after-05-export-import-and-backups). `ui-layout.md` (Undo and Redo, Global Settings), `holoframes-and-persistence.md`, the roadmap and the plan's 1.6a follow. No new dependency and no upgrade of the database; StarCalc and `starvizion-provider-api` are not changed.
+  - "Done when", by tests: a deleted Vizlet comes back with the other one unchanged, with Undo, Redo and a restart, and everything comes back, also after a restart (`app.rs`); damaged, empty, foreign and newer backups are refused, and an older one is upgraded in a copy (`crates/model/tests/putting_back.rs`).
+  - "Must keep working", by tests: the one that saves while ten backups are made is unchanged; and when everything cannot be put back, the database from before is in use and is saved (`app.rs`). No test was changed or removed.
+  - Changed from 37a: `Database::set_aside` gives a second one in the same second a number. It would have written over the first.
+  - Found: section 2.2 of the plan still has 37 on the list of slices to stop and ask Alan about. The picks are Krondor's approval so far, for Alan to change.
+  - Not built, for Krondor and Alan to ask for: a button for a `.svb` that is somewhere else, and offering the newest backup when the database is damaged. A backup copied into `backups` by hand under its automatic name counts as one of this computer's.
+  - For 36: `OpenedBackup` shows how to read a zip from outside, and `add_sound` with `Engram::set_sound_file` how to bring its sounds in. An import always makes a copy (`Library::add_copy`), so it does not need `add_old`.
+  - For 35: a Cortex in the Library needs its line in a backup too. `UserLibrary::as_new`, `Saved::engrams_mut` and `backup_page.rs` go by `Saved` and `SavedKind`.
+  - **Next is 35,** Cortexes in the Library, by the order table. 42b still waits for Alan.
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan), neither done yet: the page in the four themes, with long names and in a small window; one thing put back, its picture on its card, and Ctrl+Z after Settings is closed; a sound put back that plays; everything put back while Vizlets are on, whose windows then follow the backup.
+    On Windows above all that last one, as a file still in use cannot be renamed there.
 
 - 2026-12-29, slice 37 split into 37a and 37b (Krondor), and 37a built. Krondor approved the sources, the new crates and the picks, and decided that a backup is one archive, `.svb`, with the sounds in it. fmt, clippy and all tests pass, but for those that need a graphics card or measure, which were not run: nothing they draw was changed.
   **Nobody has seen or used it in the app yet, on Linux or Windows.**
@@ -3346,9 +3364,9 @@ What holds for both (in 0.5 since 2026-12-26, D84; round 14 **(ours)**, as it ne
 **Produces:** one a day by itself, a limit the user sets, and a button for the user's own. Each is one `.svb` file with the database and its sounds ([D78](../DECISIONS.md#d78-after-05-export-import-and-backups)). Sound files nothing uses any more are cleared up at the start.
 **Done when:** a second start on the same day makes no second backup; and at the limit only the oldest automatic one goes, and the user's own ones stay.
 
-#### 37b. Putting back: **next**
+#### 37b. Putting back: built 2026-12-29, to be checked by hand
 
-**Today:** backups are made and listed in Settings, and nothing can be put back in the app. By hand: take `starvizion.db` and `sounds` out of the zip while StarVizion is closed.
+**Before:** backups were made and listed in Settings, and nothing could be put back in the app.
 **Produces:** what is in a backup, putting back one thing of it, and putting back everything.
 **Done when:** one deleted Vizlet can be put back without changing the others; everything can be put back; and a damaged backup, or one from a newer version, is refused with a clear message and changes nothing.
 **Depends on:** 37a.
@@ -3399,7 +3417,7 @@ What holds for all three:
 To settle: an Engram, a Kinesis or a Glia left outside, as `drop_rows_without_engram` then takes the Signals' rows off. It need not wait for Alan's answer on 42b, as D75 says what a copied Cortex takes along.
 **Depends on:** 34b.
 
-#### 35. Cortexes in the Library: todo
+#### 35. Cortexes in the Library: **next**
 
 **Today:** not built.
 **Found in 34c:** `WholeCortex` is a Cortex by itself with its parts, to be saved as one item with several nodes. `Document::paste` in `copy_paste.rs` puts one on a graph. `Copied` also has the names of what stayed behind.

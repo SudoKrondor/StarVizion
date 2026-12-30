@@ -9,6 +9,7 @@
 //! [`eframe::App::logic`], which runs even while the main window is minimised; a window is
 //! redrawn only when what it shows changed.
 
+mod put_back;
 mod user_library;
 
 use std::collections::{HashMap, HashSet};
@@ -28,6 +29,7 @@ use starvizion_model::{
 };
 use tracing::Level;
 
+use crate::backup_page::Now;
 use crate::backups::BackupMaker;
 use crate::card_pictures::{CardPictures, Shown};
 use crate::colour_picker;
@@ -50,7 +52,7 @@ use crate::per_second::PerSecond;
 use crate::plugins::{self, Control, Plugin, Plugins};
 use crate::problems::{self, InGraph};
 use crate::runtime::{Problem, Runtime};
-use crate::settings_dialog::SettingsDialog;
+use crate::settings_dialog::{SettingsAction, SettingsDialog};
 use crate::shell::{Drawer, RightTab, Shell, View};
 use crate::signal_table::SignalTable;
 use crate::sounds::{self, Sounds};
@@ -1294,6 +1296,7 @@ impl eframe::App for StarVizionApp {
         self.sync_pin_names();
         self.youtube.drain();
         self.window_actions(context);
+        self.put_back_from_backup(context);
         self.keep_loaded();
         self.keep_sounds();
         self.save_shown_and_names();
@@ -1367,11 +1370,20 @@ impl eframe::App for StarVizionApp {
             // the user may quit and mend the database.
             self.ask_about_database(ui.ctx());
         } else {
-            let can_back_up = self.autosave.is_ok() && self.has_something_of_the_users();
-            if (self.settings).show(ui.ctx(), &self.backups, can_back_up)
-                && let Ok(autosave) = &self.autosave
-            {
-                self.backups.make_own(autosave.save_now());
+            let now = Now {
+                library: &self.library,
+                user_library: &self.user_library,
+                can_save: self.autosave.is_ok(),
+                has_something: self.has_something_of_the_users(),
+            };
+            let asked = self.settings.show(ui.ctx(), &self.backups, now);
+            if let (Some(asked), Ok(autosave)) = (asked, &self.autosave) {
+                match asked {
+                    SettingsAction::BackUp => self.backups.make_own(autosave.save_now()),
+                    SettingsAction::PutEverythingBack => {
+                        self.backups.take_everything(autosave.save_now());
+                    }
+                }
             }
             if let Some(palette) = colour_picker::changed_palette(ui.ctx()) {
                 self.settings.set_palette(palette);
@@ -2717,6 +2729,227 @@ mod tests {
         bench.click("Back up now");
         bench.until(|app| app.backups.problem().is_none());
         assert!(bench.has_text("· yours ·"));
+    }
+
+    /// Everything about putting back.
+    impl Bench {
+        /// Makes a backup, and opens it on its page in Settings, which stays open.
+        fn look_into_a_new_backup(&mut self) {
+            self.click("⚙");
+            let before = self.app.backups.state().list.len();
+            self.click("Back up now");
+            self.until(|app| app.backups.state().list.len() > before);
+            self.open_own_backup();
+        }
+
+        /// Opens the newest backup of the user's own, with Settings open.
+        fn open_own_backup(&mut self) {
+            let line = self
+                .texts
+                .iter()
+                .find(|(text, _)| text.contains("· yours ·"));
+            let line = line.unwrap().0.clone();
+            self.click(&line);
+            self.until(|app| {
+                let opened = app.backups.state().opened;
+                opened.is_some_and(|opened| !opened.is_busy)
+            });
+            self.settle();
+        }
+
+        /// The dialog is centred again, a frame after what is in it changed its size.
+        fn settle(&mut self) {
+            for _ in 0..3 {
+                self.frame(Vec::new());
+            }
+        }
+
+        /// Clicks a button of the page, and waits until it is done. Returns what is said then.
+        fn put_back(&mut self, button: &str) -> Result<String, String> {
+            self.click(button);
+            self.until(|app| app.backups.state().said.is_some());
+            self.settle();
+            self.app.backups.state().said.unwrap()
+        }
+    }
+
+    #[test]
+    fn a_deleted_vizlet_out_of_a_backup_changes_no_other_and_is_undone_and_redone() {
+        let mut bench = Bench::new("app-put-back");
+        let other = bench.vizlet();
+        let id = bench.vizlet();
+        bench.click("+ Engram");
+        bench.press(Modifiers::NONE, Key::Enter);
+        bench.rename(id, "Gauge");
+        bench.look_into_a_new_backup();
+        assert!(bench.has_text("Put back a copy"), "both are still there");
+        bench.click("Close");
+        assert!(bench.app.backups.state().opened.is_none());
+        let whole = bench.app.library.whole_vizlet(id).unwrap();
+        bench.app.delete_vizlet(id);
+        bench.rename(other, "Gauge");
+        let others = bench.app.library.whole_vizlet(other).unwrap();
+
+        bench.click("⚙");
+        bench.open_own_backup();
+        let said = bench.put_back("Put back");
+        assert_eq!(said, Ok("\"Gauge 2\" is back, switched off.".to_owned()));
+        assert!(bench.has_text("✔ \"Gauge 2\" is back, switched off."));
+        assert!(!bench.app.windows.is_shown(id), "it was on");
+        assert_eq!(bench.app.library.whole_vizlet(other), Some(others.clone()));
+        bench.click("Close");
+
+        bench.app.go(Way::Undo);
+        assert!(!bench.app.library.has_vizlet(id));
+        bench.app.go(Way::Redo);
+        assert!(!bench.app.windows.is_shown(id));
+        bench.restart();
+        assert_eq!(bench.name(id).as_deref(), Some("Gauge 2"));
+        assert_eq!(bench.app.library.whole_vizlet(other), Some(others));
+        bench.app.open_in_editor(id);
+        bench.until(|app| app.library.vizlet(id).is_some());
+        let mut back = bench.app.library.whole_vizlet(id).unwrap();
+        back.vizlet.name = "Gauge".to_owned();
+        assert_eq!(back, whole);
+    }
+
+    #[test]
+    fn a_vizlet_that_is_still_there_gets_a_copy_beside_it_and_so_does_a_thing_in_the_library() {
+        let (mut bench, id) = Bench::with_a_saved_vizlet("app-put-back-copy");
+        let saved = bench.app.user_library.saved()[0].id;
+        bench.look_into_a_new_backup();
+        let whole = bench.app.library.whole_vizlet(id);
+
+        bench.put_back("Put back a copy").unwrap();
+        assert_eq!(bench.vizlets(), 2);
+        assert_eq!(bench.app.library.whole_vizlet(id), whole);
+        bench.click("Close");
+        bench.app.go(Way::Undo);
+        assert_eq!(bench.vizlets(), 1);
+
+        bench.app.backups.look();
+        bench.click("⚙");
+        bench.open_own_backup();
+        bench.app.backups.take(crate::backups::Wanted::Saved(saved));
+        bench.until(|app| app.user_library.saved().len() == 2);
+        assert!(bench.app.user_library.get(saved).is_some());
+        assert_eq!(bench.app.user_library.saved()[1].name, "Gauge 2");
+        bench.app.go(Way::Undo);
+        assert_eq!(bench.app.user_library.saved().len(), 1);
+    }
+
+    #[test]
+    fn everything_put_back_is_there_after_a_restart_and_what_was_is_in_a_backup() {
+        let mut bench = Bench::new("app-put-back-all");
+        let id = bench.vizlet();
+        bench.rename(id, "Before");
+        bench.look_into_a_new_backup();
+        bench.click("Close");
+        let since = bench.vizlet();
+        bench.rename(id, "After");
+
+        bench.click("⚙");
+        bench.open_own_backup();
+        bench.click("Put everything back…");
+        assert!(bench.has_text("Undo cannot take this back."));
+        bench.click("Cancel");
+        assert_eq!(bench.name(id).as_deref(), Some("After"));
+        bench.click("Put everything back…");
+        let said = bench.put_back("Put everything back");
+        assert_eq!(said, Ok("Everything in the backup is back.".to_owned()));
+
+        let check = |bench: &Bench| {
+            assert_eq!(bench.name(id).as_deref(), Some("Before"));
+            assert!(!bench.app.library.has_vizlet(since));
+            assert_eq!(bench.app.windows.shown(), [id], "as it was on then");
+            let open: Vec<VizletId> = bench.app.graph_editor.open_vizlets().collect();
+            assert_eq!(open, [id]);
+        };
+        check(&bench);
+        assert!(!bench.lit(Way::Undo));
+        assert!(bench.app.autosave.is_ok());
+        assert!(!bench.app.library_panel.template_vizlets().is_empty());
+        let data = bench.app.database_path.parent().unwrap().to_owned();
+        let left = std::fs::read_dir(&data)
+            .unwrap()
+            .map(|entry| entry.unwrap());
+        let left: Vec<_> = left.map(|entry| entry.file_name()).collect();
+        let is_old = |name: &std::ffi::OsString| name.display().to_string().contains("-old-");
+        assert!(!left.iter().any(is_old), "{left:?}");
+        bench.click("Close");
+        bench.restart();
+        check(&bench);
+
+        // What was there before is in the newest backup.
+        bench.app.backups.look();
+        bench.until(|app| app.backups.state().list.len() >= 2);
+        let list = bench.app.backups.state().list;
+        let own =
+            |backup: &&starvizion_model::Backup| backup.kind == starvizion_model::BackupKind::Own;
+        let newest = list.iter().find(own).unwrap().clone();
+        bench.app.backups.open(newest);
+        bench.until(|app| {
+            let opened = app.backups.state().opened.unwrap();
+            opened.contents.is_some()
+        });
+        let contents = bench.app.backups.state().opened.unwrap().contents.unwrap();
+        let mut names: Vec<_> = contents.vizlets.iter().map(|v| (v.id, &*v.name)).collect();
+        names.retain(|&(vizlet, _)| vizlet == id);
+        assert_eq!(names, [(id, "After")]);
+        assert_eq!(contents.vizlets.len(), 2);
+    }
+
+    #[test]
+    fn when_everything_cannot_be_put_back_all_stays_as_it_was_and_is_still_saved() {
+        let mut bench = Bench::new("app-put-back-fails");
+        let id = bench.vizlet();
+        bench.rename(id, "Before");
+        bench.look_into_a_new_backup();
+        bench.click("Close");
+        bench.rename(id, "After");
+        bench.click("⚙");
+        bench.open_own_backup();
+
+        // The database that was got ready is gone when it is to take the place of the other.
+        let backups = folders(bench.folder.file()).backups();
+        let maker = &bench.app.backups;
+        maker.take_everything(bench.app.autosave.as_ref().unwrap().save_now());
+        let database = backups.join("opened").join("starvizion.db");
+        for _ in 0..1000 {
+            // WHY: the app takes it only in a frame, and none is drawn here.
+            if bench.app.backups.state().list.len() >= 2 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        std::fs::remove_file(database).unwrap();
+        bench.until(|app| app.backups.state().said.is_some());
+
+        let said = bench.app.backups.state().said.unwrap().unwrap_err();
+        assert!(said.starts_with("Nothing was put back:"), "{said}");
+        assert_eq!(bench.name(id).as_deref(), Some("After"));
+        bench.rename(id, "Later");
+        bench.restart();
+        assert_eq!(bench.name(id).as_deref(), Some("Later"));
+    }
+
+    #[test]
+    fn a_damaged_backup_is_refused_on_its_page_and_changes_nothing() {
+        let mut bench = Bench::new("app-put-back-damaged");
+        let id = bench.vizlet();
+        let backups = folders(bench.folder.file()).backups();
+        std::fs::create_dir_all(&backups).unwrap();
+        std::fs::write(backups.join("Broken.svb"), "not a backup").unwrap();
+        bench.click("⚙");
+        bench.until(|app| !app.backups.state().list.is_empty());
+        bench.click("Broken · yours · 1 KB");
+        bench.until(|app| app.backups.state().said.is_some());
+        bench.settle();
+        assert!(bench.has_text("⚠ It was not opened: the backup is damaged"));
+        assert!(!bench.has_text("Put everything back"));
+        bench.click("‹ Back");
+        assert!(bench.has_text("Back up now") && !bench.has_text("It was not opened"));
+        assert!(bench.app.library.has_vizlet(id));
     }
 
     #[test]

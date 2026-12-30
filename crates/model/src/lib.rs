@@ -53,7 +53,10 @@ mod vizlet;
 
 pub use analysis::{Analysis, NeuroNodeMode};
 pub use autosave::{Autosave, Delays, Loaded, LoadedPicture, LoadedSaved, SaveStatus};
-pub use backup::{Backup, BackupError, BackupKind, Backups, MadeBackup};
+pub use backup::{
+    Backup, BackupContents, BackupError, BackupKind, Backups, MadeBackup, OpenedBackup,
+    ReadyDatabase, TakenItem,
+};
 pub use color::{ColorParseError, Rgba};
 pub use cortex::{WayIn, WayOut, WholeCortex};
 pub use database::{Database, DatabaseError, ReadSaved, ReadVizlet};

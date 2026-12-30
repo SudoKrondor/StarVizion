@@ -398,7 +398,7 @@ impl LibraryPanel {
 }
 
 /// The product's word for a kind.
-fn word_of(kind: SavedKind) -> &'static str {
+pub fn word_of(kind: SavedKind) -> &'static str {
     match kind {
         SavedKind::Vizlet => "Vizlet",
         SavedKind::Synapse => "Synapse",

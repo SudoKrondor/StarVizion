@@ -277,14 +277,29 @@ impl Library {
     /// Adds a copy of `whole`, called as it is or with the next number that is free. Returns it,
     /// to be saved.
     pub fn add_copy(&mut self, whole: &WholeVizlet) -> Vizlet {
-        let taken: Vec<String> = self
-            .vizlet_names()
-            .map(|(_, name)| name.to_owned())
-            .collect();
-        let copy = whole.copy(&free_name(&whole.vizlet.name, &taken));
+        let copy = whole.copy(&self.free_name_of_vizlet(&whole.vizlet.name));
         let vizlet = copy.vizlet.clone();
         self.load(copy);
         vizlet
+    }
+
+    /// Adds a Vizlet as it once was, out of a backup (D78), and changes none that is here: a deleted one is there
+    /// again as itself, and one that is still here gets a copy beside it. A name that is taken gets a number.
+    /// Returns it, to be saved.
+    pub fn add_old(&mut self, mut whole: WholeVizlet) -> Vizlet {
+        if self.has_vizlet(whole.vizlet.id()) {
+            return self.add_copy(&whole);
+        }
+        whole.vizlet.name = self.free_name_of_vizlet(&whole.vizlet.name);
+        let vizlet = whole.vizlet.clone();
+        self.load(whole);
+        vizlet
+    }
+
+    fn free_name_of_vizlet(&self, base: &str) -> String {
+        let names = self.vizlet_names();
+        let taken: Vec<String> = names.map(|(_, name)| name.to_owned()).collect();
+        free_name(base, &taken)
     }
 
     /// The Synapse, Engram, Kinesis, Glia, NeuroNode or plugin's node a node is, as it would be saved by

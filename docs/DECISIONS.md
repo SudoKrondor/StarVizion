@@ -2596,6 +2596,18 @@ kept on another disk or taken to another computer.
 - **There is no Delete** for the user's own. Resting the pointer on Backups in Settings says where they are.
 - **New crates:** `zip`, and on Windows `jiff-tzdb`, the time zones.
 
+**How things are put back** (*2026-12-29, Refactor slice 37b. Krondor approved the sources and the picks, which are ours, for Alan and Krondor to change*)
+
+- **A click on a backup** in Settings shows what is in it, on a page in the same dialog, so nothing more opens over the window ([D80](#d80-rules-for-the-whole-interface)).
+- **One thing never changes what is there.** A deleted Vizlet comes back as itself, switched off, and with a number if its name is taken. One that is still there gets a copy beside it. The same goes for the User Library. Undo takes it back.
+- **The names of devices** are one line. They take the place of today's names, icons and Signal names of the devices in that backup. A device that had neither a name nor an icon in it keeps today's, as putting names back could else only erase them. So do devices that are not in it. Undo takes it back.
+- **Everything** asks first, and makes a backup of now, kept like the user's own. If that fails, nothing is put back. The Vizlets that were on in the backup are on again. Undo does not take it back, and its steps from before are gone.
+- **The database that was replaced** is removed once the new one is open, as the backup of now has what is in it. Kept, it would also keep its sounds for good. If the new one cannot be opened, the one from before is in use again.
+- **A sound** whose name another file has by now gets a number, and its Engrams the new name.
+- **The backup is only read.** Its database is copied into `backups/opened`, and an older one is upgraded there. The folder goes when the backup is closed.
+- **Refused, with why, and nothing is changed:** a file that is no backup, a damaged one, one whose database StarVizion did not make (SQLite takes an empty file for a new database), and one of a newer format or database.
+- **Not built:** a button for a `.svb` that is somewhere else, as copying it into `backups` does the same; and offering the newest backup when the database is damaged.
+
 ## D79. Krondor decides the Linux side
 
 *Alan, 2026-12-24 (plan 1.7a).*
