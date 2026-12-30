@@ -1366,7 +1366,7 @@ of the next one replacing it at once.
 
 ## D57. A Text has a box: the window or its WrapWidth, its lines aligned and wrapped inside it; a setting a shape gains loads with its default
 
-*Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* Text becomes a Text box and a Text canvas ([D68](#d68-text-box-and-text-canvas)), and the size anchor becomes the Pivot on Kinesis ([D69](#d69-kinesis-placing-and-moving)). The box, its wrapping and alignment stand, for both. *Since Refactor slice 9 (2026-12-25)* Pivot X places the box and Lines grow decides up and down. *Since Refactor slice 12 (2026-12-27)* a Kinesis with Scroll long lines on turns the wrapping off while WrapWidth is 0: a line too long for the box goes by instead.
+*Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* Text becomes a Text box and a Text canvas ([D68](#d68-text-box-and-text-canvas)), and the size anchor becomes the Pivot on Kinesis ([D69](#d69-kinesis-placing-and-moving)). The box, its wrapping and alignment stand, for both. *Since Refactor slice 9 (2026-12-25)* Pivot X places the box and Lines grow decides up and down. *Since Refactor slice 12 (2026-12-27)* a Kinesis with Scroll long lines on turns the wrapping off while WrapWidth is 0: a line too long for the box goes by instead. *Reported by Alan as a fault, 2026-12-29:* that a turned Text wraps as if it were not turned. Refactor slice 45 changes it, once Alan has answered [three questions](decisions/Questions-for-Alan-45.md).
 
 *Krondor, 2026-12-21, trying the chat box: a long chat message ran off the Vizlet, and "left" set the text's start on
 its X and Y (the window's middle) where he expected the left edge, as in a word processor. Built by Claude,
