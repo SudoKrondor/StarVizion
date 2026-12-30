@@ -1366,7 +1366,7 @@ of the next one replacing it at once.
 
 ## D57. A Text has a box: the window or its WrapWidth, its lines aligned and wrapped inside it; a setting a shape gains loads with its default
 
-*Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* Text becomes a Text box and a Text canvas ([D68](#d68-text-box-and-text-canvas)), and the size anchor becomes the Pivot on Kinesis ([D69](#d69-kinesis-placing-and-moving)). The box, its wrapping and alignment stand, for both. *Since Refactor slice 9 (2026-12-25)* Pivot X places the box and Lines grow decides up and down. *Since Refactor slice 12 (2026-12-27)* a Kinesis with Scroll long lines on turns the wrapping off while WrapWidth is 0: a line too long for the box goes by instead. *Reported by Alan as a fault, 2026-12-29:* that a turned Text wraps as if it were not turned. Refactor slice 45 changes it, once Alan has answered [three questions](decisions/Questions-for-Alan-45.md).
+*Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* Text becomes a Text box and a Text canvas ([D68](#d68-text-box-and-text-canvas)), and the size anchor becomes the Pivot on Kinesis ([D69](#d69-kinesis-placing-and-moving)). The box, its wrapping and alignment stand, for both. *Since Refactor slice 9 (2026-12-25)* Pivot X places the box and Lines grow decides up and down. *Since Refactor slice 12 (2026-12-27)* a Kinesis with Scroll long lines on turns the wrapping off while WrapWidth is 0: a line too long for the box goes by instead. *Reported by Alan as a fault, 2026-12-29:* that a turned Text wraps as if it were not turned. Refactor slice 45 changes it, as [D106](#d106-turned-text-has-its-room-along-its-own-direction) says. That also changes the box of a Text that is not turned, with its pivot at the right end and WrapWidth 0.
 
 *Krondor, 2026-12-21, trying the chat box: a long chat message ran off the Vizlet, and "left" set the text's start on
 its X and Y (the window's middle) where he expected the left edge, as in a word processor. Built by Claude,
@@ -1891,6 +1891,13 @@ becomes a Text box.
   the anchors. Typed words do not: a Text box made from a canvas says "Text".
 - **The canvas formula is cleared** then in every Synapse the Engram reaches, unless another Text canvas reaches it too.
 
+**Like a paragraph** (*Alan, 2026-12-30, in [Answers-2026-12-30.md](decisions/Answers-2026-12-30.md)*): on a Text canvas a line that is too long wraps to the next one, Enter starts a new line, a
+long chat message continues on the line below its own start, and long lines do not scroll sideways by default. How that compares with what is built:
+
+- Wrapping, and no scrolling until Scroll long is set, are so already. So is a new line for each chat message.
+- **Below its own start** holds only with Lines align on Left. A new Text canvas starts on Centre. Whether that becomes Left is question 2 in [Questions-for-Alan-2026-12-30.md](decisions/Questions-for-Alan-2026-12-30.md).
+- **Enter** keeps the Canvas formula, as in the mockup, and a new line in it is written `"\n"`. A Text box takes one typed line. Alan is told, and can ask for Enter to make a new line while typing.
+
 **Replaces:** the one Text shape (D55 to D57). What D55 to D57 say about fonts, wrapping, alignment and Lines grow
 holds for both.
 
@@ -1912,7 +1919,8 @@ effect at 0, Leave the same way is a plain on/off setting, and in a chain the ef
 - **Fit / Pixels** has a button for X and for Y, on the Kinesis and on the property row: one setting in two places. Fit
   is the default, and its number box shows a percentage. In a formula 1 is still the edge. Switching converts a plain
   number so the drawing stays where it is.
-- The position stops at the Vizlet's edge (D42). Only copies, transitions and animations go past it.
+- The position stops at the Vizlet's edge (D42). Only copies, transitions and animations go past it. *Once a Synapse is smaller than the Vizlet (Refactor slice 47, not built),* its own edge counts, and nothing
+  it draws goes past that ([D108](#d108-a-synapse-has-a-drawing-size-of-its-own)).
 - Dropping a second Kinesis asks "Reset it to defaults?". Either way the second one goes.
 
 **Chosen for the plan:** a drawing from another Synapse turns around the Vizlet's centre; a formula is not converted
@@ -3311,6 +3319,10 @@ formulas.
 
 The database is not changed.
 
+**Copy to another Vizlet** (*Alan, 2026-12-30: 5A; Refactor slice 42b, not built yet*): what comes along is the nodes that were selected, with their settings and the wires between them, and **the device Signals that
+were wired into them. The device's node is added to the other Vizlet if it is not there,** so the copy works with the stick at once. An Engram, a Kinesis, a Glia or a plugin that was not selected stays behind. A
+copied Cortex keeps its own rule, that it takes only what is inside it ([D75](#d75-cortexes-folding-part-of-a-graph-away)).
+
 *Since 2026-12-29 (Refactor slice 34c):* a Cortex can be duplicated too, with the devices in it, and a Signal can be dropped on a grey name that nothing feeds
 ([D75](#d75-cortexes-folding-part-of-a-graph-away)).
 
@@ -3453,7 +3465,7 @@ Capsule * 24
   on the row, makes only the switch grey. Other lines, such as `Width = 60 + copy`, stay and are in the way of nothing.
 
 **One wire for buttons that are folded away** (*Krondor*), on a device's node: they all start at the line of their group, or of BUTTONS, and wires that lie on each other are drawn once. This changes
-[D64](#d64-a-device-is-one-node) for buttons: their rows fold away also with a wire, a single one too (*Krondor*). Axes, "In use only" and a missing device stay as they were.
+[D64](#d64-a-device-is-one-node) for buttons: their rows fold away also with a wire, a single one too (*Krondor*). Axes, "In use only" and a missing device stay as they were. *Alan agrees, 2026-12-30 (6A).*
 **A right-click on that wire** takes off every button it stands for, in one Undo (*Krondor*).
 
 **Measured** in a release build on Krondor's Linux computer, 24 round copies, all lit with an outer glow: 0.1 ms to work out a press, and 0.6 to 1.8 ms to draw them, 4.9 ms at worst, in windows of
@@ -3524,7 +3536,7 @@ In code: `crates/starvizion/src/button_blocks.rs` reads and writes the blocks, `
 
 ## D102. The Synapse node: one drop zone, and Copies that fold
 
-*Alan, 2026-12-29, in [Requests-2026-12-29.md](decisions/Requests-2026-12-29.md), with a picture; Krondor agrees. Built 2026-12-29, Refactor slice 41.*
+*Alan, 2026-12-29, in [Requests-2026-12-29.md](decisions/Requests-2026-12-29.md), with a picture; Krondor agrees. Built 2026-12-29, Refactor slice 41. Alan is fine with it as planned, also with Copies switching on by itself and staying folded when a whole stick's buttons are dropped (2026-12-30).*
 
 **Decided, for attaching**
 
@@ -3563,7 +3575,7 @@ In code: `crates/starvizion/src/button_blocks.rs` reads and writes the blocks, `
 
 ## D103. A gradient can lie over the whole Vizlet
 
-*Alan, 2026-12-29, in [Requests-2026-12-29.md](decisions/Requests-2026-12-29.md). Built 2026-12-29, Refactor slice 17d.*
+*Alan, 2026-12-29, in [Requests-2026-12-29.md](decisions/Requests-2026-12-29.md). Built 2026-12-29, Refactor slice 17d. Alan is fine with it as planned: with Vizlet the gradient does not turn with the shape, and all copies share the one gradient (2026-12-30).*
 
 **Asked for by Alan:** a bar that grows up or down from the centre of the Vizlet with a stick, and uncovers colours that stay in place: green in the centre, yellow further out, red at both ends.
 
@@ -3702,3 +3714,79 @@ In more detail (*ours*):
 - **Previews and Try it are silent,** as only the Vizlets' windows are asked for what is due (`Runtime::sounds_due`).
 
 **Changes:** that sounds are probably a node (D53).
+
+## D106. Turned text has its room along its own direction
+
+*Alan, 2026-12-29 and 2026-12-30, in [Requests-2026-12-29.md](decisions/Requests-2026-12-29.md#turned-text) and [Answers-2026-12-30.md](decisions/Answers-2026-12-30.md): 1A 2A 3A. Refactor slice 45, not built yet.*
+
+**Decided**
+
+- **A Text turned by its own Kinesis has the room along its own direction:** at Rotation -90 or 90 that is the Vizlet's height. Position X moves it only sideways, and Position Y only up and down.
+- **It stops at the Vizlet's edge,** as text that is not turned does, and vertical text too ([D107](#d107-text-has-a-direction-of-its-own)).
+- **Its lines change only when it passes 45 degrees,** so the words stay still while it rocks. A long text at a slant can stick out of the window, as before.
+- **It turns around the pivot:** in the centre like a windmill, at the left centre like a needle, and at the right centre like a needle held by its other end. So the right end works as a pivot also with Wrap Width 0. Alan wants to try it and see.
+- **A later Synapse turns it as one piece** and gives it no new lines. "What comes out of a Synapse is a picture. It is no longer text to be handled as text."
+
+**Ours, for Alan and Krondor to change**
+
+- **The right end does not conflict with stopping at the edge.** Held at its left end, a Text has the room from its pivot to the edge in front of it. Held at its right end it gets the room on the other side, where today it gets the whole Vizlet.
+- **That holds for text that is not turned as well,** or it would jump when it starts to turn. So with the pivot at the right end and Wrap Width 0, its words end at its Position.
+- The words touch the pivot of a needle only with Lines align on that side.
+
+**Open:** a later Synapse's Typewriter, Wave and Scroll long work on the letters of a text from an earlier one (D69, [D88](#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)). Whether they still should, now that a drawing
+is a picture, is question 3 in [Questions-for-Alan-2026-12-30.md](decisions/Questions-for-Alan-2026-12-30.md). Until Alan answers, they do.
+
+**Changes:** "a turned Text still wraps as if it were not turned" (D57), and what the right end of the pivot does to a Text (D69).
+
+## D107. Text has a direction of its own
+
+*Alan, 2026-12-29 and 2026-12-30, in [Requests-2026-12-29.md](decisions/Requests-2026-12-29.md#text-direction) and [Answers-2026-12-30.md](decisions/Answers-2026-12-30.md). Refactor slice 46, not built yet.*
+
+**Decided**
+
+- **Direction** is a setting of the text itself, on the Text box and the Text canvas, with an In Synapse switch. A row of five picture buttons: Horizontal (the default), upside down, vertical reading up, vertical reading down, and
+  vertical upright, with the letters not turned and stacked from top to bottom.
+- **The pivot does not matter for how the text is turned.** Direction turns it in its own place.
+- Vertical text has the Vizlet's height as the room for a line, wraps there and stops at the edge. Wrap Width and Lines align follow the text's own direction. Several lines are side by side.
+- What was filled in for Lines grow, Upright, Scroll long lines, Wave, a Kinesis on top of the direction, and the names in formulas, as slice 46 in the [refactor brief](build-plan/refactor.md) has it.
+
+**Ours, for Alan and Krondor to change**
+
+- **Upside down** is horizontal text turned half round: the letters stand on their heads, the line runs to the left and the next line is above. Left means the right side. A long line that goes by comes in at the left. In formulas it is `UpsideDown`.
+- **Kept as two parts:** the way the line runs and the way the letters are turned. The five buttons are mixes of the two.
+
+| Direction | The line runs | The letters | The next line |
+|---|---|---|---|
+| `Horizontal` | right | upright | below |
+| `UpsideDown` | left | turned half round | above |
+| `Up` | up | turned left | to the right |
+| `Down` | down | turned right | to the left |
+| `Upright` | down | upright | to the left |
+
+**An idea of Alan's for later, not for slice 46:** the two parts as two settings, with the buttons as ready-made mixes. Slice 46 has to leave room for it.
+
+**Open:** whether Pivot Y still says which part of a vertical Text sits at its Position, as Pivot X does for a horizontal one. It is question 1 in [Questions-for-Alan-2026-12-30.md](decisions/Questions-for-Alan-2026-12-30.md).
+
+## D108. A Synapse has a drawing size of its own
+
+*Asked for by Krondor, 2026-12-29 ([the request](decisions/Requests-2026-12-29.md#a-synapse-smaller-than-the-vizlet)); Alan agrees, 2026-12-30 ([Answers-2026-12-30.md](decisions/Answers-2026-12-30.md)): 4A. Refactor slice 47, not built yet.*
+
+**Decided**
+
+- **A Synapse has a width, a height, an X and a Y** inside the Vizlet. It is as large as the Vizlet until that is changed, never larger, and never less than 1 pixel each way (Krondor). Several can be side by side or on top of each other.
+- **An anchor says which point of the Synapse X and Y place** (Krondor, 2026-12-30): its middle, a corner or the middle of a side. That point stays in place when the size changes.
+- **They are on the Synapse, in a section that folds** (Alan). Everything comes together there, so it knows its own drawing size and does not look for it elsewhere. The NeuroNode stays as it is.
+- **Nothing the Synapse draws goes past its area** (Alan): shapes too, and effects that move things over the edge, such as Wave, Shake and Typewriter.
+- **A size with an X and a Y, not a margin** (Krondor, 2026-12-30, on Alan's question about one). A margin implies that everything is centred in the Vizlet's window. An X, a Y and a size let the user put things anywhere in it.
+
+**What it solves,** in Krondor's example: with Scroll long on, a long chat line runs from one edge of the Vizlet to the other, over both sides of the frame the chat is in.
+
+![A long chat line runs past both sides of its frame](decisions/chat-past-its-frame-2026-12-30.png)
+
+**Ours, for Alan and Krondor to change**
+
+- **The section is called "Drawing size and place",** after Alan's word "drawing size", as X and Y are in it too. Folded, it says "whole Vizlet" until something is changed.
+- **In Fit the edge is the edge of the Synapse's own area** (Alan's Claude's suggestion). Only the Synapse's own size and place are measured in the Vizlet.
+- **The anchor is nine dots,** as the Pivot of a Kinesis has, and starts in the middle. It is a plain choice, which Signals and formulas do not change.
+
+The rest of what was filled in is with slice 47 in the [refactor brief](build-plan/refactor.md).

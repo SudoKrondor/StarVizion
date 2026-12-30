@@ -323,15 +323,15 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 
 ## Open questions
 
-**All that wait for Alan are in one file since 2026-12-29:** [Questions-for-Alan-2026-12-29.md](../decisions/Questions-for-Alan-2026-12-29.md), 1 to 3 for slices 45 and 46, 4 for slice 47, 5 for slice 42b, and 6 on wired buttons that fold away (40a).
+**Three wait for Alan since 2026-12-30,** in [Questions-for-Alan-2026-12-30.md](../decisions/Questions-for-Alan-2026-12-30.md):
 
-**On buttons (slices 38 to 40b):** Krondor approved them on 2026-12-28. 38, 39a, 39b, 40a and 40b are built. 40a and 40b change what a user sees on a Synapse, as 39b did, so Alan may want a say: of 40a, answers 2, 3 and 5 are the ones to show Alan, and that wired buttons now fold away on a device's node (D64 was Alan's).
+1. What the Pivot still does for vertical text. Slice 46 waits for it.
+2. Whether a new Text canvas starts with Lines align on Left ([D68](../DECISIONS.md#d68-text-box-and-text-canvas)). No slice waits for it, and none has it yet.
+3. Whether a later Synapse's Typewriter, Wave and Scroll long still work on the letters of a text from an earlier one ([D106](../DECISIONS.md#d106-turned-text-has-its-room-along-its-own-direction)). They do until Alan answers, and no slice waits for it.
 
-**On copying a node to another Vizlet (slice 42b):** one question for Alan, in [Questions-for-Alan-42.md](../decisions/Questions-for-Alan-42.md): what comes along that was not selected.
+None on turned text (45), a Synapse's own size (47), copying to another Vizlet (42b) and wired buttons that fold away (40a) any more: Alan answered all six on 2026-12-30, in [Answers-2026-12-30.md](../decisions/Answers-2026-12-30.md).
 
-**On turned text (slice 45):** three questions for Alan, in [Questions-for-Alan-45.md](../decisions/Questions-for-Alan-45.md): whether it stops at the window's edge along its own length, when its lines change while it turns, and whether a later Synapse's turn wraps it again. Text direction (slice 46) waits for the same answers and adds no question.
-
-**On a Synapse with a size of its own (slice 47):** Krondor answered on 2026-12-29 that it can be moved too. One question for Alan: where the four numbers go on the node.
+**On buttons (slices 38 to 40b):** Krondor approved them on 2026-12-28, and all are built. They change what a user sees on a Synapse, as 39b did, so Alan may want a say in answers 2, 3 and 5 of 40a. That wired buttons fold away on a device's node is settled (Alan, 2026-12-30).
 
 None on triggers (slices 43a and 43b, both built) any more: Krondor answered them on 2026-12-29 ([D104](../DECISIONS.md#d104-triggers-sound-and-a-plugin-that-reacts-to-an-event), [D94](../DECISIONS.md#d94-super-chats-and-memberships-take-turns-and-super-chats-are-in-the-chat-history)). None on sound (44a and 44b, both built) either ([D105](../DECISIONS.md#d105-a-sound-is-an-engram-and-its-file-is-starvizions-own-copy)).
 
@@ -364,9 +364,9 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 | 11 | 20 Copies | 23f Width and Height lock, then 24 Grids | 17a to 17c Gradient |
 | 12 | 14 Plugin items | 25a Synapse editor: tab, live values, preview | 18a, 18b, 18d, 18e, then 18c Glow and blur |
 | 13 | 21 Chat history | 25b Synapse editor: StarCalc, then 25c: All formulas, Try it, then 22c `spin()`, then 26c New Vizlets easy to find | 19 Blend modes and the rest |
-| 13a | 38 Duplicate a node, then 39a Released and Pressed, then 39b When pressed, then 40a One look for many buttons, then 40b Each button its own place and shape, then 41 One drop zone, and Copies that fold, then 17d Gradient over the Vizlet, then 42a Save to Library in the node's menu, then 43a Triggers, then 43b A trigger only for some Super Chats, then 44a The Audio Engram, then 44b An event plays it; 42b Copy to another Vizlet once Alan has answered | | |
+| 13a | 38 Duplicate a node, then 39a Released and Pressed, then 39b When pressed, then 40a One look for many buttons, then 40b Each button its own place and shape, then 41 One drop zone, and Copies that fold, then 17d Gradient over the Vizlet, then 42a Save to Library in the node's menu, then 43a Triggers, then 43b A trigger only for some Super Chats, then 44a The Audio Engram, then 44b An event plays it, then 42b Copy to another Vizlet | | |
 | 14 | 34a Making a Cortex, then 34b The closed box, then 34c Copying a Cortex | 29 Templates | 37a Making backups, then 37b Putting back |
-| 15 | 35 Cortexes in the Library | 30 New from template, then 47 A Synapse with a size and place of its own, then, once Alan has answered, 45 Turned text and 46 Text direction | 32 Twitch |
+| 15 | 35 Cortexes in the Library | 30 New from template, then 47 A Synapse with a size and place of its own, then 45 Turned text and 46 Text direction | 32 Twitch |
 | 16 | 31 HoloFrames | 36 Export and import | |
 
 **Only when running a row side by side:**
@@ -385,6 +385,13 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-30, Alan's answers recorded ([Answers-2026-12-30.md](../decisions/Answers-2026-12-30.md)). Only documents changed.
+  - Decided: [D106](../DECISIONS.md#d106-turned-text-has-its-room-along-its-own-direction) (turned text), [D107](../DECISIONS.md#d107-text-has-a-direction-of-its-own) (text direction) and [D108](../DECISIONS.md#d108-a-synapse-has-a-drawing-size-of-its-own) (a Synapse's drawing size).
+    What a copy takes along is in [D97](../DECISIONS.md#d97-a-node-can-be-duplicated-and-a-signal-dropped-on-another-takes-its-place). 17d, 41 and 40a's folded buttons are confirmed.
+  - New for 45: the right end of the pivot, which also changes a Text that is not turned. New for 46: upside down as a fifth direction, kept as two parts. New for 47: the section's name, and that everything is cut at the edge.
+  - 42b, 45 and 47 wait for nobody. 46 has one question left, on the pivot.
+  - **Next is 42b,** as round 13a comes before round 15 in the order table, then 30.
 
 - 2026-12-29, slice 35 built. Krondor approved the sources and the six picks. fmt, clippy and all tests pass, but for those that need a graphics card or measure, which were not run: how pictures are drawn was not changed.
   **Nobody has seen or used it in the app yet, on Linux or Windows.**
@@ -3208,17 +3215,17 @@ No new dependency, no change to `starvizion-provider-api`.
 **Done when:** a node saved from its menu is in the Library, and there after a restart; Undo takes it back; and the user can tell that it is saved while the right pane is folded.
 **Depends on:** 38.
 
-#### 42b. Copying a node to another Vizlet: blocked, waits for Alan
+#### 42b. Copying a node to another Vizlet: **next**
 
 *Asked for by Alan, 2026-12-29, with 42a.*
 
 **Today:** something goes to another Vizlet by way of the Library, one item at a time and without its wires.
 **Produces:** Copy in the node's menu and Ctrl+C, and Paste by a right-click on empty graph and Ctrl+V, in the same Vizlet or another. What is pasted has the settings, formulas, switches and folds of what was copied, a free name, the wires between the nodes copied together, and no link to the original (D44).
+**What comes along that was not selected** (Alan, 2026-12-30, [D97](../DECISIONS.md#d97-a-node-can-be-duplicated-and-a-signal-dropped-on-another-takes-its-place)): the device Signals wired into what was copied, with the device's node if the other Vizlet does not have it. An Engram, a Kinesis, a Glia or a plugin stays behind.
 **Not for** a Device, a NeuroNode and the Vizlet node, as for Duplicate **(ours)**.
 **Removes or replaces:** Nothing.
 **Must keep working:** Ctrl+C and Ctrl+V in a text field, a formula or the Multiplier box. Duplicate. The menu on a node's name. A right-click on a pin or a wire.
-**Done when:** a Synapse with its Engram, Kinesis and Glia is copied in one Vizlet and pasted into another, looks the same there, and changing one does not change the other; one Undo takes the paste back; and it is there after a restart.
-**Waits for:** Alan's answer in [Questions-for-Alan-42.md](../decisions/Questions-for-Alan-42.md).
+**Done when:** a Synapse with its Engram, Kinesis and Glia is copied in one Vizlet and pasted into another, looks the same there, and changing one does not change the other; it follows the stick at once, in a Vizlet that had no node for that device and in one that had; one Undo takes the paste back; and it is there after a restart.
 **For the plan of this slice:**
 - **Since 34c most of it is there, for a Cortex:** Ctrl+C and Ctrl+V, both menus and the text on the clipboard (`graph_editor/copy_paste.rs`), and copying nodes to another graph with the wires between them (`Originals::copy_to` in `duplicate.rs`). Left are what is copied for loose nodes, and the line that now says they cannot be (`NOT_LOOSE`).
 - **A pasted Synapse may draw nothing.** A NeuroNode is not copied, and a new Vizlet has none, so "looks the same there" needs a rule for where the drawing goes: to settle in the plan, with Krondor.
@@ -3294,59 +3301,75 @@ How it works is under "How a trigger is built" in [D104](../DECISIONS.md#d104-tr
 How it works is under "How an event plays it" in [D105](../DECISIONS.md#d105-a-sound-is-an-engram-and-its-file-is-starvizions-own-copy).
 **Depends on:** 43a, 44a.
 
-#### 45. Turned text: blocked, waits for Alan
+#### 45. Turned text: todo
 
 *Reported by Alan, 2026-12-29, with [two screenshots](../decisions/Requests-2026-12-29.md#turned-text). Its place, in round 15 after 30, is **(ours)**: it is a fault in what is built, and nothing waits for it.*
 
 **Today:** a Text's box is worked out along the window's width, as if the Text were not turned (D57), and turned with it afterwards. At Rotation -90 in a 200 x 200 Vizlet, Position X at -80 % puts the pivot 80 pixels to the left, the box is held inside the window, so its middle is 80 pixels right of the pivot, and the turn makes that 80 pixels up. In a 30 x 200 Vizlet the words wrap at 30. With Wrap Width 0, Pivot X at 1 gives the same box as 0; only towards -1 does it change anything.
-**Produces:** a Text turned by its own Kinesis has its box along its own direction. At -90 and 90 that is the window's height, and the pivot's Y is what places the box along it.
-**Removes or replaces:** "A turned Text still wraps as if it were not turned" in D57.
-**Must keep working:** A Text that is not turned, to the pixel. Scale, also mirrored: its words stay in the window. Alignment, Lines grow and Wrap Width. Copies wrap alike, and `OffsetX` and `OffsetY` take them past the edge. Scroll long lines, which goes along the turned Text from edge to edge **(ours)**. The templates.
-**Done when:** at Rotation -90 "Pitch: 0%" reads upwards on one line in a 30 x 200 Vizlet; changing Position X moves it only sideways, in that one and in a 200 x 200 one; the same at 90; and what Alan answers to the three questions.
-**Waits for:** Alan's answers in [Questions-for-Alan-45.md](../decisions/Questions-for-Alan-45.md). Two of the suggestions conflict with what stands: "as with a Bar" with the box that stops at the window's edge (D57), and a later Synapse's turn with "a drawing from another Synapse turns as one piece" (D69, Alan's own).
-**For the plan of this slice:** it is all in `place_text` and `text_box` in `crates/starvizion/src/vizlet_picture.rs`, which get only the pivot's X and the window's width. `LineScroll` is in the Text's own directions already, before the turn, so it needs only other edges. No setting is added, so the database needs no upgrade. Record the answers in a new decision, with a line in D57 and, if 3 is B, in D69.
+**Produces** ([D106](../DECISIONS.md#d106-turned-text-has-its-room-along-its-own-direction)): a Text turned by its own Kinesis has its box along its own direction. At -90 and 90 that is the window's height, and the pivot's place up and down is what places the box along it.
+- It stops at the window's edge, as text that is not turned does (Alan, 1A).
+- Its box changes only as it passes 45 degrees (Alan, 2A).
+- A later Synapse turns it as one piece, without new lines (Alan, 3A).
+- **The right end works as a pivot too** (Alan), also with Wrap Width 0: a needle held by its other end, whose room is on the other side of the pivot. The centre is a windmill and the left end a needle. Alan wants to try it and see.
+
+**Removes or replaces:** "A turned Text still wraps as if it were not turned" in D57. For a Text that is not turned **(ours)**: with Wrap Width 0 and the pivot at the right end, its box is no longer the whole window but ends at its position, so that nothing jumps when it starts to turn.
+**Must keep working:** Any other Text that is not turned, to the pixel. Scale, also mirrored: its words stay in the window. Alignment, Lines grow and Wrap Width. Copies wrap alike, and `OffsetX` and `OffsetY` take them past the edge. Scroll long lines, which goes along the turned Text from edge to edge **(ours)**. The templates.
+**Done when:** at Rotation -90 "Pitch: 0%" reads upwards on one line in a 30 x 200 Vizlet; changing Position X moves it only sideways, in that one and in a 200 x 200 one; the same at 90; with the position in the middle, a Text turns like a windmill, and like a needle from either end, through a whole turn and with Wrap Width 0; its lines stay the same while it rocks between -45 and 45; and a later Synapse that turns it changes no line.
+**For the plan of this slice:** it is all in `place_text` and `text_box` in `crates/starvizion/src/vizlet_picture.rs`, which get only the pivot's X and the window's width. `LineScroll` is in the Text's own directions already, before the turn, so it needs only other edges. No setting is added, so the database needs no upgrade.
+- **The right end:** `text_box` pushes a box that starts left of the window back in, and cuts off one that ends right of it. That is why the right end gives the whole window. Cutting at both edges while Wrap Width is 0 gives the needle, but also moves a Text whose pivot is in the middle and whose position is left of it. To settle with Krondor.
+- **Upside down counts too:** between 135 and 225 degrees the room in front of the pivot is on the other side, so the box needs the direction and not only which side is longer.
+- Lines align starts on Centre, which leaves a gap between a needle's pivot and its words. That is as it should be: Left or Right closes it.
+
 **Depends on:** 12, 20.
 
-#### 46. Text direction: blocked, waits for 45
+#### 46. Text direction: todo, one question for Alan
 
 *Asked for by Alan, 2026-12-29 ([the request](../decisions/Requests-2026-12-29.md#text-direction)). Its place, after 45, is **(ours)**: both need a Text's box along a direction other than the window's width.*
 
 **Today:** a Text is horizontal. Only a Kinesis can turn it.
-**Produces:** a row **Direction** on a Text box and a Text canvas, with their other text settings: four picture buttons, and an In Synapse switch.
-- **Horizontal,** the default. **Vertical reading up,** letters turned left. **Vertical reading down,** letters turned right. **Vertical upright,** letters not turned, stacked from top to bottom.
+**Produces** ([D107](../DECISIONS.md#d107-text-has-a-direction-of-its-own)): a row **Direction** on a Text box and a Text canvas, with their other text settings: five picture buttons, and an In Synapse switch.
+- **Horizontal,** the default. **Upside down** (Alan, 2026-12-30), horizontal text turned half round. **Vertical reading up,** letters turned left. **Vertical reading down,** letters turned right. **Vertical upright,** letters not turned, stacked from top to bottom.
 - The room for a line of vertical text is the window's height. Wrap Width and Lines align follow the Text's own direction: reading up, Left is the bottom; reading down and upright, the top.
 - Several lines are side by side: reading up, the next is to the right; reading down and upright, to the left.
 - Position X moves it only sideways, and Position Y only up and down.
+- It is turned in its own place: the Kinesis's pivot does not matter for that (Alan, 2026-12-30). It stops at the window's edge (Alan, 1A of 45).
 
-**Filled in (ours), told to Alan in the reply to the request:**
+**Filled in (ours). Alan is fine with it, but for the pivot, which is open, and what is said of upside down, which is new:**
 - Lines grow says which line stays put, as now; its options keep their names, and the arrows on its buttons turn with the direction.
-- Pivot Y places the box of a vertical Text along its length and Pivot X does nothing; for a horizontal one it stays the other way round (D69).
+- Pivot Y places the box of a vertical Text along its length and Pivot X does nothing; for a horizontal one it stays the other way round (D69). *Open, see below.*
+- Upside down: the line runs to the left and the next one is above. Left is the right side, and a line that goes by comes in at the left.
 - Upright: each letter centred in its column, a space is a gap, words are kept whole where they fit.
 - Scroll long lines goes along the Text: reading up a line comes in at the top, reading down and upright at the bottom. Wave moves letters across the line, so from side to side.
 - A Kinesis's Rotation goes on top of the direction.
-- In formulas `Direction`, with `Horizontal`, `Up`, `Down`, `Upright`: the sixth kind of setting picked from a list on an Engram (D66).
+- In formulas `Direction`, with `Horizontal`, `UpsideDown`, `Up`, `Down`, `Upright`: the sixth kind of setting picked from a list on an Engram (D66).
 
 **Removes or replaces:** Nothing. "Pivot Y does nothing" for a Text (D69) holds only for a horizontal one.
-**Must keep working:** Every Text there is, to the pixel. Typewriter, Fade in, Slide in, gradients, glows, faked bold and italic, on all four. Copies, each with its own direction in the Multiplier box. The Engram editor's preview and the Library's cards. Changing between Text box and Text canvas keeps the direction.
-**Done when:** in a 30 x 200 Vizlet "Pitch: 0%" is on one line in each of the three vertical directions, with no Kinesis; a long text wraps at 200 and its next line is on the right side; Left, Centre and Right are at the right end; `Direction = VizletHeight > VizletWidth ? Up : Horizontal` turns it when the window is resized; and it is there after a restart and in a duplicate.
-**Waits for:** Alan's answers in [Questions-for-Alan-45.md](../decisions/Questions-for-Alan-45.md). Its question 1, whether a Text stops at the window's edge along its own length, counts here for Position Y.
-**For the plan of this slice:** up and down can be laid out as now and turned by a quarter. Upright cannot: egui lays out rows only, so the letters of a laid-out line have to be put under each other, about where `lettered` in `crates/render/src/layer.rs` moves them. `scroll_lines` and `Letters::drop` move along X and Y of the row. `reach` in `vizlet_picture.rs` has to know the direction, or previews and cards cut a vertical Text off. The database needs a column, Horizontal on every Text there is.
+**Must keep working:** Every Text there is, to the pixel. Typewriter, Fade in, Slide in, gradients, glows, faked bold and italic, on all five. Copies, each with its own direction in the Multiplier box. The Engram editor's preview and the Library's cards. Changing between Text box and Text canvas keeps the direction.
+**Done when:** in a 30 x 200 Vizlet "Pitch: 0%" is on one line in each of the three vertical directions, with no Kinesis; upside down it is the horizontal text turned half round, in the same place; a long text wraps at 200 and its next line is on the right side; Left, Centre and Right are at the right end; `Direction = VizletHeight > VizletWidth ? Up : Horizontal` turns it when the window is resized; and it is there after a restart and in a duplicate.
+**Waits for:** Alan's answer to question 1 in [Questions-for-Alan-2026-12-30.md](../decisions/Questions-for-Alan-2026-12-30.md): whether Pivot Y still picks which part of a vertical Text sits at its position *(our pick)*, or the pivot does nothing there.
+**Leave room for** two settings later, an idea of Alan's: which way the line runs, and how each letter is turned. The buttons are then mixes of the two. So the drawing code takes those two and not the name of a button; the table is in D107.
+**For the plan of this slice:** up and down can be laid out as now and turned by a quarter, and upside down by a half. Upright cannot: egui lays out rows only, so the letters of a laid-out line have to be put under each other, about where `lettered` in `crates/render/src/layer.rs` moves them. `scroll_lines` and `Letters::drop` move along X and Y of the row. `reach` in `vizlet_picture.rs` has to know the direction, or previews and cards cut a vertical Text off. The database needs a column, Horizontal on every Text there is.
 **Depends on:** 7b, 10, 12, 45.
 
-#### 47. A Synapse with a size and place of its own: todo, one question for Alan
+#### 47. A Synapse with a size and place of its own: todo
 
 *Asked for by Krondor, 2026-12-29 ([the request](../decisions/Requests-2026-12-29.md#a-synapse-smaller-than-the-vizlet)): "this will allow making a frame with round borders, and keep the chat text, including scrolling text within that border". Its place, after 30 and before 36, is **(ours)**. It does not wait for 45 and 46.*
 
-**Today:** what a Synapse draws has the whole window. Words wrap at its edges, long lines scroll across all of it, and Position in Fit goes to them. A Wrap Width makes a chat narrower, but turns scrolling off (D69), and nothing cuts off lines above or below a frame.
-**Produces:** a width, a height, an X and a Y on the Synapse. It is as large as the Vizlet until that is changed, never larger, and never less than 1 pixel each way (Krondor, 2026-12-29). X and Y are from the middle, and it stops when its edge reaches the Vizlet's. So several Synapses can be arranged in one Vizlet, side by side or on top of each other (Krondor). Which one is in front is the order of the NeuroNode's list, as now (D74). Inside that area everything works as in a window of that size:
+**Today:** what a Synapse draws has the whole window. Words wrap at its edges, long lines scroll across all of it, and Position in Fit goes to them. A Wrap Width makes a chat narrower, but turns scrolling off (D69), and nothing cuts off lines above or below a frame. [Krondor's screenshot](../decisions/chat-past-its-frame-2026-12-30.png) shows a long line that runs over both sides of its frame.
+**Produces** ([D108](../DECISIONS.md#d108-a-synapse-has-a-drawing-size-of-its-own)): a width, a height, an X and a Y on the Synapse, in a section of their own that folds (Alan, 2026-12-30). It is as large as the Vizlet until that is changed, never larger, and never less than 1 pixel each way (Krondor, 2026-12-29). X and Y are from the middle of the Vizlet, and it stops when its edge reaches the Vizlet's. **An anchor** says which point of the Synapse they place (Krondor, 2026-12-30): its middle, a corner or the middle of a side. That point stays where it is when the size changes, so a chat anchored at its bottom left grows up and to the right. So several Synapses can be arranged in one Vizlet, side by side or on top of each other (Krondor). Which one is in front is the order of the NeuroNode's list, as now (D74). Inside that area everything works as in a window of that size:
 - Words wrap at its edges, and Scroll long lines goes from its one side to its other.
-- What goes over its edges is cut off: older chat lines, a line going by, a drawing that slides in, copies, and a glow.
+- Nothing it draws goes past its edges (Alan, 2026-12-30). What does is cut off: shapes, older chat lines, a line going by, a drawing that slides in, Wave, Shake and Typewriter, copies, a glow and a shadow.
 - Fit goes to its edges, positions stop there, and a Grid on Fill fills it.
 
-**Filled in (ours), for Krondor to change:**
-- Synapse Width, Synapse Height, Synapse X and Synapse Y are under Vizlet Width and Vizlet Height, which stay the first two (D66), in a section that folds if Alan agrees. They have Fit / Pixels as a position has, start at 100 % and 0, and take Signals and formulas.
+**No margin instead of it** (Krondor, 2026-12-30): a margin implies that everything is centred in the window, and does not let the user place things freely.
+
+**Filled in (ours), for Krondor and Alan to change:**
+- The section is "Drawing size and place", after Alan's word for it. It starts folded and says "whole Vizlet" until something is changed.
+- Synapse Width, Synapse Height, Synapse X and Synapse Y are in it, under Vizlet Width and Vizlet Height, which stay the first two (D66). They have Fit / Pixels as a position has, start at 100 % and 0, and take Signals and formulas.
+- The anchor is nine dots, as the Pivot on a Kinesis has, and starts in the middle. It is called Anchor and not Pivot, as nothing turns around it. It is a plain choice: no numbers, no In Synapse switch and no name in formulas.
+- Another anchor moves the Synapse so that the new point is at X and Y, as another Pivot moves a drawing (D69). In Fit, -100 % for X and Y with the anchor at the top left is the Vizlet's top left corner.
 - A formula that gives less than the smallest size gives 1 pixel.
-- The size goes before the place: a Synapse that grows near an edge moves inwards.
+- The size goes before the place: a Synapse that grows past the Vizlet's edge moves inwards, whatever its anchor.
 - In pixels, a Vizlet made smaller than that shrinks the area with it; made larger again, the number set counts again.
 - `VizletWidth` and `VizletHeight` still read the window. `SynapseWidth`, `SynapseHeight`, `SynapseX` and `SynapseY` are new.
 - The Synapse's own Kinesis moves the drawings inside the area, not the area. A later Synapse moves, turns and scales it with the picture, and cuts the result at its own.
@@ -3355,9 +3378,8 @@ How it works is under "How an event plays it" in [D105](../DECISIONS.md#d105-a-s
 
 **Removes or replaces:** Nothing. A NeuroNode still has no size of its own (Alan, 2026-12-04). "The position stops at the Vizlet's edge" (D42, D69), and that copies, transitions and animations go past it, hold for the Synapse's edge once it is smaller, with the cut there.
 **Must keep working:** Every Synapse there is, to the pixel. Two Synapses that share one Engram, each with its own size. The live preview in the Synapse editor. The arrangements for many buttons (D101), which are written with `VizletWidth`. An idle Vizlet still redraws nothing.
-**Done when:** a chat history and a long scrolling line both stay inside a rounded frame, with older lines cut off at its top; a Vizlet resized smaller than the Synapse never has the Synapse go over its edge; a chat and a Super Chat each have a frame of their own in one Vizlet, and two that overlap follow the order of the NeuroNode's list; the size and place are there after a restart, in a duplicate and from the Library; and Undo takes a change back.
-**Waits for:** Alan's answer to question 4 in [Questions-for-Alan-2026-12-29.md](../decisions/Questions-for-Alan-2026-12-29.md), as the Synapse node is Alan's design: a section that folds *(our pick)*, or four rows that always show.
-**For the plan of this slice:** `drawn_layer`, `pivot_at`, `place_text`, `form` and `Slide` all take the window's size, and `Placement::of` does for Fit, so most of it is giving them the area and adding its corner. Cutting is new: a `Layer` has no edge to be cut at. egui cuts only upright boxes, so an area that a later Synapse turns needs another way, and `gpu_effects.rs` has to cut the light of a glow too. The database needs the new columns, 100 % and 0 on every Synapse there is.
+**Done when:** a chat history and a long scrolling line both stay inside a rounded frame, with older lines cut off at its top; a Vizlet resized smaller than the Synapse never has the Synapse go over its edge; with each of the nine anchors, that point stays in place while the size changes, until an edge is reached; a chat and a Super Chat each have a frame of their own in one Vizlet, and two that overlap follow the order of the NeuroNode's list; the size and place are there after a restart, in a duplicate and from the Library; and Undo takes a change back.
+**For the plan of this slice:** `drawn_layer`, `pivot_at`, `place_text`, `form` and `Slide` all take the window's size, and `Placement::of` does for Fit, so most of it is giving them the area and adding its corner. Cutting is new: a `Layer` has no edge to be cut at. egui cuts only upright boxes, so an area that a later Synapse turns needs another way, and `gpu_effects.rs` has to cut the light of a glow too. The database needs the new columns: 100 %, 0 and the anchor in the middle on every Synapse there is.
 **Depends on:** 6, 9, 12, 18e, 20.
 
 ### Stage D. Library and start screen
@@ -3390,7 +3412,7 @@ How it works is under "How an event plays it" in [D105](../DECISIONS.md#d105-a-s
 **Done when:** the throttle gauge's I-bar is one Path and its marker goes through a Synapse; it lies down when its window is made wider than it is tall, with the triangle pointing the right way; each template works on a clean install, one that needs a device shows it as a missing device, and one that needs a plugin says so.
 **Depends on:** 3b, 14, 20, 22b, 23, 24, 28, 40b (for a stick with buttons).
 
-#### 30. New Vizlet from template: **next**
+#### 30. New Vizlet from template: todo
 
 **Produces:** the toolbar button and its list.
 **Removes or replaces:** Nothing.

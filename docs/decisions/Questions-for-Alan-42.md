@@ -1,3 +1,5 @@
+*Answered by Alan, 2026-12-30: 1A, as 5A of [Questions-for-Alan-2026-12-29.md](Questions-for-Alan-2026-12-29.md). Alan's words are in [Answers-2026-12-30.md](Answers-2026-12-30.md).*
+
 **Your requests of 29 December are in the plan. One question, about Copy**
 
 **Your bar can be made today, but it takes formulas**

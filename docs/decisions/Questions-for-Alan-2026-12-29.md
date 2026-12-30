@@ -1,3 +1,5 @@
+*Answered by Alan, 2026-12-30: 1A 2A 3A 4A 5A 6A. Alan's words are in [Answers-2026-12-30.md](Answers-2026-12-30.md).*
+
 **Everything that waits for you: 6 questions**
 
 Reply like `1A 2A 3A 4A 5A 6A`. If you don't like any of the choices, just say what you want instead.

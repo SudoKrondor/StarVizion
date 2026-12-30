@@ -1,3 +1,5 @@
+*Answered by Alan, 2026-12-30: 1A 2A 3A, and the right end works as a pivot too. Alan's words are in [Answers-2026-12-30.md](Answers-2026-12-30.md).*
+
 **Turned text: you are right, it is a bug. It is in the plan as slice 45, with three questions**
 
 **What goes wrong.** StarVizion works out the lines of a text as if it were not turned, and turns the result afterwards. So the room for the words is always the Vizlet's width, 30 in your narrow one. And when Position X moves the text to the left, the words are held back so they stay inside the window. After the turn, "held back to the right" has become "pushed up". That is the slide you see, by exactly as much as it goes left.
