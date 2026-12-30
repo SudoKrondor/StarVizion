@@ -1,11 +1,13 @@
 //! The database everything the user makes is in (D77): the Vizlets with all their parts, which of
 //! them are on, and the names of devices and Signals. One SQLite file, `starvizion.db`.
 //!
-//! One thread uses it: [`crate::Autosave`] owns it after the start. A change is saved whole or not
+//! One thread writes it: [`crate::Autosave`] owns it after the start. Only a backup reads it besides, through a
+//! connection of its own (D78). A change is saved whole or not
 //! at all. A node that cannot be read is reported and left out, the rest of its Vizlet loads, and
 //! its rows stay in the database as they are.
 
 mod devices;
+mod for_backup;
 mod read;
 mod upgrades;
 mod words;
@@ -23,6 +25,7 @@ use crate::{
     DeviceNaming, ItemId, Saved, SavedSummary, Template, TemplateSummary, VizletId, VizletSummary,
     WholeVizlet,
 };
+pub(crate) use for_backup::copy_of_the_users;
 use words::Word;
 use write::InSection;
 
@@ -256,6 +259,39 @@ impl Database {
     /// If the database cannot be read.
     pub fn picture(&self, id: impl Into<ItemId>) -> Result<Option<Vec<u8>>, DatabaseError> {
         Ok(read::picture(&self.connection, id.into())?)
+    }
+
+    /// The names of the sound files used in it.
+    pub(crate) fn sounds_used(&self) -> Result<HashSet<String>, DatabaseError> {
+        Ok(for_backup::sounds_used(&self.connection)?)
+    }
+
+    /// The same of the database at `path`, which is not in use.
+    pub(crate) fn sounds_used_in(path: &Path) -> Result<HashSet<String>, DatabaseError> {
+        for_backup::sounds_used_in(path)
+    }
+
+    /// StarVizion's other databases in the same folder: the copies made before an upgrade, and those set aside.
+    pub(crate) fn others_beside(&self) -> Result<Vec<PathBuf>, DatabaseError> {
+        let folder = self
+            .connection
+            .path()
+            .and_then(|path| Path::new(path).parent());
+        let Some(folder) = folder.filter(|folder| !folder.as_os_str().is_empty()) else {
+            return Ok(Vec::new());
+        };
+        let failed = |error: std::io::Error| {
+            DatabaseError::Failed(format!("{} could not be read: {error}", folder.display()))
+        };
+        let mut others = Vec::new();
+        for entry in std::fs::read_dir(folder).map_err(failed)? {
+            let path = entry.map_err(failed)?.path();
+            let name = path.file_name().and_then(|name| name.to_str());
+            if name.is_some_and(|name| name.starts_with("starvizion-") && name.ends_with(".db")) {
+                others.push(path);
+            }
+        }
+        Ok(others)
     }
 
     /// Saves `changes`, all together. Returns why for each thing that could not be saved; those

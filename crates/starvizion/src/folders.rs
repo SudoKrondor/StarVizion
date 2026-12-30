@@ -67,6 +67,11 @@ impl Folders {
         self.data.join("sounds")
     }
 
+    /// Where the backups are (D78).
+    pub fn backups(&self) -> PathBuf {
+        self.data.join("backups")
+    }
+
     /// Where the settings file `name` lives.
     pub fn settings_file(&self, name: &str) -> PathBuf {
         self.settings.join(name)
@@ -109,6 +114,7 @@ mod tests {
         let folders = from(&[ARGUMENT, "dev"]).unwrap();
         assert!(folders.database().starts_with("dev"));
         assert!(folders.sounds().starts_with("dev"));
+        assert!(folders.backups().starts_with("dev"));
         assert!(folders.settings_file("ui-layout.json").starts_with("dev"));
         assert_ne!(from(&[]).unwrap(), folders);
         assert!(from(&[ARGUMENT]).is_err());

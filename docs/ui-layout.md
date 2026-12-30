@@ -133,7 +133,7 @@ editors have the same [StarCalc area](starcalc-expression-engine.md#starcalc-in-
   that is not 0 is shown. A bend is a number and no formula. The pane has a group BENDS AND BREAKS for a Path.
 
 **Settings.** The gear opens a dialog with the theme first (dark, light, colour-blind friendly, high contrast), the
-switch for the moving dashes, and the overall volume of sounds, from 0 to 100%.
+switch for the moving dashes, the overall volume of sounds, from 0 to 100%, and Backups ([below](#global-settings)).
 
 **Rules for every screen** ([D80](DECISIONS.md#d80-rules-for-the-whole-interface)): choices are visible buttons, there are no explanatory notes, nothing opens over
 the window except Settings, the colour picker, the second Kinesis or Glia question and the delete question, and every
@@ -697,7 +697,14 @@ Colours are stored as `#RRGGBBAA` (D29); the picker hides that.
 
 ## Global Settings
 
-*Built 2026-12-25: for 0.5 the dialog holds the theme and the switch for the moving dashes, kept in `settings.json` (slice 26a, [D62](DECISIONS.md#d62-settings-and-themes)), which also keeps the colour picker's palette (slice 7c), and the overall volume and mute (slice 44b). The two storage folders go with the files (slice 3, [D77](DECISIONS.md#d77-everything-the-user-makes-is-in-one-database)). The rest is not part of 0.5.*
+*Built 2026-12-25: for 0.5 the dialog holds the theme and the switch for the moving dashes, kept in `settings.json` (slice 26a, [D62](DECISIONS.md#d62-settings-and-themes)), which also keeps the colour picker's palette (slice 7c), the overall volume and mute (slice 44b), and how many backups are kept (slice 37a). The two storage folders go with the files (slice 3, [D77](DECISIONS.md#d77-everything-the-user-makes-is-in-one-database)). The rest is not part of 0.5.*
+
+**Backups** (*Refactor slice 37a, 2026-12-29, [D78](DECISIONS.md#d78-after-05-export-import-and-backups); the picks are ours, so Alan can change them*). A section of the dialog, not a window of its own, by [D80](DECISIONS.md#d80-rules-for-the-whole-interface):
+
+- **Automatic:** how many of the backups StarVizion makes by itself are kept, 1 to 99, 7 at first.
+- **Back up now** makes one of the user's own. It is grey while one is being made, while nothing is saved, and while the user has made nothing.
+- **The list,** newest first: when, automatic or yours, and its size. One the user gave another name shows that name. Resting the pointer on a line says where the file is.
+- **One that could not be made** is said here and in Problems, with why.
 
 Opened from the settings gear in the top bar: Vizlet storage folder (default: StarVizion's per-user application data folder), HoloFrame storage folder, keyboard capture opt-in (off by default, [D5](DECISIONS.md#d5-keyboard-capture-is-opt-in)), theme, default node opacity, and an attribution name that appears as the `author` field in new Vizlet files. Grid snapping and alignment guides, which served the old editor's canvas, are dropped (*Alan, 2026-12-04*); Vizlets do not snap on the desktop ([Vizlets and the Node System](vizlet-and-node-system.md#user-interaction-with-a-live-vizlet)).
 

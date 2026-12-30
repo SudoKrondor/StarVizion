@@ -81,6 +81,7 @@ enum Message {
     Load(VizletId),
     LoadSaved(ItemId),
     LoadPicture(ItemId),
+    SaveNow(Sender<Result<(), Vec<String>>>),
     Stop,
 }
 
@@ -206,6 +207,14 @@ impl Autosave {
         self.pictures.try_iter()
     }
 
+    /// Saves every change handed over before this at once. Never blocks: whether it worked, or why each thing could not
+    /// be saved, comes on the channel returned.
+    pub fn save_now(&self) -> Receiver<Result<(), Vec<String>>> {
+        let (done, answer) = mpsc::channel();
+        self.send(Message::SaveNow(done));
+        answer
+    }
+
     pub fn status(&self) -> SaveStatus {
         self.status
             .lock()
@@ -248,6 +257,17 @@ impl<R: Fn(&SaveStatus)> Saver<R> {
                 Ok(Message::Load(id)) => self.load(id),
                 Ok(Message::LoadSaved(id)) => self.load_saved(id),
                 Ok(Message::LoadPicture(id)) => self.load_picture(id),
+                Ok(Message::SaveNow(done)) => {
+                    if !self.pending.is_empty() {
+                        self.save();
+                    }
+                    let saved = match self.status() {
+                        SaveStatus::Failed(failures) => Err(failures),
+                        SaveStatus::Saved | SaveStatus::Saving => Ok(()),
+                    };
+                    // WHY: it fails when no one waits for the answer any more.
+                    let _ = done.send(saved);
+                }
                 Ok(Message::Stop) | Err(RecvTimeoutError::Disconnected) => {
                     if !self.pending.is_empty() {
                         self.save();
@@ -285,9 +305,11 @@ impl<R: Fn(&SaveStatus)> Saver<R> {
             Message::Picture(id, png) => {
                 self.pending.pictures.insert(id, png);
             }
-            Message::Load(_) | Message::LoadSaved(_) | Message::LoadPicture(_) | Message::Stop => {
-                return;
-            }
+            Message::Load(_)
+            | Message::LoadSaved(_)
+            | Message::LoadPicture(_)
+            | Message::SaveNow(_)
+            | Message::Stop => return,
         }
         let soon = Instant::now() + self.delays.save;
         self.due = Some(self.due.map_or(soon, |due| due.min(soon)));

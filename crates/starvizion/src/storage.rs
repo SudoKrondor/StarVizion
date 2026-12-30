@@ -8,7 +8,7 @@ use std::time::Duration;
 use eframe::egui;
 use starvizion_model::{
     Autosave, Database, DatabaseError, Delays, DeviceNaming, Library, SaveStatus, TemplateSummary,
-    UserLibrary, VizletId, VizletSummary,
+    UserLibrary, VizletId, VizletSummary, remove_unused_sounds,
 };
 
 use crate::problems::InGraph;
@@ -40,7 +40,7 @@ pub struct Opened {
 }
 
 /// Opens the database and reads what is needed at start: `tabs` are the Vizlets open in the
-/// Editor. Every problem and every failed save is logged; a save or a Vizlet read later repaints
+/// Editor. The files in `sounds` that nothing uses any more are removed. Every problem and every failed save is logged; a save or a Vizlet read later repaints
 /// `context`.
 ///
 /// # Errors
@@ -48,7 +48,7 @@ pub struct Opened {
 /// If the database cannot be used, or the thread cannot start.
 pub fn open(
     context: &egui::Context,
-    path: &Path,
+    (path, sounds): (&Path, &Path),
     tabs: &[VizletId],
 ) -> Result<Opened, DatabaseError> {
     let mut database = Database::open(path)?;
@@ -77,6 +77,7 @@ pub fn open(
     let saved = UserLibrary::of(database.saved()?);
     let templates = up_to_date_templates(&mut database)?;
     let (names, name_problems) = database.device_names()?;
+    clear_up(&database, sounds);
     tracing::info!(
         path = %path.display(),
         vizlets = library.vizlet_names().count(),
@@ -103,6 +104,21 @@ pub fn open(
         problems,
         name_problems: problems_of("Device names", None, name_problems),
     })
+}
+
+/// Removes the sound files nothing uses (D105).
+///
+/// WHY: now, before anything can be chosen, changed or undone that could need one of them.
+fn clear_up(database: &Database, sounds: &Path) {
+    match remove_unused_sounds(database, sounds) {
+        Ok(removed) => {
+            for name in removed {
+                tracing::info!("the sound file {name} was removed: nothing uses it any more");
+            }
+        }
+        // WHY: they only take up room. The next start tries again.
+        Err(error) => tracing::warn!("unused sound files were kept: {error}"),
+    }
 }
 
 /// The templates in `database`, after those of another StarVizion were replaced by this one's.

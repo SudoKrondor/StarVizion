@@ -13,6 +13,6 @@ serde.workspace = true
 rusqlite.workspace = true
 uuid.workspace = true
 jiff.workspace = true
-
-[dev-dependencies]
+# WHY: `about.json` in a backup (D78).
 serde_json.workspace = true
+zip.workspace = true

@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 
 use eframe::egui;
-use starvizion_model::{Engram, EngramId, Library, NodeKind, SoundFile, VizletId};
+use starvizion_model::{Engram, EngramId, Library, NodeKind, SoundFile, VizletId, add_sound};
 use starvizion_sound::{Playback, Sound, Speaker};
 
 use crate::engram_formulas;
@@ -124,6 +124,11 @@ impl Sounds {
             tracing::error!(%error, "sound files cannot be read");
         }
         sounds
+    }
+
+    /// Where the copies are.
+    pub fn folder(&self) -> &Path {
+        &self.folder
     }
 
     /// Makes these the sounds the rows of an Audio in `context` show, choose and play.
@@ -419,33 +424,9 @@ fn take(folder: &Path, path: &Path) -> Result<Taken, String> {
     let bytes = read(path).map_err(|error| format!("could not be read: {error}"))?;
     let sound = Sound::read(bytes.clone()).map_err(|error| error.to_string())?;
     let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let not_copied = |error: io::Error| format!("could not be copied: {error}");
-    fs::create_dir_all(folder).map_err(not_copied)?;
-    for number in 1.. {
-        let file = SoundFile::for_copy_of(&name, number);
-        match read(&folder.join(file.name())) {
-            Ok(there) if there == bytes => return Ok((file, sound)),
-            Ok(_) => {}
-            Err(error) if error.kind() == ErrorKind::NotFound => {
-                write(folder, &file, &bytes).map_err(not_copied)?;
-                return Ok((file, sound));
-            }
-            Err(error) => return Err(not_copied(error)),
-        }
-    }
-    unreachable!("some number is free")
-}
-
-/// Writes `file` whole or not at all: a copy cut short would be a damaged sound.
-fn write(folder: &Path, file: &SoundFile, bytes: &[u8]) -> io::Result<()> {
-    let unfinished = folder.join(format!("{file}.part"));
-    let written = fs::write(&unfinished, bytes)
-        .and_then(|()| fs::rename(&unfinished, folder.join(file.name())));
-    if written.is_err() {
-        // WHY: what went wrong is told already; a part left behind harms nothing.
-        let _ = fs::remove_file(&unfinished);
-    }
-    written
+    let file = add_sound(folder, &name, &bytes)
+        .map_err(|error| format!("could not be copied: {error}"))?;
+    Ok((file, sound))
 }
 
 /// The system's own window to choose a file; `None` if none was chosen.

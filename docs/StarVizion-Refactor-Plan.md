@@ -531,6 +531,7 @@ Alan wants these, but not before 0.5 is built and tested (2026-12-23). They are 
 - **Automatic backups:** the first time StarVizion starts on a day, it makes one. At a limit, such as 7 or 30, the oldest automatic one goes when a new one is made. The user sets the limit.
 - **Backups the user makes** with a button are never removed by StarVizion.
 - **A backup holds everything the user made,** but not the templates. All of it can be put back, or single parts.
+- *Krondor, 2026-12-29:* **a backup is one file, `.svb`,** a compressed archive with the database and the sound files it uses. How they are made is under [D78](DECISIONS.md#d78-after-05-export-import-and-backups) (slice 37a).
 
 ### The tables
 

@@ -2538,7 +2538,8 @@ asking; the theme and the window's layout stay outside.
 - **Real columns, no JSON.** We decide what the settings are, and plain SQL can change them later. What every node has is in
   `nodes`; what one kind has is in a table of its own; lists have a row for each entry. This replaces the JSON `settings`
   field of the plan. A plugin's values, whose names we cannot know, will have a row each.
-- **One file, and one thread that uses it.** Nothing is read or written while Vizlets are only being shown.
+- **One file, and one thread that uses it.** Nothing is read or written while Vizlets are only being shown. *Since Refactor slice 37a
+  (Krondor, 2026-12-29, [D78](#d78-after-05-export-import-and-backups)): a backup reads it too, on a thread and a connection of its own. Only the one thread writes it.*
 - **A node that cannot be read** is listed in Problems, the rest of its Vizlet loads, and its rows stay as they are.
 - **Renaming a Signal** does not touch the Vizlets that are not in use. Wires hold the device, kind and number; the names in
   formulas follow when a Vizlet is opened or turned on.
@@ -2571,6 +2572,29 @@ can be put back.
 
 **Chosen for the plan:** the file types `.svvizlet`, `.svengram`, `.svsynapse` and `.svcortex` are for export only.
 "Open when StarVizion starts" travels with an export (D49); whether a Vizlet is on does not.
+
+**A backup is one file, `.svb`** (*Krondor, 2026-12-29, on the plan for Refactor slice 37*): a compressed archive with the database and
+the files it refers to, not the database alone. It is a zip with an ending of our own. It needs nothing beside it, so it can be
+kept on another disk or taken to another computer.
+
+**How backups are made** (*2026-12-29, Refactor slice 37a. Krondor approved the sources, the new crates and the picks below, which are ours, for Alan and Krondor to change*)
+
+- **In it are** `about.json` (the number of the format, now 1; the StarVizion version; the database's layout number; when, by the user's clock; automatic or the user's
+  own), `starvizion.db`, and `sounds/` with every sound file a Vizlet or something in the User Library uses. Pictures for a Bitmap Engram
+  get a folder `images/` once there is one. The pictures on cards are in the database.
+- **Not in it:** the templates, which StarVizion puts back by itself, and what is outside the database: the theme, the colour palette, the layout of the window and the YouTube key.
+- **Every backup has its own copy of the sounds.** That takes room: 50 MB of MP3s are 350 MB in 7 backups. In return each one is whole. So the limit starts at 7, not 30, and can be 1 to 99.
+- **They are in `backups`,** next to the database: `starvizion-backup-2026-12-29-161805-automatic.svb`, and without `-automatic` for the user's own. The name says who made it, and only one with exactly
+  such an automatic name is ever removed. One the user renames is the user's from then on.
+- **A day** is a day where the user is, not in UTC, where a new one begins in the afternoon in America. Backups are the only thing in local time.
+- **A lower limit** removes nothing until the next automatic one is made. If that cannot be made, none is removed.
+- **While nothing is the user's, none is made.** Else a database started over after a damaged one would push out the good ones, one a day.
+- **What is not saved yet is saved first** for "Back up now". If that fails there is no backup.
+- **A sound file that is missing** does not stop a backup. It is left out, and the Output Log names it.
+- **One that could not be made** is said in Settings and in Problems until one is.
+- **It holds the serial numbers of devices,** so it is not for giving to others. Export (36) is.
+- **There is no Delete** for the user's own. Resting the pointer on Backups in Settings says where they are.
+- **New crates:** `zip`, and on Windows `jiff-tzdb`, the time zones.
 
 ## D79. Krondor decides the Linux side
 
@@ -3612,8 +3636,9 @@ in the contract so far. It is an open question in [plugin-development.md](plugin
 - Some users will have many sounds. In the database they would make it, and each copy made before an upgrade, as large as all of them together.
 - StarVizion copies the file chosen, so the user's own can be moved or deleted. It is what "Bitmap Asset Handling" in [vizlet-and-node-system.md](vizlet-and-node-system.md#bitmap-asset-handling) planned for pictures.
 - The same file chosen twice is there once. Another file of the same name gets a number: `airhorn (2).mp3`. What Windows does not allow in a name becomes `_`.
-- A copy no Engram uses any more stays. Undo, the User Library and Vizlets that are not loaded may still need it, so clearing up is for backups (slice 37).
-- Export (36) and backups (37) have to take the files along.
+- A copy no Engram uses any more stays until the next start, as Undo may still need it. *Since Refactor slice 37a (2026-12-29)* it is removed then, if nothing uses it: no Vizlet, nothing in the User Library, no copy of the database made before an upgrade and none that was set aside.
+  If one of those cannot be read, no file is removed. A backup has its own copy and needs none here.
+- Export (36) has to take the files along, as a backup does ([D78](#d78-after-05-export-import-and-backups)).
 
 **A file that is gone or damaged** (*Krondor asked for it; how is ours and was shown to them*)
 

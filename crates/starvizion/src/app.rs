@@ -28,6 +28,7 @@ use starvizion_model::{
 };
 use tracing::Level;
 
+use crate::backups::BackupMaker;
 use crate::card_pictures::{CardPictures, Shown};
 use crate::colour_picker;
 use crate::device_names::DeviceNames;
@@ -82,6 +83,7 @@ pub struct StarVizionApp {
     /// What reads and saves, or why the database could not be opened. The editor works without.
     autosave: Result<Autosave, DatabaseError>,
     database_path: PathBuf,
+    backups: BackupMaker,
     /// Why starting a new database did not work, while the user is asked about the old one.
     new_database_failed: Option<String>,
     /// The Vizlets asked for that did not come yet, or could not be read.
@@ -244,6 +246,7 @@ impl StarVizionApp {
             saved_waiting: Vec::new(),
             autosave: Err(DatabaseError::Failed("it is not open yet".to_owned())),
             database_path: folders.database(),
+            backups: BackupMaker::start(context, &folders),
             new_database_failed: None,
             asked: HashSet::new(),
             to_open: None,
@@ -299,7 +302,8 @@ impl StarVizionApp {
     /// Editor. When it cannot be used, nothing is saved: the top bar says why, and a damaged one
     /// is asked about ([`StarVizionApp::ask_about_database`]).
     fn open_database(&mut self, context: &egui::Context, tabs: &[VizletId]) {
-        match storage::open(context, &self.database_path, tabs) {
+        let paths = (self.database_path.as_path(), self.sounds.folder());
+        match storage::open(context, paths, tabs) {
             Ok(opened) => {
                 let Opened {
                     library,
@@ -315,6 +319,7 @@ impl StarVizionApp {
                 self.user_library = saved;
                 self.library_panel.set_template_vizlets(templates);
                 self.autosave = Ok(autosave);
+                self.backups.started(self.settings.settings().backups_kept);
                 self.windows.start_with(shown);
                 self.names = DeviceNames::new(names);
                 self.load_problems = problems;
@@ -335,6 +340,14 @@ impl StarVizionApp {
                 self.autosave = Err(error);
             }
         }
+    }
+
+    /// Whether there is anything for a backup: a Vizlet, something in the User Library or a name for a device.
+    fn has_something_of_the_users(&self) -> bool {
+        let mut devices = self.names.all().iter();
+        self.library.vizlet_names().next().is_some()
+            || !self.user_library.saved().is_empty()
+            || devices.any(|device| !device.name.is_empty() || !device.signals.is_empty())
     }
 
     /// Whether the database is there but cannot be used, so the user is asked what to do.
@@ -1303,7 +1316,10 @@ impl eframe::App for StarVizionApp {
             })
             .inner;
         match clicked {
-            Some(TopBarAction::Settings) => self.settings.open(),
+            Some(TopBarAction::Settings) => {
+                self.settings.open();
+                self.backups.look();
+            }
             Some(TopBarAction::Mute) => self.settings.toggle_mute(),
             Some(TopBarAction::Go(way)) => self.go(way),
             None => {}
@@ -1325,6 +1341,7 @@ impl eframe::App for StarVizionApp {
         problems.extend(self.sounds.problems(&self.library, &in_use));
         problems.extend(self.load_problems.values().flatten().cloned());
         problems.extend(self.name_problems.iter().cloned());
+        problems.extend(self.backups.problem());
         let on = self.windows.shown().iter();
         let on = on.filter_map(|&id| self.library.vizlet(id));
         let unplugged = unplugged::devices_of(on, &self.names, &self.signals);
@@ -1350,7 +1367,12 @@ impl eframe::App for StarVizionApp {
             // the user may quit and mend the database.
             self.ask_about_database(ui.ctx());
         } else {
-            self.settings.show(ui.ctx());
+            let can_back_up = self.autosave.is_ok() && self.has_something_of_the_users();
+            if (self.settings).show(ui.ctx(), &self.backups, can_back_up)
+                && let Ok(autosave) = &self.autosave
+            {
+                self.backups.make_own(autosave.save_now());
+            }
             if let Some(palette) = colour_picker::changed_palette(ui.ctx()) {
                 self.settings.set_palette(palette);
             }
@@ -2624,6 +2646,89 @@ mod tests {
             bench.frame(Vec::new());
         }
         (id, engram)
+    }
+
+    /// The backups there are, once `count` are listed: the newest first, and whether each is the user's own.
+    fn backups_of(bench: &mut Bench, count: usize) -> Vec<bool> {
+        bench.until(|app| app.backups.state().list.len() == count);
+        let list = bench.app.backups.state().list;
+        let own = starvizion_model::BackupKind::Own;
+        list.iter().map(|backup| backup.kind == own).collect()
+    }
+
+    #[test]
+    fn a_start_backs_up_what_there_is_once_a_day_and_back_up_now_has_the_last_change() {
+        let mut bench = Bench::new("app-backup");
+        bench.click("⚙");
+        bench.until(|_| true);
+        assert!(bench.has_text("No backups yet."));
+        bench.click("Back up now");
+        assert!(!bench.app.backups.state().is_making, "nothing to back up");
+        bench.click("Close");
+        let id = bench.vizlet();
+        bench.restart();
+        assert_eq!(backups_of(&mut bench, 1), [false]);
+
+        bench.rename(id, "Gauge");
+        bench.click("⚙");
+        bench.click("Back up now");
+        assert_eq!(
+            backups_of(&mut bench, 2).iter().filter(|own| **own).count(),
+            1
+        );
+        assert!(bench.has_text("· yours ·") && bench.has_text("· automatic ·"));
+        assert!(bench.has_text("Back up now"), "another can be made");
+        let list = bench.app.backups.state().list;
+        let own = list
+            .iter()
+            .find(|one| one.kind == starvizion_model::BackupKind::Own);
+        let file = std::fs::File::open(&own.unwrap().path).unwrap();
+        let aside = bench.folder.file().with_file_name("from-backup.db");
+        let mut inside = zip::ZipArchive::new(file).unwrap();
+        let mut copy = std::fs::File::create(&aside).unwrap();
+        std::io::copy(&mut inside.by_name("starvizion.db").unwrap(), &mut copy).unwrap();
+        let summaries = Database::open(&aside).unwrap().summaries().unwrap();
+        assert_eq!(summaries[0].name, "Gauge");
+
+        bench.click("Close");
+        bench.restart();
+        // WHY: looked at again on purpose, after what the start asked for.
+        bench.app.backups.look();
+        assert_eq!(backups_of(&mut bench, 2).len(), 2);
+    }
+
+    #[test]
+    fn a_backup_that_fails_is_a_problem_until_one_is_made() {
+        let mut bench = Bench::new("app-backup-fails");
+        bench.vizlet();
+        let backups = folders(bench.folder.file()).backups();
+        // WHY: dropping the one there waits until it is done with the folder.
+        let paths = folders(bench.folder.file());
+        bench.app.backups = BackupMaker::start(&bench.context, &paths);
+        std::fs::remove_dir(&backups).unwrap();
+        std::fs::write(&backups, "a file where the folder goes").unwrap();
+        bench.restart();
+        bench.until(|app| app.backups.problem().is_some());
+        assert!(bench.has_text("Problems (1)"));
+
+        std::fs::remove_file(&backups).unwrap();
+        bench.click("⚙");
+        assert!(bench.has_text("The last backup was not made"));
+        bench.click("Back up now");
+        bench.until(|app| app.backups.problem().is_none());
+        assert!(bench.has_text("· yours ·"));
+    }
+
+    #[test]
+    fn a_sound_that_nothing_uses_goes_at_the_next_start() {
+        let mut bench = Bench::new("app-unused-sound");
+        let sounds = folders(bench.folder.file()).sounds();
+        std::fs::create_dir_all(&sounds).unwrap();
+        std::fs::write(sounds.join("unused.wav"), "unused").unwrap();
+        bench.frame(Vec::new());
+        assert!(sounds.join("unused.wav").exists());
+        bench.restart();
+        assert!(!sounds.join("unused.wav").exists());
     }
 
     #[test]

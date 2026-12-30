@@ -25,6 +25,8 @@ egui-snarl.workspace = true
 egui_dock.workspace = true
 directories.workspace = true
 fontdb.workspace = true
+# WHY: which day it is where the user is, for one backup a day (D78).
+jiff.workspace = true
 png.workspace = true
 rfd.workspace = true
 serde.workspace = true
@@ -45,3 +47,7 @@ x11rb.workspace = true
 [target.'cfg(windows)'.dependencies]
 # WHY: where the taskbar is not (D90, main_screen.rs).
 windows-sys.workspace = true
+
+[dev-dependencies]
+# WHY: a test looks into the backup the app made.
+zip.workspace = true

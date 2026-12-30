@@ -309,6 +309,9 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/model/src/user_library.rs`, `database.rs`, `database/upgrades/0036__templates.sql` | `Template`, `TemplateSummary`; `Database::templates`, `templates_number`, `replace_templates`: the section of its own | 29 |
 | `crates/starvizion/src/templates.rs`, `storage.rs` | `NUMBER`, `all`: the eight templates, and which set they are; `picture`: one with example values; `up_to_date_templates`: replaces those of another number at the start | 29 |
 | `crates/starvizion/src/library_panel.rs`, `app/user_library.rs`, `new_vizlet_place.rs` | `template_vizlets`: their cards and what they need; `use_vizlet`: where a copy opens; `place`, `area`: also for windows of other widths | 29 |
+| `crates/model/src/backup.rs`, `database/for_backup.rs` | `Backups`: makes today's or the user's own, removes the oldest automatic ones, lists them; `copy_of_the_users`: the database without the templates; `sounds_used` | 37a |
+| `crates/model/src/sound_folder.rs`, `autosave.rs` | `add_sound`: puts a file in the `sounds` folder, out of `take` in `sounds.rs`; `remove_unused_sounds`; `Autosave::save_now` | 37a |
+| `crates/starvizion/src/backups.rs`, `settings_dialog.rs`, `storage.rs`, `folders.rs` | `BackupMaker`: the thread that makes them, and the Problem about one that failed; `backups_section`, `AppSettings::backups_kept`; `clear_up`; `Folders::backups` | 37a |
 
 ## Open questions
 
@@ -348,7 +351,7 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 | 12 | 14 Plugin items | 25a Synapse editor: tab, live values, preview | 18a, 18b, 18d, 18e, then 18c Glow and blur |
 | 13 | 21 Chat history | 25b Synapse editor: StarCalc, then 25c: All formulas, Try it, then 22c `spin()`, then 26c New Vizlets easy to find | 19 Blend modes and the rest |
 | 13a | 38 Duplicate a node, then 39a Released and Pressed, then 39b When pressed, then 40a One look for many buttons, then 40b Each button its own place and shape, then 41 One drop zone, and Copies that fold, then 17d Gradient over the Vizlet, then 42a Save to Library in the node's menu, then 43a Triggers, then 43b A trigger only for some Super Chats, then 44a The Audio Engram, then 44b An event plays it; 42b Copy to another Vizlet once Alan has answered | | |
-| 14 | 34a Making a Cortex, then 34b The closed box, then 34c Copying a Cortex | 29 Templates | 37 Backups |
+| 14 | 34a Making a Cortex, then 34b The closed box, then 34c Copying a Cortex | 29 Templates | 37a Making backups, then 37b Putting back |
 | 15 | 35 Cortexes in the Library | 30 New from template | 32 Twitch |
 | 16 | 31 HoloFrames | 36 Export and import | |
 
@@ -368,6 +371,21 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-29, slice 37 split into 37a and 37b (Krondor), and 37a built. Krondor approved the sources, the new crates and the picks, and decided that a backup is one archive, `.svb`, with the sounds in it. fmt, clippy and all tests pass, but for those that need a graphics card or measure, which were not run: nothing they draw was changed.
+  **Nobody has seen or used it in the app yet, on Linux or Windows.**
+  - Decided: the `.svb` file and "How backups are made" under [D78](../DECISIONS.md#d78-after-05-export-import-and-backups), with a line under D77 and D105. `ui-layout.md` (Settings, Global Settings), `holoframes-and-persistence.md`, the roadmap and the plan's 1.6a follow. No upgrade of the
+    database; StarCalc and `starvizion-provider-api` are not changed.
+  - New crates: `zip` 9.10, which brings `typed-path`, `constant_time_eq` and `zeroize_derive`; and `jiff-tzdb` with `jiff-tzdb-platform`, on Windows only. `nix` 0.32 is in `Cargo.lock` too, for systems StarVizion is not built for.
+  - "Done when", by tests: a second start on the same day makes no second one, and at the limit only the oldest automatic one goes (`crates/model/tests/backup.rs`); the same through the app, with a restart (`app.rs`).
+  - "Must keep working", by a test: changes are saved, one after the other, while ten backups are made (`backup.rs`). A backup of a copy of Krondor's database, 446 KB, took 55 ms in a debug build and is 59 KB.
+  - Changed from the plan: Backups is a section of Settings, not a dialog of its own, because of D80.
+  - Tests changed: the settings test has the new setting, and the one of `folders.rs` the new folder. No test was removed.
+  - Found: `jiff` 1.1 calls its type `ZonedDateTime`, not `Zoned`.
+  - **Next is 37b,** Putting back. What was approved and found for it is in its entry.
+  - **Tell Alan before he starts this build:** at the start, files in the `sounds` folder that nothing uses are deleted, also one he put there by hand.
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan), neither done yet: Settings with a long list of backups, in the four themes and in a small window; the first start of a day, and a second one; Back up now while a Vizlet is on and moves; that the time in the list is the clock's, above all on Windows, whose time zones come from the new crate;
+    a `.svb` renamed to `.zip` opens; and a start with many large sounds.
 
 - 2026-12-29, slice 29 built. Krondor approved the sources and five picks. fmt, clippy and all tests pass, but for those that need a graphics card or measure, which were not run: nothing they draw was changed.
   **Nobody has used the templates in the app yet, on Linux or Windows.** Their cards and graphs were looked at as pictures drawn by a test.
@@ -3312,19 +3330,45 @@ and its names in formulas start with `Twitch`. *Krondor, 2026-12-26 (D84):* it i
 **Removes or replaces:** Nothing.
 **Must keep working:** Vizlets that are there already never change when a file is brought in.
 **Done when:** a Vizlet exported on one computer opens on another with everything in it, and its marked device shows its name, model, numbers and Signal names; the file has no serial number in it; importing the same file twice gives two separate Vizlets; and a damaged file, or one from a newer version, is refused with a clear message and changes nothing.
-**Since 44a:** the file has to hold the sounds of its Audio Engrams too. One coming in that is there already is not copied again, and another of the same name gets a number, as `take` in `sounds.rs` does ([D105](../DECISIONS.md#d105-a-sound-is-an-engram-and-its-file-is-starvizions-own-copy)).
+**Since 44a:** the file has to hold the sounds of its Audio Engrams too. One coming in that is there already is not copied again, and another of the same name gets a number, as `add_sound` in `sound_folder.rs` does ([D105](../DECISIONS.md#d105-a-sound-is-an-engram-and-its-file-is-starvizions-own-copy)).
 **Depends on:** 3, 3b, 28, 35.
 
-#### 37. Backups, and putting things back: **next** (in 0.5 since 2026-12-26, D84; round 14 **(ours)**, as it needs only 3)
+#### 37. Backups, and putting things back: split into 37a and 37b (Krondor, 2026-12-29)
 
-**Today:** not built.
-**Produces:** what section 1.6a says about backups: one a day by itself, a limit the user sets, a button for the user's own, and putting back everything or single parts.
+What holds for both (in 0.5 since 2026-12-26, D84; round 14 **(ours)**, as it needs only 3):
+
 **Removes or replaces:** Nothing.
 **Must keep working:** Saving goes on while a backup is made, and a flight is not disturbed.
-**Done when:** a second start on the same day makes no second backup; at the limit only the oldest automatic one goes, and the user's own ones stay; and one deleted Vizlet can be put back without changing the others.
-**Since 44a:** a backup has to take the `sounds` folder along, best without a copy of every sound every day. Here is also the place to clear up copies that nothing uses, in no Vizlet, no backup and no User Library ([D105](../DECISIONS.md#d105-a-sound-is-an-engram-and-its-file-is-starvizions-own-copy)).
-**Idea of Krondor's, 2026-12-29, not planned yet:** a check of a whole Vizlet, for anything it links to that is gone. Problems says it only for Vizlets that are on or open. Such a check would look at all of them and at the User Library, where putting back or bringing in is most likely to leave a gap.
 **Depends on:** 3.
+
+#### 37a. Making backups: built 2026-12-29
+
+**Produces:** one a day by itself, a limit the user sets, and a button for the user's own. Each is one `.svb` file with the database and its sounds ([D78](../DECISIONS.md#d78-after-05-export-import-and-backups)). Sound files nothing uses any more are cleared up at the start.
+**Done when:** a second start on the same day makes no second backup; and at the limit only the oldest automatic one goes, and the user's own ones stay.
+
+#### 37b. Putting back: **next**
+
+**Today:** backups are made and listed in Settings, and nothing can be put back in the app. By hand: take `starvizion.db` and `sounds` out of the zip while StarVizion is closed.
+**Produces:** what is in a backup, putting back one thing of it, and putting back everything.
+**Done when:** one deleted Vizlet can be put back without changing the others; everything can be put back; and a damaged backup, or one from a newer version, is refused with a clear message and changes nothing.
+**Depends on:** 37a.
+**Approved with the plan of 37** (Krondor, 2026-12-29; the picks are ours, for Alan and Krondor to change):
+
+- **One thing put back never changes what is there.** A deleted Vizlet comes back as itself, with its own id, switched off, and with a number if its name is taken. One that still exists comes back as a copy with a number. The same for what is in the User Library. Undo works.
+- **The names of devices** are one line in the list. They replace today's names of the devices in that backup, and leave the others. Undo works.
+- **Everything** asks first, and makes a backup of now, which is kept like the user's own. Undo does not cover it.
+- **An older backup** is upgraded as a temporary copy, by `Database::open`. The backup itself is never changed. `Database::open` puts its copy from before the upgrade in the same folder, so give it a folder of its own.
+- **A sound** put back whose name another file has gets a number (`add_sound`), and its Engram the new name.
+
+**What 37a found for it:**
+
+- D80 allows four things to open over the window, so this has to fit in Settings, or Krondor and Alan have to allow a fifth.
+- `Database::set_aside` and `open_database` in `app.rs` do most of putting back everything. The rest of the app, such as open tabs, the pictures on cards and what waits to be read, has to be reset too.
+- An entry in the zip is input from outside: take a sound's name only through `SoundFile::try_from`, and stop reading at `Sound::LARGEST`.
+- An automatic backup copied into the folder from another computer counts as one of this one's, so it can be removed at the limit, and on its own day no other is made. If 37b lets the user pick a file elsewhere, that does not come up.
+- The question about a damaged database could offer the newest backup. Today the user starts a new one first.
+
+**Idea of Krondor's, 2026-12-29, not planned yet:** a check of a whole Vizlet, for anything it links to that is gone. Problems says it only for Vizlets that are on or open. Such a check would look at all of them and at the User Library, where putting back or bringing in is most likely to leave a gap.
 
 ### Stage E. Cortexes
 

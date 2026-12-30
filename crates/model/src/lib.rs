@@ -23,6 +23,7 @@
 
 mod analysis;
 mod autosave;
+mod backup;
 mod color;
 mod cortex;
 mod database;
@@ -45,12 +46,14 @@ mod replacement;
 mod signal;
 mod size_lock;
 mod sound_file;
+mod sound_folder;
 mod synapse;
 mod user_library;
 mod vizlet;
 
 pub use analysis::{Analysis, NeuroNodeMode};
 pub use autosave::{Autosave, Delays, Loaded, LoadedPicture, LoadedSaved, SaveStatus};
+pub use backup::{Backup, BackupError, BackupKind, Backups, MadeBackup};
 pub use color::{ColorParseError, Rgba};
 pub use cortex::{WayIn, WayOut, WholeCortex};
 pub use database::{Database, DatabaseError, ReadSaved, ReadVizlet};
@@ -96,6 +99,7 @@ pub use replacement::{FormerDevice, OldSignal, OldSignalId, Replacement, Replace
 pub use signal::{Signal, SignalKind};
 pub use size_lock::{Size, SizeLock};
 pub use sound_file::{NotAFileName, SoundFile};
+pub use sound_folder::{add_sound, remove_unused_sounds};
 pub use synapse::{
     Copies, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_END_CAPS, FIELD_FILL,
     FIELD_FILL_ALPHA, FIELD_GRID_SIZE, FIELD_GRID_STYLE, FIELD_LINES_ALIGN, FIELD_LINES_GROW,

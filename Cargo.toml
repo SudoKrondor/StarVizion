@@ -47,12 +47,23 @@ tracing-subscriber = { version = "0.3", default-features = false, features = ["f
 serde = { version = "1.0", features = ["derive"] }
 # WHY: v4 for the ids of Synapses, Engrams, NeuroNodes and Vizlets, generated once and never changed.
 uuid = { version = "1.29", features = ["v4", "serde"] }
-# WHY: stored dates are ISO 8601 UTC timestamps (D28, D29). Only `std` and `serde`: no time zone database.
-jiff = { version = "1.1", default-features = false, features = ["std", "serde"] }
+# WHY: stored dates are ISO 8601 UTC timestamps (D28, D29). The time zone features are for backups, one for each day where
+# the user is (D78): `tz-system` asks the system which zone that is, `tzdb-zoneinfo` reads Linux's own zones, and
+# `tzdb-bundle-platform` brings them on Windows, which has none in that form.
+jiff = { version = "1.1", default-features = false, features = [
+    "std",
+    "serde",
+    "tz-system",
+    "tzdb-zoneinfo",
+    "tzdb-bundle-platform",
+] }
 # WHY: everything the user makes is in one SQLite database (D77). `bundled` builds SQLite into the program, so there is
 # nothing to install; it needs a C compiler, as SDL does. No default features: `cache` keeps prepared statements,
 # `fallible_uint` takes a `usize`, a place in a list.
 rusqlite = { version = "0.44", default-features = false, features = ["bundled", "cache", "fallible_uint"] }
+# WHY: a backup is one file, a zip that ends in `.svb` (D78). Only plain zip compression, by the `flate2` that `png`
+# already builds.
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 # WHY: the app's own small settings files, the window layout and the YouTube key, are JSON (D77).
 serde_json = "1.0"
 # WHY: Vizlet windows are drawn outside eframe, on StarVizion's own winit event loop with their own OpenGL

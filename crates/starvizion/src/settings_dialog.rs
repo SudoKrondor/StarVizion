@@ -1,17 +1,23 @@
 //! The Settings dialog, opened with the gear (D62), and what it sets: the theme and the moving
 //! dashes, and how loud sounds are, with the mute of the top bar (D105). Kept in `settings.json`, outside the database (D77), with the colour picker's palette
 //! (Refactor 7c).
+//! It also shows the backups there are and makes one (D78).
 
 use eframe::egui::{self, Color32, Id, Ui, vec2};
 use serde::{Deserialize, Serialize};
-use starvizion_model::Rgba;
+use starvizion_model::{Backup, BackupKind, Rgba};
 
+use crate::backups::{BackupMaker, State};
 use crate::folders::Folders;
 use crate::settings_file::{self, LatestSave};
 use crate::theme::Theme;
 
 const FILE: &str = "settings.json";
 const WIDTH: f32 = 280.0;
+/// How tall the list of backups is before it scrolls.
+const BACKUPS_HEIGHT: f32 = 110.0;
+/// How many backups of StarVizion's own the user can have it keep.
+const MOST_BACKUPS: usize = 99;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -22,6 +28,8 @@ pub struct AppSettings {
     /// How loud every sound is, from 0 to 1.
     pub volume: f64,
     pub is_muted: bool,
+    /// How many backups made by StarVizion itself are kept; the user's own are not counted.
+    pub backups_kept: usize,
     /// The colours saved in the colour picker, in the order they were added.
     pub palette: Vec<Rgba>,
 }
@@ -33,6 +41,7 @@ impl Default for AppSettings {
             moving_dashes: true,
             volume: 1.0,
             is_muted: false,
+            backups_kept: 7,
             palette: Vec::new(),
         }
     }
@@ -88,31 +97,43 @@ impl SettingsDialog {
         self.is_open = true;
     }
 
-    /// Shows the dialog while it is open. A change applies at once and is saved.
-    pub fn show(&mut self, context: &egui::Context) {
+    /// Shows the dialog while it is open. A change applies at once and is saved. Returns whether a backup is to be made,
+    /// which it can be if `can_back_up`.
+    pub fn show(
+        &mut self,
+        context: &egui::Context,
+        backups: &BackupMaker,
+        can_back_up: bool,
+    ) -> bool {
         if !self.is_open {
-            return;
+            return false;
         }
         let before = self.settings.clone();
         let dialog = egui::Modal::new(Id::unique("settings"))
             // WHY: lighter than egui's own, so the theme picked is seen behind the dialog.
             .backdrop_color(Color32::from_black_alpha(50))
-            .show(context, |ui| contents(ui, &mut self.settings));
-        if dialog.inner || dialog.should_close() {
+            .show(context, |ui| {
+                contents(ui, &mut self.settings);
+                let back_up = backups_section(ui, &mut self.settings, backups, can_back_up);
+                ui.add_space(8.0);
+                (ui.button("Close").clicked(), back_up)
+            });
+        let (is_closed, back_up) = dialog.inner;
+        if is_closed || dialog.should_close() {
             self.is_open = false;
         }
         if self.settings == before {
-            return;
+            return back_up;
         }
         if self.settings.theme != before.theme {
             self.settings.theme.apply(context);
         }
         self.save.save(self.settings.clone());
+        back_up
     }
 }
 
-/// Returns whether Close was clicked.
-fn contents(ui: &mut Ui, settings: &mut AppSettings) -> bool {
+fn contents(ui: &mut Ui, settings: &mut AppSettings) {
     ui.set_width(WIDTH);
     ui.heading("Settings");
     ui.add_space(6.0);
@@ -141,8 +162,77 @@ fn contents(ui: &mut Ui, settings: &mut AppSettings) -> bool {
     if slider.changed() {
         settings.volume = percent / 100.0;
     }
+}
+
+/// The backups, how many are kept, and the button for one of the user's own. Returns whether it was clicked.
+fn backups_section(
+    ui: &mut Ui,
+    settings: &mut AppSettings,
+    backups: &BackupMaker,
+    can_back_up: bool,
+) -> bool {
+    let State {
+        list,
+        is_making,
+        failed,
+    } = backups.state();
     ui.add_space(8.0);
-    ui.button("Close").clicked()
+    ui.strong("Backups")
+        .on_hover_text(format!("They are in {}", backups.folder()));
+    let kept = egui::Slider::new(&mut settings.backups_kept, 1..=MOST_BACKUPS).text("Automatic");
+    ui.add(kept).on_hover_text(
+        "StarVizion makes a backup on the first start of a day. This is how many of those it keeps: \
+         when a new one is made, the oldest goes. Your own are never removed",
+    );
+    let label = if is_making {
+        "Backing up…"
+    } else {
+        "Back up now"
+    };
+    let clicked = ui
+        .add_enabled(can_back_up && !is_making, egui::Button::new(label))
+        .on_hover_text(
+            "Puts everything you made in one file, with its sounds. It is kept until you remove it",
+        )
+        .clicked();
+    if let Some(why) = failed {
+        let why = format!("⚠ The last backup was not made: {why}");
+        ui.colored_label(ui.visuals().error_fg_color, why);
+    }
+    egui::ScrollArea::vertical()
+        .id_salt("backups")
+        .max_height(BACKUPS_HEIGHT)
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            if list.is_empty() {
+                ui.weak("No backups yet.");
+            }
+            for backup in &list {
+                ui.label(line_of(backup))
+                    .on_hover_text(backup.path.display().to_string());
+            }
+        });
+    clicked
+}
+
+/// `2026-12-29 16:18 · automatic · 58 KB`, or the name the user gave the file in place of the time.
+fn line_of(backup: &Backup) -> String {
+    let when = match (backup.made, backup.path.file_stem()) {
+        (Some(made), _) => made.strftime("%Y-%m-%d %H:%M").to_string(),
+        (None, name) => name.unwrap_or_default().display().to_string(),
+    };
+    let whose = match backup.kind {
+        BackupKind::Automatic => "automatic",
+        BackupKind::Own => "yours",
+    };
+    format!("{when} · {whose} · {}", size_of(backup.size))
+}
+
+fn size_of(bytes: u64) -> String {
+    match bytes.div_ceil(1024) {
+        kilobytes @ ..1024 => format!("{kilobytes} KB"),
+        kilobytes => format!("{:.1} MB", kilobytes as f64 / 1024.0),
+    }
 }
 
 #[cfg(test)]
@@ -163,11 +253,27 @@ mod tests {
             moving_dashes: false,
             volume: 0.4,
             is_muted: true,
+            backups_kept: 30,
             palette: vec![Rgba::opaque(0x33, 0x66, 0x99)],
         };
         dialog.save.save(chosen.clone());
         drop(dialog);
 
         assert_eq!(SettingsDialog::load(&folders).settings(), &chosen);
+    }
+
+    #[test]
+    fn a_backup_is_listed_by_its_time_or_the_users_name_for_it_with_its_size() {
+        let mut backup = Backup {
+            path: "Before the race.svb".into(),
+            kind: BackupKind::Automatic,
+            made: Some(jiff::civil::date(2026, 12, 29).at(6, 8, 59, 0)),
+            size: 58_301,
+        };
+        assert_eq!(line_of(&backup), "2026-12-29 06:08 · automatic · 57 KB");
+        backup.kind = BackupKind::Own;
+        backup.made = None;
+        backup.size = 12 * 1024 * 1024 + 512 * 1024;
+        assert_eq!(line_of(&backup), "Before the race · yours · 12.5 MB");
     }
 }
