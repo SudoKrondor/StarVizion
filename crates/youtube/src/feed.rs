@@ -3,7 +3,7 @@
 //! (`docs/signals-and-synapses.md`, YouTube Chat Signals).
 
 use starvizion_provider_api::Description;
-use starvizion_streaming::{ChatLines, Feed, FieldValue, HISTORY_LINES, Shown, Turns};
+use starvizion_streaming::{ChatLine, ChatLines, Feed, FieldValue, HISTORY_LINES, Shown, Turns};
 
 use crate::connection::{ChatEvent, ChatStatus};
 use crate::message::{ChatMessage, Membership, SuperChat};
@@ -88,6 +88,11 @@ impl ChatFeed {
             ChatMessage::SuperChat(super_chat) => self.super_chats.arrive(super_chat, now),
             ChatMessage::Membership(membership) => self.memberships.arrive(membership, now),
         }
+    }
+
+    /// The chat lines since the last time this was asked, oldest first, for the mixed chat.
+    pub fn take_new_lines(&mut self) -> impl Iterator<Item = ChatLine> + use<> {
+        self.chat.take_new().into_iter()
     }
 
     /// Back to [`ChatStatus::Off`], for when the app drops the connection.

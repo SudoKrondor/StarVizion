@@ -57,6 +57,8 @@ fn list(ui: &mut Ui, templates: Templates<'_>, room: Vec2) -> Option<ItemId> {
     let highest = words.iter().map(Words::height).fold(PICTURE, f32::max);
     let size = vec2(ROW, highest + 2.0 * PADDING);
     let mut picked = None;
+    // WHY: a popup is given about 400 pixels, however much room there is, and the rest would be out of sight.
+    ui.set_max_height(room.y);
     egui::ScrollArea::vertical()
         .id_salt("template_list")
         .max_height(room.y)

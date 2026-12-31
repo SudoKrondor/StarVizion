@@ -4,6 +4,13 @@ use std::collections::VecDeque;
 
 use crate::feed::{MOST_HISTORY_LINES, Shown};
 
+/// One chat line, as the viewer wrote it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChatLine {
+    pub author: String,
+    pub message: String,
+}
+
 /// The latest chat line, how many there were, and the last of them for `chat.history`.
 #[derive(Debug, Default)]
 pub struct ChatLines {
@@ -12,16 +19,36 @@ pub struct ChatLines {
     count: u32,
     at: Option<f64>,
     history: History,
+    /// Those not taken yet by [`ChatLines::take_new`], oldest first.
+    // WHY: no more than a history holds, so one that nobody takes from does not grow.
+    new: VecDeque<ChatLine>,
 }
 
 impl ChatLines {
     /// Takes the line `message` by `author`, which arrived at `now`.
     pub fn add(&mut self, author: String, message: String, now: f64) {
-        self.history.add(&author, &message);
+        self.add_marked("", author, message, now);
+    }
+
+    /// [`ChatLines::add`], with `mark` before the author in the history.
+    pub fn add_marked(&mut self, mark: &str, author: String, message: String, now: f64) {
+        self.history.add(&[mark, &author].concat(), &message);
+        if self.new.len() == MOST_HISTORY_LINES {
+            self.new.pop_front();
+        }
+        self.new.push_back(ChatLine {
+            author: author.clone(),
+            message: message.clone(),
+        });
         self.author = author;
         self.message = message;
         self.count = self.count.saturating_add(1);
         self.at = Some(now);
+    }
+
+    /// The lines since the last time this was asked, oldest first, at most [`MOST_HISTORY_LINES`].
+    pub fn take_new(&mut self) -> VecDeque<ChatLine> {
+        std::mem::take(&mut self.new)
     }
 
     /// Who wrote the latest line; empty before the first.

@@ -498,6 +498,9 @@ pub type YouTube<'a> = Streaming<'a, starvizion_youtube::ChatFeed>;
 /// A Twitch channel as a plugin.
 pub type Twitch<'a> = Streaming<'a, starvizion_twitch::ChatFeed>;
 
+/// The chat of every platform as a plugin.
+pub type Mixed<'a> = Streaming<'a, starvizion_streaming::MixedChat>;
+
 /// A feed that made-up events can be sent to.
 pub trait MadeUp: Feed {
     /// One with nothing received yet, apart from the real one.

@@ -19,8 +19,8 @@ it is stable it becomes 1.0, the first public release
 
 | | |
 |---|---|
-| **Working now** | Controllers: axes and buttons of sticks, throttles and pedals. YouTube live chat, Super Chats and memberships. The node editor, shapes and text, movement and effects, formulas, and your own library of parts. |
-| **On the way to 1.0** | Twitch chat (being built now). More effects, such as blur, gradients and blending. Ready-made Vizlet templates. HoloFrames, which group Vizlets. Export, import and backups. |
+| **Working now** | Controllers: axes and buttons of sticks, throttles and pedals. YouTube live chat, Super Chats and memberships. Twitch chat, cheers, subscriptions, follows and raids, and both chats as one. The node editor, shapes and text, movement and effects, formulas, and your own library of parts. |
+| **On the way to 1.0** | More effects, such as blur, gradients and blending. Ready-made Vizlet templates. HoloFrames, which group Vizlets. Export, import and backups. |
 | **Planned** | Plugins for other games and apps, and the Elite Intel plugin. Keyboard and mouse as input. VR on Linux. |
 | **Ideas for later** | V-Tuber avatars. Controlling OBS. |
 
@@ -79,7 +79,7 @@ Dangerous. It will ship with StarVizion and stay idle until Elite Intel runs. Ne
 | `crates/input` | Controllers, through SDL3's joystick API |
 | `crates/render` | Turns shapes, looks and effects into what a Vizlet window draws |
 | `crates/sound` | Reads sound files and plays them |
-| `crates/streaming` | What the streaming plugins share: how events are kept, timed and described |
+| `crates/streaming` | What the streaming plugins share: how events are kept, timed and described; and the chats of both as one |
 | `crates/twitch` | Twitch: chat, cheers, subscriptions, follows and raids ([D111](docs/DECISIONS.md#d111-twitch-signed-in-with-five-kinds-of-event)) |
 | `crates/youtube` | YouTube live chat ([D31](docs/DECISIONS.md#d31-youtube-live-chat-is-built-in-like-controller-input)) |
 | `crates/provider-api` | The API for plugins, a draft |

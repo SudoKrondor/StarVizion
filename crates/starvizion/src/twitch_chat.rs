@@ -6,7 +6,7 @@ use std::time::Instant;
 use eframe::egui;
 use serde::{Deserialize, Serialize};
 use starvizion_provider_api::Description;
-use starvizion_streaming::{Feed, SHOWING_SECONDS};
+use starvizion_streaming::{ChatLine, Feed, SHOWING_SECONDS};
 use starvizion_twitch::{
     ChatConnection, ChatEvent, ChatFeed, ChatStatus, Cheer, Event, EventKind, Raid, SignIn,
     Subscription, SubscriptionKind, Tier,
@@ -200,6 +200,18 @@ impl Chat {
     }
 }
 
+/// How many made-up chat lines [`examples`] has.
+const EXAMPLE_LINES: usize = 3;
+
+/// A chat that has received a few of its made-up lines just now, for the picture on a template's card.
+pub fn examples() -> impl Trial {
+    let mut chat = Chat::default();
+    for _ in 0..EXAMPLE_LINES {
+        chat.try_event("chat");
+    }
+    chat
+}
+
 /// The made-up event of the form `form`, as typed.
 fn typed(form: &str, answers: &Answers) -> Option<Event> {
     let author = answers.text("author").trim().to_owned();
@@ -290,6 +302,11 @@ impl TwitchChat {
     /// The plugin as the graph and running Vizlets read it, now.
     pub fn plugin(&self) -> plugins::Twitch<'_> {
         self.chat.read()
+    }
+
+    /// The chat lines since the last time this was asked, made-up ones too, for the mixed chat.
+    pub fn take_new_lines(&mut self) -> impl Iterator<Item = ChatLine> + use<> {
+        self.chat.feed.take_new_lines()
     }
 
     /// Takes what the connection reported since the last frame. Never blocks.

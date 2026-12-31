@@ -217,6 +217,18 @@ holds the latest of its kind, and keeps it after a disconnect. Text is cut at 50
 
 Not read: deleted messages, bans, channel points, hype trains, polls, and what other channels of a shared chat have.
 
+### Streaming Signals
+
+*Refactor slice 32c, 2026-12-30 ([D111](DECISIONS.md#d111-twitch-signed-in-with-five-kinds-of-event)).* The chats of YouTube and Twitch as one (`crates/streaming/src/mixed_chat.rs`), each an item of the
+Streaming plugin's node, in its one group CHAT. In a formula `chat.history` is `StreamingChatHistory`. It connects to nothing itself: whatever chat line YouTube or Twitch gets, tried ones too, comes here as well.
+
+| Field | Type | What it holds |
+|---|---|---|
+| `chat.author`, `chat.message` | text | The latest chat line of either platform and who wrote it |
+| `chat.platform` | text | Where it was written: `YouTube` or `Twitch`; empty before the first |
+| `chat.history` | text | The latest chat lines in the order they came, `YT Author: message` or `TW Author: message`, oldest first: 5, or what its node is set to, 1 to 50 |
+| `chat.count`, `chat.age`, `chat.showing` | number, number, boolean | As YouTube's, above |
+
 ### Simulator Signals
 
 *After 0.5, as an icon under Input sources (plan, section 2.5).*

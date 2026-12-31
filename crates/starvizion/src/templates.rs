@@ -14,6 +14,8 @@ use starvizion_model::{
     Point, Port, Preset, Rgba, RowsView, Section, SignalNaming, Synapse, Template, TextAlignment,
     TextGrowth, Units, Vizlet, WindowPosition, WindowSize,
 };
+use starvizion_provider_api::Description;
+use starvizion_streaming::{Feed, MixedChat};
 
 use crate::arrangement::Arrangement;
 use crate::graph_editor::new_window;
@@ -24,18 +26,20 @@ use crate::signal_table::{SignalTable, TriedSignals};
 use crate::synapse_step::Readings;
 use crate::vizlet_picture::Picture;
 use crate::when_pressed::{self, Effect};
-use crate::{synapse_rows, youtube_chat};
+use crate::{mixed_chat, synapse_rows, twitch_chat as twitch, youtube_chat as youtube};
 
 /// Which set of templates this is. Raise it with every change to one of them: only then are those in a database
 /// that has an older set replaced.
-pub const NUMBER: u32 = 6;
+pub const NUMBER: u32 = 7;
 
 /// Makes the template with this name.
 type Make = fn(&str) -> Template;
 
 /// How each is made, by its name.
-const TEMPLATES: [(&str, Make); 8] = [
-    ("YouTube Chat", live_chat),
+const TEMPLATES: [(&str, Make); 10] = [
+    ("YouTube Chat", youtube_chat),
+    ("Twitch Chat", twitch_chat),
+    ("Streaming Chat", streaming_chat),
     ("Super Chat on Top", super_chat_on_top),
     ("Throttle Gauge", throttle_gauge),
     ("Throttle Bar", throttle_bar),
@@ -72,9 +76,13 @@ pub fn picture(name: &str) -> Option<(Picture, WindowSize)> {
     let mut library = Library::default();
     library.load(whole);
     let tried = moved_signals(&vizlet.graph);
-    let chat = youtube_chat::examples();
-    let youtube = chat.plugin();
-    let plugins: [&dyn Plugin; 1] = [&*youtube];
+    let chats = (
+        youtube::examples(),
+        twitch::examples(),
+        mixed_chat::examples(),
+    );
+    let (youtube, twitch, mixed) = (chats.0.plugin(), chats.1.plugin(), chats.2.plugin());
+    let plugins: [&dyn Plugin; 3] = [&*youtube, &*twitch, &*mixed];
     let signals = SignalTable::default();
     let readings = Readings {
         signals: &signals,
@@ -111,19 +119,45 @@ fn moved_signals(graph: &Graph) -> TriedSignals {
     tried
 }
 
-/// The latest chat lines as one text that grows upwards, so the newest is at the bottom.
-fn live_chat(name: &str) -> Template {
-    let mut making = Making::new(name, (420.0, 300.0));
-    let words = making.engram(chat_text(), 0.0);
-    let youtube = making.youtube(&["chat.history"], 0.0);
-    let place = making.kinesis(from_the_left("Chat Place", 0.94), 420.0);
-    let synapse = making.synapse(Synapse::new("Show Chat"), 0.0);
-    making.attach(&[words, place, youtube], synapse);
-    making.formula(synapse, "Canvas", "YouTubeChatHistory");
-    making.done(
-        &[synapse],
+fn youtube_chat(name: &str) -> Template {
+    let youtube = (starvizion_youtube::description(), "YouTubeChatHistory");
+    live_chat(
+        name,
+        youtube,
         "Your live chat, the newest line at the bottom. Needs YouTube: connect it under Input sources.",
     )
+}
+
+fn twitch_chat(name: &str) -> Template {
+    let twitch = (starvizion_twitch::description(), "TwitchChatHistory");
+    live_chat(
+        name,
+        twitch,
+        "Your Twitch chat, the newest line at the bottom. Needs Twitch: connect it under Input sources.",
+    )
+}
+
+/// The chats of both platforms, in the order the lines came (D111).
+fn streaming_chat(name: &str) -> Template {
+    let streaming = (MixedChat::description(), "StreamingChatHistory");
+    live_chat(
+        name,
+        streaming,
+        "Your YouTube and Twitch chat as one, the newest line at the bottom. Needs YouTube or Twitch: connect them \
+         under Input sources.",
+    )
+}
+
+/// The latest chat lines of a plugin, its `history`, as one text that grows upwards, so the newest is at the bottom.
+fn live_chat(name: &str, (plugin, history): (&Description, &str), description: &str) -> Template {
+    let mut making = Making::new(name, (420.0, 300.0));
+    let words = making.engram(chat_text(), 0.0);
+    let chat = making.plugin(plugin, &["chat.history"], 0.0);
+    let place = making.kinesis(from_the_left("Chat Place", 0.94), 420.0);
+    let synapse = making.synapse(Synapse::new("Show Chat"), 0.0);
+    making.attach(&[words, place, chat], synapse);
+    making.formula(synapse, "Canvas", history);
+    making.done(&[synapse], description)
 }
 
 /// The chat, and above it the Super Chat that has its turn, in the colour of its tier. Both Synapses use one Engram.
@@ -133,7 +167,8 @@ fn super_chat_on_top(name: &str) -> Template {
     words.set_in_synapse("FontSize", true);
     words.set_in_synapse("LinesGrow", true);
     let words = making.engram(words, 0.0);
-    let youtube = making.youtube(
+    let youtube = making.plugin(
+        starvizion_youtube::description(),
         &[
             "chat.history",
             "superchat.author",
@@ -445,9 +480,8 @@ impl Making {
         }
     }
 
-    /// YouTube with only `items` on, and only their groups open.
-    fn youtube(&mut self, items: &[&str], y: f32) -> NodeId {
-        let description = starvizion_youtube::description();
+    /// The plugin of `description` with only `items` on, and only their groups open.
+    fn plugin(&mut self, description: &Description, items: &[&str], y: f32) -> NodeId {
         let mut node = plugins::new_node(description);
         for group in &description.groups {
             let mut is_used = false;
@@ -594,15 +628,15 @@ mod tests {
     use crate::device_names::DeviceNames;
     use crate::devices::{Devices, Presence};
     use crate::pin_names;
+    use crate::streams::Streams;
     use crate::vizlet_picture::{self, DrawnEngram};
-    use crate::youtube_chat::YouTubeChat;
 
     /// A template in use as the user's own Vizlet, with no controller and nothing in the chat.
     struct Used {
         vizlet: Vizlet,
         library: Library,
         tried: TriedSignals,
-        chat: YouTubeChat,
+        streams: Streams,
     }
 
     impl Used {
@@ -614,7 +648,7 @@ mod tests {
                 vizlet,
                 library,
                 tried: TriedSignals::default(),
-                chat: YouTubeChat::for_tests(),
+                streams: Streams::for_tests(),
             }
         }
 
@@ -636,8 +670,8 @@ mod tests {
         }
 
         fn run(&self) -> Runtime {
-            let youtube = self.chat.plugin();
-            let plugins: [&dyn Plugin; 1] = [&youtube];
+            let streams = self.streams.now();
+            let plugins = streams.plugins();
             let signals = SignalTable::default();
             let readings = Readings {
                 signals: &signals,
@@ -690,7 +724,12 @@ mod tests {
                         needs = true;
                     }
                     NodeKind::Plugin(plugin) => {
-                        let what = format!("Needs {}", plugin.name);
+                        // WHY: the chat of both has no connection of its own.
+                        let of = match plugin.name.as_str() {
+                            "Streaming" => "YouTube or Twitch",
+                            one => one,
+                        };
+                        let what = format!("Needs {of}");
                         assert!(description.contains(&what), "{name}");
                         needs = true;
                     }
@@ -704,6 +743,31 @@ mod tests {
                 "{name} has something on its card"
             );
         }
+    }
+
+    #[test]
+    fn a_line_tried_on_either_platform_shows_in_its_own_template_and_in_the_one_for_both() {
+        use crate::plugins::Control;
+        let shows = |name: &str| {
+            let mut used = Used::new(name);
+            used.streams.youtube.try_event("chat");
+            used.streams.mix();
+            used.streams.twitch.try_event("chat");
+            used.streams.mix();
+            let mut drawn = used.drawn();
+            let words = drawn[0].engram.text_mut().unwrap();
+            words.content.clone()
+        };
+        let (youtube, twitch) = (
+            "StarVizion test: o7 Commander!",
+            "starvizion_test: o7 Commander!",
+        );
+        assert_eq!(shows("YouTube Chat"), youtube);
+        assert_eq!(shows("Twitch Chat"), twitch);
+        assert_eq!(
+            shows("Streaming Chat"),
+            format!("YT {youtube}\nTW {twitch}")
+        );
     }
 
     #[test]
@@ -810,7 +874,7 @@ mod tests {
         });
         assert_eq!(
             (NUMBER, format!("{fingerprint:x}")),
-            (6, "c137538f00f0325d".to_owned()),
+            (7, "e8f88f8edbc2e87a".to_owned()),
             "The templates, or what they are made of, changed. Raise NUMBER so they are replaced, and put both here"
         );
     }

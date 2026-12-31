@@ -44,6 +44,7 @@ mod library_panel;
 mod library_view;
 mod main_screen;
 mod many_buttons;
+mod mixed_chat;
 mod multiplier;
 mod new_vizlet_place;
 mod node_panel;

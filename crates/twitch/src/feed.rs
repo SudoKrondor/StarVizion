@@ -2,7 +2,7 @@
 //! whose turn it is (D94).
 
 use starvizion_provider_api::Description;
-use starvizion_streaming::{ChatLines, Feed, FieldValue, HISTORY_LINES, Shown, Turns};
+use starvizion_streaming::{ChatLine, ChatLines, Feed, FieldValue, HISTORY_LINES, Shown, Turns};
 
 use crate::connection::{ChatEvent, ChatStatus};
 use crate::event::{Cheer, Event, Raid, Subscription, Tier};
@@ -62,6 +62,11 @@ impl ChatFeed {
             // WHY: whose account it is is no field.
             ChatEvent::SignedIn(_) | ChatEvent::SignedOut => {}
         }
+    }
+
+    /// The chat lines since the last time this was asked, oldest first, for the mixed chat.
+    pub fn take_new_lines(&mut self) -> impl Iterator<Item = ChatLine> + use<> {
+        self.chat.take_new().into_iter()
     }
 
     /// Back to [`ChatStatus::Off`], for when the app drops the connection.

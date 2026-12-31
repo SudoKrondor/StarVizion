@@ -1541,7 +1541,7 @@ plan; our picks, for Alan to change*)
 **How the template Vizlets are built** (*2026-12-29, Refactor slice 29, Krondor approving the sources and the five picks; our picks, for Alan to change*)
 
 - **Eight ship:** YouTube Chat, Super Chat on Top, Throttle Gauge, Throttle Bar, Stick Radar, Button Lights, Range Rings and Dot Grid.
-  Twitch Chat and Streaming Chat come with slice 32. Left out of the mockup's list: Fuel Gauge, Heading Compass and Ship Radar, which need
+  Twitch Chat and Streaming Chat came with slice 32c (2026-12-30, [D111](#d111-twitch-signed-in-with-five-kinds-of-event)), so there are ten. Left out of the mockup's list: Fuel Gauge, Heading Compass and Ship Radar, which need
   game data; Axis History, as no past values are kept; Chat Ticker, whose picture mixes in Elite Intel; Throttle Bars, which Throttle Bar
   covers; and Shared Gauge, which only shows a missing device, as four of the eight do.
 - **They are made in code** (`crates/starvizion/src/templates.rs`), with the functions the editor uses, and kept in the database's template
@@ -3993,7 +3993,7 @@ offers ([Questions-for-Alan-32a.md](decisions/Questions-for-Alan-32a.md)); it wa
   words for what every kind has. An event of one platform lasts and waits exactly as one of the other does. A plugin made by others does not use
   that crate, and `starvizion-provider-api` is not changed.
 - **The two histories are two texts.** A Synapse with both plugins can show both, one after the other; one chat with the lines of both in the order
-  they came is for 32c.
+  they came is the Streaming plugin of 32c, below.
 
 **How slice 32b is built** (*2026-12-30, Krondor approving the plan, the two new libraries and six picks*)
 
@@ -4014,3 +4014,16 @@ offers ([Questions-for-Alan-32a.md](decisions/Questions-for-Alan-32a.md)); it wa
   changes nothing for the others.
 - **New libraries:** `tokio-tungstenite` for the connection on which Twitch sends the events, and `webbrowser`, which opens web addresses only.
 - **Known limit:** what happens while the connection is down is not sent again by Twitch.
+
+**How the two chats are one** (*Krondor, 2026-12-30: "go with A definitely", of three ways; built in Refactor slice 32c*)
+
+- **One mixed chat, with the lines of both in the order they came.** Not chosen: a chat of each in one Vizlet, and only the latest line of either, as in
+  Alan's mockup, where a line of YouTube is not seen while one of Twitch shows.
+- **It is a plugin of its own, Streaming,** with an icon under Input sources and a node, because the history of each platform is one finished text without times. This is the combined source of
+  [D53](#d53-data-source-fields-are-signals-on-the-graph-an-event-lasts-through-age-and-showing). It connects to nothing: YouTube and Twitch are connected with their own icons, and its panel says which of them are.
+- **Each line says where it is from,** with the letters of the icon: `YT NightOwl: hello`, `TW JunoFlies: nice run!`. The text has one look, so a colour cannot say it. Author has no mark; Platform says "YouTube" or "Twitch".
+- **Only chat lines are mixed.** Super Chats, cheers, raids and the rest stay on their own nodes.
+- **What is tried on YouTube or Twitch comes here too,** so a Vizlet is tried as it will run. Its own Try button has lines of both.
+- **Two templates more, ten in all** ([D60](#d60-the-start-screen)): Twitch Chat, as YouTube Chat, and Streaming Chat, with the one Streaming node. The list of + New Vizlet from template is now as high as the window has room for, so all ten are seen.
+- Two plugins on one Synapse work as before (D83).
+- **Known limits:** two lines of different platforms that arrive within the same frame come with YouTube's first. More than 50 lines of one platform within one frame lose the oldest, and a history holds no more.

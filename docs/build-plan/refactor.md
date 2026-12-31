@@ -339,6 +339,7 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/twitch/src/` | Twitch: its `Event`s, the `ChatFeed` that keeps them, and its description | 32a |
 | `crates/twitch/src/connection.rs`, `stream.rs`, `api.rs`, `message.rs` | The Twitch thread; signing in and keeping the connection open; what is asked over the web; how an `Event` is read. `stream/tests.rs` has a pretend Twitch | 32b |
 | `crates/streaming/src/seen.rs` | `Seen`: which messages were shown already, for YouTube and Twitch | 32b |
+| `crates/streaming/src/mixed_chat.rs`, `crates/starvizion/src/mixed_chat.rs` | `MixedChat`: the chats of both platforms as one, and its description; `StreamingChat`: its `Control` and made-up lines. `Streams::mix` hands it the lines | 32c |
 | `crates/starvizion/src/browser.rs` | `open`: a page in the user's own browser | 32b |
 | `crates/starvizion/src/twitch_chat.rs`, `streams.rs` | `TwitchChat`: Twitch's made-up events and its `Control`; `Streams`: the plugins built in, in one place | 32a |
 | `crates/starvizion/src/graph_editor/row_groups.rs` | The groups of a Synapse's rows under the bars of their nodes; `PropertyRow::group` in `synapse_rows.rs` | 50b |
@@ -414,6 +415,18 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-30, slice 32c built. Krondor chose one mixed chat, of three ways, with four picks. fmt, clippy and all tests pass, but for those that are ignored, which need a graphics card, the internet or measure.
+  **Nobody has seen it in the app yet.**
+  - Decided: "How the two chats are one" under [D111](../DECISIONS.md#d111-twitch-signed-in-with-five-kinds-of-event), with a note at D60. No new library, no upgrade of the database, and `starvizion-provider-api` is not changed.
+  - "Done when", by a test in `templates.rs` with lines tried on both platforms. With live chats it is still to be seen.
+  - In code: `ChatLines` keeps the lines nobody has taken yet, at most 50, and `Streams::mix` takes them: after each frame's drain, and after Input sources. `Making::plugin` in `templates.rs` takes any description. `templates::NUMBER` is 7,
+    so the templates are replaced at the next start; what the user made from one is not touched.
+  - Found and fixed: the list of + New Vizlet from template was never higher than about 390 pixels, so the ninth and tenth template were out of sight without a sign of it (`template_list.rs`).
+  - **Tests changed:** the number of templates, in two places, and their fingerprint; the one that a template says what it needs knows that Streaming needs YouTube or Twitch. None were removed.
+  - **For Alan to know:** one Streaming node with a history, where his mockup has both nodes on one Synapse and only the latest line.
+  - **Next is 46,** which waits for Alan's answer on the pivot of vertical text. Without it, 31 HoloFrames, which starts with a talk with Alan, or 36 Export and import can be done.
+  - **To check by hand:** both templates from + New Vizlet from template; Try chat line on YouTube and Twitch, seen in Streaming Chat; the ST icon in every theme; with a test stream, both chats live.
 
 - 2026-12-30, slice 32b built. Krondor approved the plan, two new libraries and six picks, and gave the Client ID. fmt, clippy and all tests pass, but for those that are ignored, which need a graphics card, the internet or measure.
   **Krondor has signed in and seen live chat lines in the app** (Linux). The other events wait for a test stream. Also checked with the real Twitch: it knows StarVizion's Client ID, gives a code to sign in with, and welcomes the connection for events
@@ -3723,10 +3736,9 @@ WebSocket library and of a way to open the browser, both new dependencies; and w
   subscriptions (gifts with `total`) and raids (`viewer_count`). Both need `user:read:chat`. `channel.follow` v2 needs `moderator:read:followers`.
 - A gift to many comes as one event for all and one for each viewer. Only the first is to be taken, as fifty gifts are one event (D111).
 
-#### 32c. Twitch Chat and Streaming Chat: **next**
+#### 32c. Twitch Chat and Streaming Chat: **built** 2026-12-30, to be checked by hand
 
-**Produces:** the two templates. **Krondor chooses then** how the two chats are mixed: one chat with the lines of both in the order they came needs a source
-of its own, as the two histories are two texts.
+**Produces:** the two templates, and the Streaming plugin, which has the lines of both chats in the order they came (Krondor's choice, D111).
 **Done when:** a live Twitch line shows in the first, and the second shows both.
 **Depends on:** 32b.
 

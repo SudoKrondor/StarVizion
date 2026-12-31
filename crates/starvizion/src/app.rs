@@ -1155,7 +1155,9 @@ fn input_sources(
         on_graph: &[],
     };
     let mut plugins = streams.controls();
-    input_sources::show(ui, state, devices, input_error, &mut plugins)
+    let clicked = input_sources::show(ui, state, devices, input_error, &mut plugins);
+    streams.mix();
+    clicked
 }
 
 /// Input sources on a Synapse's tab, with the Signals of the device clicked.
@@ -1172,6 +1174,7 @@ fn signals_to_drag(
     };
     let mut plugins = streams.controls();
     input_sources::show_with_signals(ui, state, devices, input_error, &mut plugins);
+    streams.mix();
 }
 
 impl StarVizionApp {
@@ -2096,7 +2099,7 @@ mod tests {
             let templates = bench.app.library_panel.template_vizlets().iter();
             templates.map(|template| template.id).collect()
         };
-        assert_eq!(ids.len(), 8);
+        assert_eq!(ids.len(), 10);
         bench.until(|app| !ids.iter().any(|&id| app.card_pictures.is_blank(id)));
         let mut frames = 0..1000;
         while ids.iter().any(|&id| {
@@ -2172,7 +2175,7 @@ mod tests {
         let saved = bench.app.user_library.saved().to_vec();
         let templates = |bench: &Bench| bench.app.library_panel.template_vizlets().to_vec();
         let first = templates(&bench);
-        assert_eq!(first.len(), 8);
+        assert_eq!(first.len(), 10);
         bench.restart();
         assert_eq!(templates(&bench), first);
 
@@ -3507,6 +3510,7 @@ mod tests {
     #[test]
     fn twitch_is_tried_from_its_icon_without_signing_in_and_its_chat_reaches_a_vizlet() {
         use starvizion_model::{Endpoint, FIELD_CANVAS, Port};
+        use starvizion_streaming::Feed as _;
         let mut bench = Bench::new("twitch");
         let (id, _) = an_engram_through_two_synapses(&mut bench);
         bench.click("Twitch");
@@ -3549,6 +3553,13 @@ mod tests {
             panic!("{shown:?}");
         };
         assert!(shown.starts_with("starvizion_test: o7 Commander!\nLongRangeLarry: "));
+
+        let both = crate::plugins::new_node(starvizion_streaming::MixedChat::description());
+        let both = Plugins::new(&list).value(&both, "chat.history");
+        let Some(starvizion_starcalc::Value::Text(both)) = both else {
+            panic!("{both:?}");
+        };
+        assert!(both.starts_with("TW starvizion_test: o7 Commander!\nTW LongRangeLarry: "));
     }
 
     /// Where the widget `id` is on screen.

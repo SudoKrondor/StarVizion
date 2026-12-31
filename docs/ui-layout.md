@@ -219,7 +219,7 @@ What can be used again, as cards. The same panel is the first tab of the Editor'
 - **"···"** on the user's own cards: **Rename…** and **Delete** (**Delete…** for a Vizlet, which asks first). Templates have no menu: they cannot be changed or deleted.
 - **To save one,** use **Save to Library** in a Vizlet card's "···" menu, in Selected Node, or in the menu of a right-click on a node (*Refactor slice 42a, 2026-12-29*). That menu saves only the node clicked, and with the right pane folded a line above the graph says that it is saved. A Synapse is saved without its Signals.
 - **Cortexes** (*Refactor slice 35, 2026-12-29*): **Save to Library** is in Selected Node and in the menu of a right-click on a Cortex. Its card shows what it draws, with a small piece and a count for each kind of node in it; one that draws nothing says it in words. Used on a graph it arrives closed and plugged in nowhere, with an empty place for each Signal that came from outside. There are no templates of Cortexes yet **(ours)**.
-- **Template Vizlets** (*Refactor slice 29, 2026-12-29, [D60](DECISIONS.md#d60-the-start-screen)*): under Vizlets and Template there are eight, by name. Resting the pointer on one says what it shows and what it needs, such as a throttle or YouTube. The copy's window opens where a new Vizlet's does, with its outline on.
+- **Template Vizlets** (*Refactor slice 29, 2026-12-29, [D60](DECISIONS.md#d60-the-start-screen)*): under Vizlets and Template there are ten, by name (eight until slice 32c). Resting the pointer on one says what it shows and what it needs, such as a throttle or YouTube. The copy's window opens where a new Vizlet's does, with its outline on.
 - **Plugins** (*Refactor slice 13b, 2026-12-26*): under Nodes and Template there is a card for each plugin StarVizion has, which adds that plugin's node as a new one starts. A Plugin node saved from Selected Node keeps its switches, numbers and folds. Its card says "Data from a program, read by name in formulas" **(ours)**.
 
 Nothing done in the Library changes a Vizlet, and the other way round. Undo and Redo work here too.
@@ -282,6 +282,10 @@ What a device's Signals do now is on its node, and nowhere else.
 *Built 2026-12-30, Refactor slice 32a ([D111](DECISIONS.md#d111-twitch-signed-in-with-five-kinds-of-event)):* the same panel as YouTube's, built from Twitch's description: "Not connected.", then **TRY WITHOUT A STREAM** with **Try chat line**, **Try cheer**, **Try subscription**, **Try follow** and **Try raid**, and **Type your own** with a form for each of the five.
 
 *Refactor slice 32b, 2026-12-30:* then **Go live**, folded until wanted and open while connected, with nothing to fill in. **Connect** opens Twitch's page in the browser the first time; until the user has allowed StarVizion there, the panel shows the page's code, **Open the page again** and **Cancel**. After that it says "Signed in as" and the account's name, with **Sign out**, and Connect goes straight through. The status line says where the connection is, and every problem shows there and in the Output Log.
+
+### The Streaming Plugin in Input Sources
+
+*Built 2026-12-30, Refactor slice 32c ([D111](DECISIONS.md#d111-twitch-signed-in-with-five-kinds-of-event)):* the chats of YouTube and Twitch as one, with a green icon with ST. Clicked, it says which of the two are connected, or to go live with their icons, then **TRY WITHOUT A STREAM** with **Try chat line**, whose lines come from both, and **Type your own**, where the platform is picked. It has no **Go live**, as it connects to nothing itself.
 
 ### Document Tabs and the Graph (centre)
 

@@ -10,7 +10,7 @@ use crate::settings_file::LatestSave;
 use eframe::egui;
 use serde::{Deserialize, Serialize};
 use starvizion_provider_api::Description;
-use starvizion_streaming::{Feed, SHOWING_SECONDS};
+use starvizion_streaming::{ChatLine, Feed, SHOWING_SECONDS};
 use starvizion_youtube::{
     ChatConnection, ChatEvent, ChatFeed, ChatMessage, ChatStatus, EndReason, EventKind, Membership,
     MembershipKind, Settings, SuperChat, video_id,
@@ -264,6 +264,11 @@ impl YouTubeChat {
     /// The plugin as the graph and running Vizlets read it, now.
     pub fn plugin(&self) -> plugins::YouTube<'_> {
         self.chat.read()
+    }
+
+    /// The chat lines since the last time this was asked, made-up ones too, for the mixed chat.
+    pub fn take_new_lines(&mut self) -> impl Iterator<Item = ChatLine> + use<> {
+        self.chat.feed.take_new_lines()
     }
 
     /// Takes what the connection reported since the last frame. Never blocks.
