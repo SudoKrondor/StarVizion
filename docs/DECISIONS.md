@@ -2353,6 +2353,16 @@ In more detail:
 - Each Cortex has a number of its own in its Vizlet, which is its `number` in the table `cortexes`. The table was there since slice 3, so the database is not upgraded.
 - A copy of a node that is in a Cortex is not in it. Copying a whole Cortex is below.
 
+**What is in front** (*Krondor, 2026-12-31: "whichever is selected is on top of anything that tries to occupy its space", as with nodes*)
+
+- **An open Cortex goes in front as one thing,** its frame and its nodes together, when it or a node in it is selected, or when it is dragged by its title bar. Before, its nodes went in front and the frame stayed behind every node.
+- **The frame is solid,** so what it lies over does not show through. A click there selects the Cortex; the rest of the frame is still as the empty graph.
+
+*Ours, for Krondor and Alan to change:*
+
+- **A node or closed box that lies wholly within the frame stays in sight on it,** behind the selected nodes. A node left out of a Cortex would be gone otherwise.
+- **Wires show over the frame,** but for those of a node it hides.
+
 **How the closed box is built** (*2026-12-29, Refactor slice 34b. Krondor approved the sources and these nine; all of it is ours, for Alan and Krondor to change*)
 
 - **A Signal dropped on a piece at the left takes the old one's place on every row of that Synapse the old one is on,** as [D97](#d97-a-node-can-be-duplicated-and-a-signal-dropped-on-another-takes-its-place) has it everywhere else. This replaces "that one property row only" in the plan's 1.4.

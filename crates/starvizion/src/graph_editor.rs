@@ -61,7 +61,6 @@ use std::sync::Arc;
 use eframe::egui::{
     self, Color32, Id, Key, Painter, Pos2, Rect, Response, RichText, Ui,
     emath::TSTransform,
-    layers::ShapeIdx,
     text::{CCursor, CCursorRange, LayoutJob, TextFormat},
     text_edit::TextEditOutput,
 };
@@ -119,12 +118,12 @@ use node_resize::Resizing;
 pub use node_resize::grip_id;
 use second_one::SecondOne;
 use selection::{Click, Selection};
-use stack::Stack;
+use stack::{Front, Stack};
 use synapse_editor::SynapseEditor;
 use synapse_node::{Side, SynapseUi};
 pub use synapse_node::{committed_text, units_button};
 pub use template_list::Templates;
-use wires::{Flow, Signal, WireStart};
+use wires::{Canvas, Flow, OverFrame, Signal, WireStart};
 
 /// The open documents and what the graph area shows above them.
 pub struct GraphEditor {
@@ -250,6 +249,8 @@ struct Document {
     nibs: Vec<Rect>,
     /// A wire is being dragged from a nib.
     wiring: bool,
+    /// The open Cortex being dragged by its title bar.
+    cortex_held: Option<CortexId>,
 }
 
 /// The node "Show in graph" or Ctrl+F went to, and where it was last drawn, in graph space.
@@ -1375,6 +1376,7 @@ impl Document {
             frames: HashMap::new(),
             nibs: Vec::new(),
             wiring: false,
+            cortex_held: None,
         }
     }
 
@@ -1487,7 +1489,7 @@ impl Document {
         let graph_area = frame.graph;
         let pointer = ui.input(|input| input.pointer.interact_pos());
         let to_graph = self.view.to_screen().inverse();
-        let front = pointer.and_then(|at| self.stack.front_at(to_graph * at));
+        let front = pointer.map_or(Front::Nothing, |at| self.stack.front_at(to_graph * at));
         let (pressed, origin, modifiers) = ui.input(|input| {
             (
                 input.pointer.primary_pressed(),
@@ -1511,7 +1513,8 @@ impl Document {
             (pointer.primary_down(), pointer.primary_released())
         });
         let was_resizing = self.resizing.is_some();
-        let raised = self.raise_selected(ui, id);
+        let pile = self.pile();
+        let raised = self.raise_covered(ui, id, &pile);
         let mut viewer = Viewer {
             graph: &mut self.vizlet.graph,
             library,
@@ -1551,9 +1554,11 @@ impl Document {
             body_width: 0.0,
             rows_height: None,
             window: &mut self.vizlet.window,
-            wires: None,
+            canvas: None,
             wire_starts: Vec::new(),
+            over_frames: Vec::new(),
             stack: Stack::default(),
+            on_frames: pile.on_frames(),
             front,
             drawing: None,
             bar: Rect::NOTHING,
@@ -1568,8 +1573,9 @@ impl Document {
         if let Some(frame) = raised {
             stack::end_raise(ui, frame);
         }
-        if let Some((painter, wires)) = &viewer.wires {
-            self.flow.draw(ui, painter, *wires, &viewer.wire_starts);
+        if let Some(canvas) = &viewer.canvas {
+            let wires = (canvas.wires, viewer.over_frames.as_slice());
+            (self.flow).draw(ui, &canvas.painter, wires, &viewer.wire_starts);
         }
         let pointer = ui.input(|input| input.pointer.interact_pos());
         let on_graph = pointer.is_some_and(|pos| graph_area.contains(pos));
@@ -1579,8 +1585,12 @@ impl Document {
         let gone_to = viewer.gone_to;
         self.stack = viewer.stack;
         self.nibs = viewer.nibs;
+        if let Some((Source::Cortex(cortex), _)) = cortex_dragged {
+            self.cortex_held = Some(cortex);
+        }
         if ui.input(|input| !input.pointer.primary_down()) {
             self.wiring = false;
+            self.cortex_held = None;
         }
         let mut edits = viewer.edits;
         edits.graph_changed |= std::mem::take(&mut self.opened);
@@ -2528,14 +2538,18 @@ struct Viewer<'a> {
     rows_height: Option<f32>,
     /// The Vizlet's window settings, which the controls on its node change.
     window: &'a mut WindowSettings,
-    /// What the graph is painted with, and the shape its wires are in.
-    wires: Option<(Painter, ShapeIdx)>,
+    /// What the graph is painted with, once its background is drawn.
+    canvas: Option<Canvas>,
     /// Where the wires start, of the outputs drawn so far this frame.
     wire_starts: Vec<WireStart>,
-    /// The nodes drawn so far this frame, back to front.
+    /// The places the wires show again, over the frames of the open Cortexes drawn so far this frame.
+    over_frames: Vec<OverFrame>,
+    /// The nodes and the frames of open Cortexes drawn so far this frame, back to front.
     stack: Stack,
-    /// The node in front under the pointer, as last drawn: only it takes what is let go.
-    front: Option<egui_snarl::NodeId>,
+    /// The nodes that lay on the frame of an open Cortex as last drawn, those in it among them, and which.
+    on_frames: HashMap<egui_snarl::NodeId, CortexId>,
+    /// What is in front under the pointer, as last drawn, which says what takes what is let go.
+    front: Front,
     /// The node being drawn.
     drawing: Option<egui_snarl::NodeId>,
     /// The title bar of the node drawn last, in graph space.
@@ -3385,8 +3399,9 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
         node: egui_snarl::NodeId,
         _inputs: &[InPin],
         _outputs: &[OutPin],
-        _snarl: &Snarl<GraphNode>,
+        snarl: &Snarl<GraphNode>,
     ) -> egui::Frame {
+        self.frame_under(node, snarl);
         self.drawing = Some(node);
         self.over_piece = false;
         default
@@ -3662,8 +3677,11 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
         if let Some(background) = background {
             background.draw(viewport, snarl_style, style, painter);
         }
-        self.cortex_frames(painter, style);
-        self.wires = Some((painter.clone(), wires::mark(painter)));
+        self.canvas = Some(Canvas {
+            painter: painter.clone(),
+            style: Arc::new(style.clone()),
+            wires: wires::mark(painter),
+        });
     }
 
     fn current_transform(&mut self, to_global: &mut TSTransform, _snarl: &mut Snarl<GraphNode>) {
@@ -5264,10 +5282,12 @@ mod tests {
             body_width: 0.0,
             rows_height: None,
             window: &mut bench.document.vizlet.window,
-            wires: None,
+            canvas: None,
             wire_starts: Vec::new(),
+            over_frames: Vec::new(),
             stack: Stack::default(),
-            front: None,
+            on_frames: HashMap::new(),
+            front: Front::Nothing,
             drawing: None,
             bar: Rect::NOTHING,
             frames: &mut bench.document.frames,

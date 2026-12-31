@@ -7,9 +7,10 @@
 //! stay egui-snarl's. Wires that lie on each other, as those of a folded group of buttons do (D100), are
 //! drawn once.
 
+use std::sync::Arc;
 use std::time::Duration;
 
-use eframe::egui::{Painter, Pos2, Shape, Ui, epaint::PathStroke, layers::ShapeIdx};
+use eframe::egui::{Painter, Pos2, Rect, Shape, Style, Ui, epaint::PathStroke, layers::ShapeIdx};
 use starvizion_model::ValueType;
 
 use crate::graph_view::Nib;
@@ -59,6 +60,42 @@ pub enum Signal {
     Live,
 }
 
+/// What a graph is painted with.
+#[derive(Clone)]
+pub struct Canvas {
+    pub painter: Painter,
+    pub style: Arc<Style>,
+    /// The shape its wires are in, behind every node.
+    pub wires: ShapeIdx,
+}
+
+/// A place on the frame of an open Cortex where the wires show again, as the frame hides them (D75).
+pub struct OverFrame {
+    shape: ShapeIdx,
+    /// Where wires end on nodes the frame lies over: those wires stay hidden.
+    hidden: Vec<Pos2>,
+}
+
+impl OverFrame {
+    /// Keeps the place over `frame`, which `painter` just drew.
+    pub fn new(painter: &Painter, frame: Rect, hidden: Vec<Pos2>) -> OverFrame {
+        let on_frame = painter.with_clip_rect(painter.clip_rect().intersect(frame));
+        OverFrame {
+            shape: on_frame.add(Shape::Noop),
+            hidden,
+        }
+    }
+
+    fn shows(&self, wire: &Shape) -> bool {
+        let Shape::Path(path) = wire else {
+            return true;
+        };
+        let ends = [path.points.first(), path.points.last()];
+        let is_hidden = |end: &Pos2| self.hidden.iter().any(|at| at.distance(*end) < NEAR);
+        !ends.into_iter().flatten().any(is_hidden)
+    }
+}
+
 /// Keeps the place of the shape egui-snarl draws its wires in. Called when the graph's
 /// background was just drawn.
 pub fn mark(painter: &Painter) -> ShapeIdx {
@@ -69,9 +106,15 @@ pub fn mark(painter: &Painter) -> ShapeIdx {
 }
 
 impl Flow {
-    /// Turns the solid wires in the shape at `wires` on `painter`'s layer into dashed ones, and
-    /// asks for the next frame if any moves.
-    pub fn draw(&mut self, ui: &Ui, painter: &Painter, wires: ShapeIdx, starts: &[WireStart]) {
+    /// Turns the solid wires in the shape at `wires` on `painter`'s layer into dashed ones, shows them
+    /// over `frames` too, and asks for the next frame if any moves.
+    pub fn draw(
+        &mut self,
+        ui: &Ui,
+        painter: &Painter,
+        (wires, frames): (ShapeIdx, &[OverFrame]),
+        starts: &[WireStart],
+    ) {
         let runs = self.moving && is_watched(ui);
         if runs {
             let step = ui.input(|input| input.unstable_dt).min(LONGEST_STEP);
@@ -81,35 +124,50 @@ impl Flow {
         let patterns = theme::palette(ui.ctx()).patterns;
         let mut any_moves = false;
         ui.ctx().graphics_mut(|graphics| {
-            graphics
-                .entry(painter.layer_id())
-                .mutate_shape(wires, |drawn| {
-                    let Shape::Vec(lines) = &mut drawn.shape else {
-                        return;
-                    };
-                    let mut solid = std::mem::take(lines);
-                    drop_repeated(&mut solid);
-                    for line in solid {
-                        let Some((points, stroke, start)) = wire(&line, starts) else {
-                            lines.push(line);
-                            continue;
-                        };
-                        let Some(pattern) = pattern(start, patterns, self.moving) else {
-                            lines.push(line);
-                            continue;
-                        };
-                        let live = start.signal == Signal::Live;
-                        any_moves |= live;
-                        let run = if live { self.run } else { 0.0 };
-                        for dash in dashes(points, pattern, run) {
-                            lines.push(Shape::line(dash, stroke.clone()));
-                        }
+            let layer = graphics.entry(painter.layer_id());
+            let mut solid = Vec::new();
+            layer.mutate_shape(wires, |drawn| {
+                if let Shape::Vec(lines) = &mut drawn.shape {
+                    solid = std::mem::take(lines);
+                }
+            });
+            drop_repeated(&mut solid);
+            let mut shown = Vec::new();
+            let mut on_frames = vec![Vec::new(); frames.len()];
+            for line in solid {
+                let (drawn, moves) = self.drawn(&line, starts, patterns);
+                any_moves |= moves;
+                for (frame, on_frame) in frames.iter().zip(&mut on_frames) {
+                    if frame.shows(&line) {
+                        on_frame.extend_from_slice(&drawn);
                     }
-                });
+                }
+                shown.extend(drawn);
+            }
+            layer.mutate_shape(wires, |drawn| drawn.shape = Shape::Vec(shown));
+            for (frame, on_frame) in frames.iter().zip(on_frames) {
+                layer.mutate_shape(frame.shape, |drawn| drawn.shape = Shape::Vec(on_frame));
+            }
         });
         if runs && any_moves {
             ui.ctx().request_repaint_after(REDRAW);
         }
+    }
+
+    /// The solid wire `line` as it is drawn, in dashes if it has them, and whether they move.
+    fn drawn(&self, line: &Shape, starts: &[WireStart], patterns: bool) -> (Vec<Shape>, bool) {
+        let dashed = wire(line, starts).and_then(|(points, stroke, start)| {
+            let pattern = pattern(start, patterns, self.moving)?;
+            Some((points, stroke, start, pattern))
+        });
+        let Some((points, stroke, start, pattern)) = dashed else {
+            return (vec![line.clone()], false);
+        };
+        let live = start.signal == Signal::Live;
+        let run = if live { self.run } else { 0.0 };
+        let dashes = dashes(points, pattern, run).into_iter();
+        let lines = dashes.map(|dash| Shape::line(dash, stroke.clone()));
+        (lines.collect(), live)
     }
 }
 
@@ -219,14 +277,17 @@ fn dashes(points: &[Pos2], pattern: &[f32], run: f32) -> Vec<Vec<Pos2>> {
 
 #[cfg(test)]
 mod tests {
-    use eframe::egui::{Event, Modifiers, PointerButton, RawInput, ViewportId, epaint, pos2, vec2};
+    use eframe::egui::{
+        Color32, Event, Modifiers, PointerButton, RawInput, ViewportId, epaint, pos2, vec2,
+    };
     use starvizion_model::{GraphPosition, Item, NodeId, Section};
 
     use super::super::Edits;
     use super::super::device_match::tests::{bench_with, plug_in, theirs};
-    use super::super::tests::Bench;
+    use super::super::tests::{Bench, bench_nodes};
     use super::super::when_pressed_box::tests::Pressing;
     use super::*;
+    use crate::graph_view::Source;
 
     /// The dashed wires of the two Signals wired in [`bench_with`], as drawn in the next frame,
     /// and when egui wants the frame after it.
@@ -279,6 +340,39 @@ mod tests {
         assert_ne!(before, now, "the dashes run");
         assert!(after <= REDRAW, "{after:?}");
         assert!(after > Duration::ZERO, "not at every frame");
+    }
+
+    #[test]
+    fn the_wires_show_over_the_frame_of_a_cortex_but_for_those_to_a_node_it_hides() {
+        let (mut bench, device) = bench_with(&theirs());
+        let synapse = bench_nodes(&bench)[0];
+        let beside = GraphPosition { x: 0.0, y: -400.0 };
+        let graph = &mut bench.document.vizlet.graph;
+        graph.move_node(synapse, beside).unwrap();
+        for node in [device, synapse] {
+            bench.document.selected.add(Source::Node(node));
+        }
+        assert!(bench.document.make_cortex(&bench.library).graph_changed);
+        bench.document.naming = None;
+        settle(&mut bench);
+        let (_, output) = bench.frame_as(Vec::new(), |_| {});
+        let drawn = output.shapes.iter().filter_map(|drawn| match &drawn.shape {
+            Shape::Vec(lines) if matches!(lines.first(), Some(Shape::Path(_))) => Some(lines),
+            _ => None,
+        });
+        let drawn: Vec<_> = drawn.collect();
+        assert_eq!(drawn.len(), 2, "behind the nodes, and over the frame");
+        assert_eq!(drawn[0], drawn[1]);
+
+        let (from, to) = (pos2(0.0, 0.0), pos2(90.0, 40.0));
+        let wire = Shape::line(vec![from, pos2(50.0, 0.0), to], (2.0, Color32::WHITE));
+        let shows = |hidden: &[Pos2]| {
+            let hidden = hidden.to_vec();
+            let shape = ShapeIdx(0);
+            OverFrame { shape, hidden }.shows(&wire)
+        };
+        assert!(shows(&[]) && shows(&[pos2(50.0, 0.0)]));
+        assert!(!shows(&[from]) && !shows(&[to]));
     }
 
     #[test]

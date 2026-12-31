@@ -6,13 +6,16 @@ use eframe::egui::{
     self, Color32, CornerRadius, Id, Painter, PointerButton, Rect, Response, RichText, Sense,
     Stroke, StrokeKind, Ui, UiBuilder, Vec2, pos2,
 };
+use egui_snarl::{NodeId as SnarlId, Snarl};
 use starvizion_model::{
     Cortex, CortexId, Graph, GraphPosition, Library, NodeId, NodeKind, PartCounts, ValueType,
     free_name,
 };
 
+use super::wires::OverFrame;
 use super::{Document, Edits, NameField, Naming, Viewer};
-use crate::graph_view::{Kind, NameOf, Nib, Source};
+use crate::graph_view::{GraphNode, Kind, NameOf, Nib, Source};
+use crate::pieces::NIB_SIZE;
 use crate::theme;
 
 /// The mockup's title bar and the words on it. As a node's, they are the same in every theme.
@@ -120,18 +123,33 @@ fn top_left(places: impl Iterator<Item = GraphPosition>) -> GraphPosition {
 }
 
 impl Viewer<'_> {
-    /// Draws the frames of the open Cortexes, before the nodes, so they lie behind them. `painter` is the one
-    /// of the graph.
-    pub(super) fn cortex_frames(&mut self, painter: &Painter, style: &egui::Style) {
-        for cortex in self.graph.cortexes().to_vec() {
-            if !cortex.open {
-                continue;
-            }
-            if let Some(frame) = self.frame_around(&cortex) {
-                self.nodes = self.nodes.union(frame);
-                self.cortex_frame(painter, style, &cortex, frame);
-            }
+    /// Draws the frame of the open Cortex that `node`, about to be drawn, is in or lies on, if it was not drawn
+    /// yet. So a frame is behind every node on it, and over whatever is behind those.
+    pub(super) fn frame_under(&mut self, node: SnarlId, snarl: &Snarl<GraphNode>) {
+        let its_own = match snarl[node].source {
+            Source::Node(id) => self.graph.cortex_of(id).map(Cortex::id),
+            Source::Vizlet | Source::Cortex(_) => None,
+        };
+        let Some(id) = its_own.or_else(|| self.on_frames.get(&node).copied()) else {
+            return;
+        };
+        if self.stack.frame(id).is_some() {
+            return;
         }
+        let Some(cortex) = self.graph.cortex(id).filter(|cortex| cortex.open).cloned() else {
+            return;
+        };
+        let (Some(frame), Some(canvas)) = (self.frame_around(&cortex), self.canvas.clone()) else {
+            return;
+        };
+        self.nodes = self.nodes.union(frame);
+        self.cortex_frame(&canvas.painter, &canvas.style, &cortex, frame);
+        let ends = self.wire_starts.iter().map(|start| start.at);
+        let ends = ends.chain(self.wire_ends.values().copied());
+        let hidden = ends.filter(|&end| frame.contains(end)).collect();
+        self.over_frames
+            .push(OverFrame::new(&canvas.painter, frame, hidden));
+        self.stack.push_frame(id, frame);
     }
 
     /// The frame around the nodes of `cortex`, as large as they were drawn last; `None` before that.
@@ -162,7 +180,11 @@ impl Viewer<'_> {
         let source = Source::Cortex(cortex.id());
         let edge = theme::palette(painter.ctx()).cortex;
         let bar = frame.with_max_y(frame.min.y + BAR_HEIGHT);
-        painter.rect_filled(frame, ROUNDING, edge.gamma_multiply(FILLED));
+        // WHY: solid, as a node is, so what the frame lies over does not show through it.
+        let canvas = theme::palette(painter.ctx()).canvas;
+        let canvas = canvas.unwrap_or(style.visuals.extreme_bg_color);
+        let fill = canvas.blend(edge.gamma_multiply(FILLED));
+        painter.rect_filled(frame, ROUNDING, fill);
         let top = CornerRadius {
             sw: 0,
             se: 0,
@@ -173,7 +195,7 @@ impl Viewer<'_> {
         painter.rect_stroke(frame, ROUNDING, line, StrokeKind::Inside);
         self.outline_selected(painter, source, frame);
         let id = Id::unique(("cortex", self.drawn_in, cortex.id()));
-        // WHY: made here and not by a node, so what is on it lies over the empty graph and under every node.
+        // WHY: made here and not by a node, so what is on it lies under the nodes on the frame.
         let builder = UiBuilder::new()
             .layer_id(painter.layer_id())
             .max_rect(bar.shrink2(egui::vec2(8.0, 0.0)))
@@ -181,6 +203,7 @@ impl Viewer<'_> {
             .style(style.clone());
         let mut ui = Ui::new(painter.ctx().clone(), id, builder);
         ui.set_clip_rect(painter.clip_rect());
+        let on_hidden = self.click_on_hidden(&ui, id, frame);
         let on_bar = ui.interact(bar, id.with("bar"), Sense::click_and_drag());
         if on_bar.dragged_by(PointerButton::Primary) && on_bar.drag_delta() != Vec2::ZERO {
             self.cortex_dragged = Some((source, on_bar.drag_delta()));
@@ -190,9 +213,24 @@ impl Viewer<'_> {
         if closes || on_bar.double_clicked() {
             self.close_cortex(&ui, cortex, frame);
         }
-        if self.click.is_some() && (on_bar.clicked() || on_name) {
+        if self.click.is_some() && (on_bar.clicked() || on_name || on_hidden) {
             self.clicked = Some(source);
         }
+    }
+
+    /// Takes the mouse from the nodes that `frame` lies over, where it does. The rest of the frame is as the empty
+    /// graph. Returns whether it was clicked there.
+    fn click_on_hidden(&self, ui: &Ui, id: Id, frame: Rect) -> bool {
+        let mut clicked = false;
+        for (node, rect) in self.stack.nodes() {
+            // WHY: a node's nibs stick out of it.
+            let hidden = rect.expand(NIB_SIZE).intersect(frame);
+            if hidden.is_positive() {
+                let taken = ui.interact(hidden, id.with(("over", node)), Sense::click_and_drag());
+                clicked |= taken.clicked();
+            }
+        }
+        clicked
     }
 
     /// The menu of the open Cortex `source`, for a right-click on `response`.

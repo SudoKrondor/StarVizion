@@ -21,7 +21,7 @@ use super::cortex_box::CortexPictures;
 use super::device_match::DeviceUi;
 use super::engram_editor::{self, Fitted, MOST_ENLARGED};
 use super::graph_place::GraphView;
-use super::stack::Stack;
+use super::stack::{Front, Stack};
 use super::synapse_at;
 use super::synapse_node::{SMALLEST_PIECE, SynapseUi, button_width};
 use super::synapse_preview::Preview;
@@ -292,10 +292,12 @@ impl SynapseEditor {
             body_width: 0.0,
             rows_height: None,
             window: &mut document.vizlet.window,
-            wires: None,
+            canvas: None,
             wire_starts: Vec::new(),
+            over_frames: Vec::new(),
             stack: Stack::default(),
-            front: None,
+            on_frames: HashMap::new(),
+            front: Front::Nothing,
             drawing: None,
             bar: Rect::NOTHING,
             frames: &mut HashMap::new(),
