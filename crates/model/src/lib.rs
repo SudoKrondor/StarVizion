@@ -22,6 +22,7 @@
 #![forbid(unsafe_code)]
 
 mod analysis;
+mod archive;
 mod area;
 mod autosave;
 mod backup;
@@ -31,6 +32,7 @@ mod database;
 mod device;
 mod device_node;
 mod engram;
+mod exported;
 mod glia;
 mod gradient;
 mod graph;
@@ -52,14 +54,14 @@ mod user_library;
 mod vizlet;
 
 pub use analysis::Analysis;
+pub use archive::ArchiveError;
 pub use area::{
     AREA_PROPERTIES, Anchor, Area, FIELD_SYNAPSE_HEIGHT, FIELD_SYNAPSE_WIDTH, FIELD_SYNAPSE_X,
     FIELD_SYNAPSE_Y, Length,
 };
 pub use autosave::{Autosave, Delays, Loaded, LoadedPicture, LoadedSaved, SaveStatus};
 pub use backup::{
-    Backup, BackupContents, BackupError, BackupKind, Backups, MadeBackup, OpenedBackup,
-    ReadyDatabase, TakenItem,
+    Backup, BackupContents, BackupKind, Backups, MadeBackup, OpenedBackup, ReadyDatabase, TakenItem,
 };
 pub use color::{ColorParseError, Rgba};
 pub use cortex::{WayIn, WayOut, WholeCortex};
@@ -71,6 +73,7 @@ pub use engram::{
     LOOK_PROPERTIES, Line, Look, OutlineAlign, OutlineStyle, Path, Setting, SettingError,
     SettingValue, Shape, ShapeKind, Text, TextAlignment, TextGrowth, ValueNameError, list_options,
 };
+pub use exported::{ImportedItem, ItemFiles, file_name_for};
 pub use glia::{
     BlendMode, FIELD_BLEND_MODE, FIELD_BLUR, FIELD_EDGE_FADE, FIELD_FLICKER, FIELD_INNER_GLOW,
     FIELD_INNER_GLOW_COLOUR, FIELD_INNER_GLOW_SIZE, FIELD_OPACITY, FIELD_OUTER_GLOW,

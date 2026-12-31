@@ -125,7 +125,7 @@ pub(super) fn check_is_ours(path: &Path) -> Result<(), DatabaseError> {
     ))
 }
 
-fn open_to_read(path: &Path) -> Result<Connection, rusqlite::Error> {
+pub(super) fn open_to_read(path: &Path) -> Result<Connection, rusqlite::Error> {
     let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
     let database = Connection::open_with_flags(path, flags)?;
     database.busy_timeout(BUSY)?;

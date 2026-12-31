@@ -1,8 +1,8 @@
 //! The LIBRARY, the landing page (`docs/ui-layout.md`, Library View): Vizlets, HoloFrames and
 //! Library, in thirds. The Vizlets are cards with a still picture of what each last drew
 //! (`card_pictures.rs`): its play button switches its window on or off, a click selects it, a
-//! double-click opens it in the Editor, and its "···" menu renames, duplicates, saves or deletes
-//! it. A Vizlet card dragged from the Library (`library_panel.rs`) onto the Vizlets makes one
+//! double-click opens it in the Editor, and its "···" menu renames, duplicates, saves, exports or
+//! deletes it. A Vizlet card dragged from the Library (`library_panel.rs`) onto the Vizlets makes one
 //! there. HoloFrames is empty until it is built (Refactor slice 31).
 
 use eframe::egui::{
@@ -34,6 +34,10 @@ pub enum LibraryAction {
     Rename(VizletId, String),
     /// Save a copy of it to the Library.
     Save(VizletId),
+    /// Export it to a file.
+    Export(VizletId),
+    /// Ask for files to import.
+    Import,
     /// Something in the Library column.
     Panel(PanelAction),
     /// A card from the Library was dropped on this column.
@@ -67,8 +71,10 @@ struct Card<'a> {
 pub struct LibraryView {
     selected: Option<VizletId>,
     renaming: Option<Renaming<VizletId>>,
-    /// Why a name was refused, until dismissed or the next "Rename…".
+    /// Why a name or a file was refused, until dismissed or the next "Rename…".
     refused: Option<String>,
+    /// What was exported or imported last, until dismissed.
+    done: Option<String>,
     /// The Vizlet the user is asked about deleting.
     deleting: Option<VizletId>,
 }
@@ -81,6 +87,29 @@ impl LibraryView {
 
     pub fn select(&mut self, id: VizletId) {
         self.selected = Some(id);
+    }
+
+    /// Says above the Vizlets that something was done, in place of what was said there.
+    pub fn say_done(&mut self, message: String) {
+        self.refused = None;
+        self.done = Some(message);
+    }
+
+    /// Takes that away: something was undone.
+    pub fn forget_done(&mut self) {
+        self.done = None;
+    }
+
+    /// Says above the Vizlets why something was not done.
+    pub fn refuse(&mut self, message: String) {
+        tracing::warn!("{message}");
+        self.done = None;
+        self.refused = Some(message);
+    }
+
+    #[cfg(test)]
+    pub fn has_refused(&self) -> bool {
+        self.refused.is_some()
     }
 
     /// `panel` is the Library column, which shows `saved`. `picture_of` gives the picture on a
@@ -131,10 +160,16 @@ impl LibraryView {
     ) -> Option<LibraryAction> {
         heading(ui, "Vizlets");
         let mut action = None;
-        if ui.button("+ New Vizlet").clicked() {
-            action = Some(LibraryAction::New);
-        }
+        ui.horizontal(|ui| {
+            if ui.button("+ New Vizlet").clicked() {
+                action = Some(LibraryAction::New);
+            }
+            if card::import_button(ui) {
+                action = Some(LibraryAction::Import);
+            }
+        });
         card::refusal(ui, &mut self.refused);
+        card::done(ui, &mut self.done);
         ui.add_space(4.0);
         let mut vizlets: Vec<(&str, VizletId)> = library
             .vizlet_names()
@@ -211,8 +246,7 @@ impl LibraryView {
         match library.new_name_of_vizlet(card.id, &typed) {
             Ok(new) => new.map(|new| LibraryAction::Rename(card.id, new)),
             Err(error) => {
-                tracing::warn!("{error}");
-                self.refused = Some(error.to_string());
+                self.refuse(error.to_string());
                 None
             }
         }
@@ -231,6 +265,9 @@ impl LibraryView {
             }
             if ui.button("Save to Library").clicked() {
                 action = Some(LibraryAction::Save(card.id));
+            }
+            if ui.button("Export…").clicked() {
+                action = Some(LibraryAction::Export(card.id));
             }
             if ui.button("Delete…").clicked() {
                 self.deleting = Some(card.id);

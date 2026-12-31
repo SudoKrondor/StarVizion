@@ -19,8 +19,7 @@ impl SoundFile {
     /// replaced, so a Vizlet made on Linux works there. `number` tells apart two files of one name:
     /// from 2 on it is put before the ending (`airhorn (2).mp3`).
     pub fn for_copy_of(name: &str, number: usize) -> SoundFile {
-        let allowed = |letter: char| if is_allowed(letter) { letter } else { '_' };
-        let name: String = name.chars().map(allowed).collect();
+        let name = with_allowed_letters(name);
         let (stem, ending) = match name.rsplit_once('.') {
             Some((stem, ending)) => (stem, format!(".{}", ending.trim())),
             None => (name.as_str(), String::new()),
@@ -37,6 +36,12 @@ impl SoundFile {
     pub fn name(&self) -> &str {
         &self.0
     }
+}
+
+/// `name` with `_` for every letter that Windows does not allow in the name of a file.
+pub(crate) fn with_allowed_letters(name: &str) -> String {
+    let allowed = |letter: char| if is_allowed(letter) { letter } else { '_' };
+    name.chars().map(allowed).collect()
 }
 
 fn is_allowed(letter: char) -> bool {

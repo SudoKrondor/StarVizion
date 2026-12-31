@@ -3,13 +3,16 @@
 //!
 //! Only its names are in memory. What a thing holds is read when it is used.
 
+use serde::Serialize;
+
 use crate::{
     Engram, Glia, GliaId, Item, ItemId, Kinesis, KinesisId, NameError, Node, NodeKind, PluginNode,
     Synapse, SynapseId, WholeCortex, WholeVizlet, checked_name, free_name,
 };
 
 /// What kind of thing is saved. Names are unique within one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum SavedKind {
     Vizlet,
     Cortex,
@@ -183,6 +186,25 @@ impl Saved {
         }
     }
 
+    /// Leaves out what tells its devices from others of their model ([`crate::Graph::forget_which_devices`]).
+    pub(crate) fn forget_which_devices(&mut self) {
+        match self {
+            Saved::Vizlet(whole) => whole.vizlet.graph.forget_which_devices(),
+            Saved::Cortex(cortex) => cortex.whole.forget_which_devices(),
+            // WHY: a device's node is not saved by itself.
+            Saved::Part(_) => {}
+        }
+    }
+
+    /// A separate one called `name` that is otherwise the same: it and every part have an id of their own.
+    pub fn copy(&self, name: &str) -> Saved {
+        match self {
+            Saved::Vizlet(whole) => Saved::Vizlet(Box::new(whole.copy(name))),
+            Saved::Cortex(cortex) => Saved::Cortex(Box::new(SavedCortex::new(name, &cortex.whole))),
+            Saved::Part(part) => Saved::Part(Box::new(part.copy(name))),
+        }
+    }
+
     pub fn summary(&self) -> SavedSummary {
         SavedSummary {
             id: self.id(),
@@ -309,13 +331,7 @@ impl UserLibrary {
             saved.set_name(&name);
             return saved;
         }
-        match saved {
-            Saved::Vizlet(whole) => Saved::Vizlet(Box::new(whole.copy(&name))),
-            Saved::Cortex(cortex) => {
-                Saved::Cortex(Box::new(SavedCortex::new(&name, &cortex.whole)))
-            }
-            Saved::Part(part) => Saved::Part(Box::new(part.copy(&name))),
-        }
+        saved.copy(&name)
     }
 
     /// `base`, numbered if something of this kind has that name.

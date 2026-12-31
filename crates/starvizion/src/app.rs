@@ -10,6 +10,7 @@
 //! redrawn only when what it shows changed.
 
 mod put_back;
+mod share;
 mod user_library;
 
 use std::collections::{HashMap, HashSet};
@@ -37,6 +38,7 @@ use crate::device_names::DeviceNames;
 use crate::devices::Devices;
 use crate::editor_tab::LeftPane;
 use crate::editor_view::{EditorPart, PanelWidths};
+use crate::exchange::{self, Exchange};
 use crate::folders::Folders;
 use crate::fonts::SystemFonts;
 use crate::graph_editor::{GraphEditor, Templates};
@@ -86,6 +88,7 @@ pub struct StarVizionApp {
     autosave: Result<Autosave, DatabaseError>,
     database_path: PathBuf,
     backups: BackupMaker,
+    exchange: Exchange,
     /// Why starting a new database did not work, while the user is asked about the old one.
     new_database_failed: Option<String>,
     /// The Vizlets asked for that did not come yet, or could not be read.
@@ -98,6 +101,8 @@ pub struct StarVizionApp {
     to_duplicate: HashSet<VizletId>,
     /// To be saved to the User Library once they are loaded.
     to_save: HashSet<VizletId>,
+    /// To be exported once they are loaded.
+    to_export: HashSet<VizletId>,
     /// To be deleted once they are loaded, so that Undo has all of them.
     to_delete: HashSet<VizletId>,
     history: History,
@@ -249,12 +254,14 @@ impl StarVizionApp {
             autosave: Err(DatabaseError::Failed("it is not open yet".to_owned())),
             database_path: folders.database(),
             backups: BackupMaker::start(context, &folders),
+            exchange: Exchange::start(context, &folders),
             new_database_failed: None,
             asked: HashSet::new(),
             to_open: None,
             to_rename: HashMap::new(),
             to_duplicate: HashSet::new(),
             to_save: HashSet::new(),
+            to_export: HashSet::new(),
             to_delete: HashSet::new(),
             history: History::default(),
             gestures: Gestures::default(),
@@ -400,6 +407,7 @@ impl StarVizionApp {
             .chain(self.to_rename.keys().copied())
             .chain(self.to_duplicate.iter().copied())
             .chain(self.to_save.iter().copied())
+            .chain(self.to_export.iter().copied())
             .chain(self.to_delete.iter().copied())
             .collect();
         self.asked.retain(|id| in_use.contains(id));
@@ -495,6 +503,9 @@ impl StarVizionApp {
         if self.to_save.remove(&id) {
             self.gestures.single();
             self.save_vizlet(id);
+        }
+        if self.to_export.remove(&id) {
+            self.export_vizlet(id);
         }
         if self.to_delete.remove(&id) {
             self.gestures.single();
@@ -647,6 +658,7 @@ impl StarVizionApp {
             return;
         };
         tracing::info!("{}", if way == Way::Undo { "undone" } else { "redone" });
+        self.forget_shared();
         if let Some(names) = restored.names {
             self.names.put_back(names);
             self.names_changed(By::Itself);
@@ -820,6 +832,8 @@ impl StarVizionApp {
             Some(LibraryAction::Delete(id)) => self.delete_vizlet(id),
             Some(LibraryAction::Rename(id, name)) => self.rename_vizlet(id, name),
             Some(LibraryAction::Save(id)) => self.save_vizlet(id),
+            Some(LibraryAction::Export(id)) => self.export_vizlet(id),
+            Some(LibraryAction::Import) => self.exchange.choose_files(exchange::Place::Vizlets),
             Some(LibraryAction::Panel(action)) => self.panel_action(action),
             Some(LibraryAction::Dropped(card, column)) => self.dropped_on(&card, column),
             None => {}
@@ -1312,6 +1326,7 @@ impl eframe::App for StarVizionApp {
         self.streams.drain();
         self.window_actions(context);
         self.put_back_from_backup(context);
+        self.take_exchanged();
         self.keep_loaded();
         self.keep_sounds();
         self.save_shown_and_names();
@@ -1325,6 +1340,7 @@ impl eframe::App for StarVizionApp {
         if ui.ctx().current_pass_index() == 0 {
             self.gestures.frame(doing(ui.ctx()));
         }
+        self.files_dropped(ui.ctx());
         let before = self.shell.view;
         let keys = self.undo_keys(ui.ctx());
         let clicked = egui::Panel::top("top_bar")
@@ -3370,7 +3386,7 @@ mod tests {
         bench.click("Broken · yours · 1 KB");
         bench.until(|app| app.backups.state().said.is_some());
         bench.settle();
-        assert!(bench.has_text("⚠ It was not opened: the backup is damaged"));
+        assert!(bench.has_text("⚠ It was not opened: the file is damaged"));
         assert!(!bench.has_text("Put everything back"));
         bench.click("‹ Back");
         assert!(bench.has_text("Back up now") && !bench.has_text("It was not opened"));
@@ -4307,6 +4323,141 @@ mod tests {
         assert_eq!(at(&bench), set);
         bench.restart();
         assert_eq!(at(&bench), set);
+    }
+
+    /// A file as egui hands it over.
+    #[derive(Debug)]
+    struct Dropped(PathBuf);
+
+    impl egui::DroppedFile for Dropped {
+        fn path(&self) -> &std::path::Path {
+            &self.0
+        }
+
+        fn bytes(&self) -> Result<Vec<u8>, String> {
+            unreachable!("only its path is asked for")
+        }
+    }
+
+    impl Bench {
+        /// Where a test puts a file it exports, which the system's window then answers.
+        fn answers(&mut self, name: &str) -> PathBuf {
+            let path = self.folder.file().with_file_name(name);
+            let answer = path.clone();
+            self.app.exchange.answer_with(move |_| vec![answer.clone()]);
+            path
+        }
+
+        fn drop_file(&mut self, path: &std::path::Path) {
+            let file = Dropped(path.to_owned());
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 1200.0))),
+                dropped_files: vec![Arc::new(file)],
+                ..RawInput::default()
+            };
+            let (app, context) = (&mut self.app, self.context.clone());
+            let mut output = context.run_ui(input, |ui| app.files_dropped(ui.ctx()));
+            output.textures_delta.clear();
+        }
+    }
+
+    #[test]
+    fn a_vizlet_exported_from_its_card_is_imported_as_another_one_with_a_picture_switched_off() {
+        let (mut bench, id) = Bench::with_a_saved_vizlet("export-vizlet");
+        bench.app.switch(id, false);
+        bench.app.graph_editor.close(id);
+        bench.frame(Vec::new());
+        assert!(bench.app.library.vizlet(id).is_none(), "it is not loaded");
+        let path = bench.answers("Gauge.svvizlet");
+        bench.click("···");
+        bench.click("Export…");
+        bench.until(|_| path.exists());
+        bench.until(|app| app.library.vizlet(id).is_none());
+        assert!(bench.has_text("Gauge.svvizlet is exported."));
+
+        bench.click("Import…");
+        bench.until(|app| app.library.vizlet_names().count() == 2);
+        assert!(bench.has_text("\"Gauge 2\" is with your Vizlets, switched off."));
+        let new = bench.app.library_view.selected(&bench.app.library).unwrap();
+        assert_eq!(bench.name(new).as_deref(), Some("Gauge 2"));
+        assert!(new != id && !bench.app.windows.is_shown(new));
+        let path = bench.app.database_path.clone();
+        bench.until(|_| {
+            Database::open(&path)
+                .unwrap()
+                .picture(new)
+                .unwrap()
+                .is_some()
+        });
+
+        bench.undo();
+        assert_eq!(bench.name(new), None, "one step");
+        assert!(!bench.has_text("switched off."));
+        bench.press(Modifiers::COMMAND, Key::Y);
+        bench.restart();
+        assert_eq!(bench.name(new).as_deref(), Some("Gauge 2"));
+        assert_eq!(bench.name(id).as_deref(), Some("Gauge"));
+        bench.app.open_in_editor(new);
+        bench.until(|app| app.library.vizlet(new).is_some());
+        let graph = &bench.app.library.vizlet(new).unwrap().graph;
+        assert_eq!(graph.nodes().len(), 1, "with its Engram");
+    }
+
+    #[test]
+    fn a_vizlet_dropped_on_the_editor_shows_in_the_library_and_an_engram_beside_the_graph() {
+        let mut bench = Bench::new("import-dropped");
+        bench.vizlet();
+        let folder = bench.folder.file().with_file_name("theirs");
+        std::fs::create_dir_all(&folder).unwrap();
+        let files = starvizion_model::ItemFiles {
+            sounds: folder.join("sounds"),
+            work: folder.join("work"),
+        };
+        let engram = crate::graph_editor::new_engram("Dot", &starvizion_model::PRESETS[0]);
+        let part = starvizion_model::Part::Engram(engram);
+        let dot = folder.join("Dot.svengram");
+        let saved = Saved::Part(Box::new(part));
+        files.export(&saved, &dot).unwrap();
+        let radar = folder.join("Radar.svvizlet");
+        let template = templates::all().into_iter();
+        let mut radars = template.filter(|template| template.whole.vizlet.name == "Stick Radar");
+        let whole = radars.next().unwrap().whole;
+        let saved = Saved::Vizlet(Box::new(whole));
+        files.export(&saved, &radar).unwrap();
+
+        for name in ["Dot", "Dot 2"] {
+            bench.drop_file(&dot);
+            bench.until(|app| app.user_library.saved().iter().any(|s| s.name == name));
+            assert_eq!(bench.app.shell.view, View::Editor);
+            assert!(bench.has_text(&format!("\"{name}\" is in the Library.")));
+        }
+        bench.drop_file(&radar);
+        bench.until(|app| app.library.vizlet_names().count() == 2);
+        assert_eq!(bench.app.shell.view, View::Library);
+        assert!(bench.has_text("\"Stick Radar\" is with your Vizlets, switched off."));
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_imported_says_why_and_changes_nothing() {
+        let mut bench = Bench::new("import-refused");
+        bench.click("LIBRARY");
+        let folder = bench.folder.file();
+        let damaged = folder.with_file_name("Broken.svvizlet");
+        std::fs::write(&damaged, "not a zip").unwrap();
+        bench.drop_file(&damaged);
+        let said = "⚠ Broken.svvizlet was not imported: the file is damaged";
+        bench.until(|app| app.library_view.has_refused());
+        assert!(bench.has_text(said), "{:?}", bench.texts);
+        bench.click("×");
+        assert!(!bench.has_text("Broken"));
+
+        let song = folder.with_file_name("song.mp3");
+        std::fs::write(&song, "a song").unwrap();
+        bench.drop_file(&song);
+        bench.until(|app| app.library_view.has_refused());
+        assert!(bench.has_text("song.mp3 was not imported: only files that end in .svvizlet,"));
+        assert_eq!(bench.app.library.vizlet_names().count(), 0);
+        assert!(!bench.lit(Way::Undo));
     }
 
     #[test]

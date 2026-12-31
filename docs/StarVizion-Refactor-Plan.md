@@ -684,6 +684,8 @@ The Vizlet "Roll Gauge" is a white dot that moves half as far as the stick. It i
 
 ### How export uses this later (slice 36)
 
+*Replaced (Krondor, 2026-12-30, [D78](DECISIONS.md#d78-after-05-export-import-and-backups)): the file is not JSON but a zip with a small database, so that a file from 1.0 can be imported in every later version, with the scripts that upgrade the user's own database. What is said below about ids, names and what is left out still holds.*
+
 Alan's idea (2026-12-23), from Krondor's tables in Elite Intel: the settings are JSON in a field already, so exporting is mostly taking them out as they are. That holds. An exported file is one JSON text:
 
 ```json

@@ -12,7 +12,7 @@ use std::time::Duration;
 use common::{StickDot, TempFolder};
 use jiff::civil::date;
 use starvizion_model::{
-    Autosave, BackupError, BackupKind, Backups, Database, Delays, Engram, GraphPosition, ItemId,
+    ArchiveError, Autosave, BackupKind, Backups, Database, Delays, Engram, GraphPosition, ItemId,
     Library, Look, NodeKind, OpenedBackup, Part, Preset, Rgba, Saved, SavedCortex, SavedSummary,
     SoundFile, UserLibrary, WholeVizlet,
 };
@@ -82,7 +82,7 @@ fn made() -> Made {
 }
 
 impl Made {
-    fn open(&self) -> Result<OpenedBackup, BackupError> {
+    fn open(&self) -> Result<OpenedBackup, ArchiveError> {
         self.backups.open(&self.path, LARGEST_SOUND)
     }
 
@@ -113,7 +113,7 @@ impl Made {
     }
 
     /// Why the backup at `path` is refused, which leaves nothing behind.
-    fn refused(&self, path: &Path) -> BackupError {
+    fn refused(&self, path: &Path) -> ArchiveError {
         let refused = self.backups.open(path, LARGEST_SOUND).err();
         assert!(!self.backups.folder.join("opened").exists());
         refused.unwrap()
@@ -285,7 +285,7 @@ fn a_database_that_cannot_be_replaced_stays_and_none_set_aside_is_written_over()
 #[test]
 fn a_damaged_backup_or_something_else_is_refused() {
     let made = made();
-    let is_damaged = |path: &Path| matches!(made.refused(path), BackupError::Damaged(_));
+    let is_damaged = |path: &Path| matches!(made.refused(path), ArchiveError::Damaged(_));
 
     let other = made.backups.folder.join("other.svb");
     fs::write(&other, "not a zip").unwrap();
@@ -314,13 +314,13 @@ fn a_damaged_backup_or_something_else_is_refused() {
     assert!(is_damaged(&other));
 
     let gone = made.refused(&made.backups.folder.join("gone.svb"));
-    assert!(matches!(gone, BackupError::File { .. }));
+    assert!(matches!(gone, ArchiveError::File { .. }));
 }
 
 #[test]
 fn a_backup_from_a_newer_starvizion_is_refused_with_its_version() {
     let made = made();
-    let newer = BackupError::Newer {
+    let newer = ArchiveError::Newer {
         version: "9.1".to_owned(),
     };
     // Of a newer format, all else in `about.json` can be different.
@@ -399,7 +399,7 @@ fn a_sound_that_is_too_large_is_refused_and_not_written() {
     fs::remove_dir_all(&made.backups.sounds).unwrap();
     let mut opened = made.backups.open(&path, LARGEST_SOUND).unwrap();
     let refused = opened.take(made.horns[0].id(), &made.backups.sounds);
-    assert!(matches!(refused, Err(BackupError::Damaged(_))));
+    assert!(matches!(refused, Err(ArchiveError::Damaged(_))));
     assert!(!made.backups.sounds.exists());
 }
 

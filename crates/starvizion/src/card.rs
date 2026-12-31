@@ -223,6 +223,26 @@ pub fn confirm_delete(ui: &mut Ui, id: &'static str, title: &str, text: &str) ->
     answer
 }
 
+/// That something was done, until it is dismissed.
+pub fn done(ui: &mut Ui, done: &mut Option<String>) {
+    let Some(message) = done.as_ref() else {
+        return;
+    };
+    let dismissed = ui.horizontal_wrapped(|ui| {
+        ui.label(message);
+        ui.small_button("×").on_hover_text("Dismiss").clicked()
+    });
+    if dismissed.inner {
+        *done = None;
+    }
+}
+
+/// The button to import files with (D78). Returns whether it was clicked.
+pub fn import_button(ui: &mut Ui) -> bool {
+    let hint = "Bring in a file somebody exported. You can also drop it on this window.";
+    ui.button("Import…").on_hover_text(hint).clicked()
+}
+
 /// Why something was refused, until it is dismissed.
 pub fn refusal(ui: &mut Ui, refused: &mut Option<String>) {
     let Some(message) = refused.as_ref() else {

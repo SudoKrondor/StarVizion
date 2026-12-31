@@ -2666,6 +2666,29 @@ kept on another disk or taken to another computer.
 - **Refused, with why, and nothing is changed:** a file that is no backup, a damaged one, one whose database StarVizion did not make (SQLite takes an empty file for a new database), and one of a newer format or database.
 - **Not built:** a button for a `.svb` that is somewhere else, as copying it into `backups` does the same; and offering the newest backup when the database is damaged.
 
+**What 1.0 exports, every later version imports** (*Krondor, 2026-12-30, on the plan for Refactor slice 36*). So a file is a zip with an ending of our own, not JSON, and in it is a small database like the
+one StarVizion uses. A later version brings it up to date with the same numbered scripts that upgrade the user's database, so there is one way to convert and not two. What follows from it, from 1.0 on:
+
+- **No script is ever removed, changed or put together with another.**
+- **Whatever changes what is saved needs a script:** also a new name for a setting, for a function or a word in formulas, or for an item of a plugin.
+- **A file made by each released version that changed what is in it is kept** in `crates/model/tests/files`, and a test imports them all. None of a released version is ever changed or removed.
+- The other way round does not work: an older StarVizion refuses a file from a newer one whose database it does not know, and says which version made it.
+
+**How export and import work** (*2026-12-30, Refactor slice 36. Krondor approved the sources and the picks, which are ours, for Alan and Krondor to change*)
+
+- **What can be exported:** a Vizlet, a Cortex, an Engram, a Synapse, and also a Kinesis (`.svkinesis`) and a Glia (`.svglia`). One item is one file. A Plugin node is not: it is a template and some switches.
+- **In it are** `about.json` (the number of the format, now 1; the StarVizion version; the kind and the name), `starvizion.db` with only this item, and `sounds/` with the sounds it uses.
+- **Export…** is in the "···" menu of the user's own cards, for Vizlets and in the Library. To export a node or a Cortex of a graph, save it to the Library first.
+- **Import…** is above the Vizlets and in the Library. Either takes files of any kind, several at once, and so does dropping them anywhere on the main window. A Vizlet goes to the Vizlets, everything else to the Library.
+- **An imported Vizlet** is switched off, and its window will open where a new one does. "Open when StarVizion starts" comes along (D49), so one whose maker had it on opens at the next start.
+- **Left out besides the serial number:** the USB port a device was in, as it says something of the computer too. Two sticks of one model stay two. The picture on the card is left out as well, as it can show the names of real viewers; a new one is drawn on arrival, with examples.
+- **A friend with the same model of stick** can use the Vizlet at once. For anybody else the device is marked as missing ([D65](#d65-another-device-a-missing-device-an-unplugged-device)).
+- **Each imported file is a step of its own for Undo.** A taken name gets a number.
+- **Anybody can have made the file.** It is unpacked in a folder of its own, `exchange`, and its size is limited: 64 MB for the database, 10 MB for a sound and 512 MB for all of them. An export with more sounds is refused too. Its database has to have exactly the tables that StarVizion's scripts make, and nothing else in it, such as a trigger. A sound has to be one by its name and by what is in it.
+- **A sound that is missing or cannot be used** does not stop an export or an import. It is said, and the Engram keeps the name.
+- **Refused, with why, and nothing is changed:** a damaged file, one that is something else, a backup, and one from a newer StarVizion.
+- **HoloFrames** are exported once they exist (slice 31).
+
 ## D79. Krondor decides the Linux side
 
 *Alan, 2026-12-24 (plan 1.7a).*
@@ -3735,7 +3758,7 @@ in the contract so far. It is an open question in [plugin-development.md](plugin
 - The same file chosen twice is there once. Another file of the same name gets a number: `airhorn (2).mp3`. What Windows does not allow in a name becomes `_`.
 - A copy no Engram uses any more stays until the next start, as Undo may still need it. *Since Refactor slice 37a (2026-12-29)* it is removed then, if nothing uses it: no Vizlet, nothing in the User Library, no copy of the database made before an upgrade and none that was set aside.
   If one of those cannot be read, no file is removed. A backup has its own copy and needs none here.
-- Export (36) has to take the files along, as a backup does ([D78](#d78-after-05-export-import-and-backups)).
+- Export takes the files along, as a backup does (*Refactor slice 36, 2026-12-30*, [D78](#d78-after-05-export-import-and-backups)).
 
 **A file that is gone or damaged** (*Krondor asked for it; how is ours and was shown to them*)
 

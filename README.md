@@ -19,8 +19,8 @@ it is stable it becomes 1.0, the first public release
 
 | | |
 |---|---|
-| **Working now** | Controllers: axes and buttons of sticks, throttles and pedals. YouTube live chat, Super Chats and memberships. Twitch chat, cheers, subscriptions, follows and raids, and both chats as one. The node editor, shapes and text, movement and effects, formulas, and your own library of parts. |
-| **On the way to 1.0** | More effects, such as blur, gradients and blending. Ready-made Vizlet templates. HoloFrames, which group Vizlets. Export, import and backups. |
+| **Working now** | Controllers: axes and buttons of sticks, throttles and pedals. YouTube live chat, Super Chats and memberships. Twitch chat, cheers, subscriptions, follows and raids, and both chats as one. The node editor, shapes and text, movement and effects, formulas, and your own library of parts. Export and import, and backups. |
+| **On the way to 1.0** | More effects, such as blur, gradients and blending. Ready-made Vizlet templates. HoloFrames, which group Vizlets. |
 | **Planned** | Plugins for other games and apps, and the Elite Intel plugin. Keyboard and mouse as input. VR on Linux. |
 | **Ideas for later** | V-Tuber avatars. Controlling OBS. |
 

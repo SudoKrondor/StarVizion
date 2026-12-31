@@ -183,7 +183,7 @@ The main window has two views, switched at the top left: **Library** (the landin
 
 ## Library View
 
-> **Changed for 0.5** by [D60](DECISIONS.md#d60-the-start-screen). The three columns and the Vizlets are built (slice 27 of the [refactor brief](build-plan/refactor.md)), and so is the Library (slice 28); HoloFrames is empty until slice 31. What is below about HoloFrames, and about import and export, is older: import and export come after 0.5 ([D78](DECISIONS.md#d78-after-05-export-import-and-backups)), and the settings of a HoloFrame need a new place (slice 31).
+> **Changed for 0.5** by [D60](DECISIONS.md#d60-the-start-screen). The three columns and the Vizlets are built (slice 27 of the [refactor brief](build-plan/refactor.md)), and so is the Library (slice 28); HoloFrames is empty until slice 31. What is below about HoloFrames is older, and the settings of a HoloFrame need a new place (slice 31).
 
 The landing page, in three equal columns: Vizlets, HoloFrames, Library.
 
@@ -191,11 +191,11 @@ The landing page, in three equal columns: Vizlets, HoloFrames, Library.
 
 *Built 2026-12-25 (Refactor slice 27, [D60](DECISIONS.md#d60-the-start-screen)); all of "How it is built" there is ours, so Alan can change it.*
 
-**+ New Vizlet** at the top, then one poster card per Vizlet, by name:
+**+ New Vizlet** and **Import…** at the top, then one poster card per Vizlet, by name:
 
 - **Picture:** what the Vizlet last drew. It is a still, taken when the Vizlet is switched off, when LIBRARY is opened and when StarVizion closes. It has the Glia's glows, edge fade and blurs too (Refactor slice 18c, [D70](DECISIONS.md#d70-glia-effects)).
 - **Badge** (top left): **ON** or **OFF**.
-- **"···"** (top right): **Rename…**, **Duplicate**, **Save to Library** and **Delete…**, which asks first. Rename turns the name into a field with the name selected: Enter or a click elsewhere keeps the new name, Escape keeps the old one.
+- **"···"** (top right): **Rename…**, **Duplicate**, **Save to Library**, **Export…** and **Delete…**, which asks first. Rename turns the name into a field with the name selected: Enter or a click elsewhere keeps the new name, Escape keeps the old one.
 - **Play** (bottom right): switches the Vizlet's window on, or off when it is on.
 - **Name** along the bottom, cut short when it does not fit.
 
@@ -216,7 +216,7 @@ What can be used again, as cards. The same panel is the first tab of the Editor'
 - **Filters:** **Vizlets**, **Nodes** or **Cortexes**, and **Template** or **User**. **Search library…** finds a part of a name.
 - **A card** shows the picture of a Vizlet, the shape of an Engram, or a line on what a Synapse, Kinesis or Glia does; its kind at the top left; and its name.
 - **To use one,** click its **+**, double-click it, or drag it to where it goes. That always makes a separate copy. A Vizlet goes on the Vizlets column or into the Editor, a node onto a graph. Anywhere else a short message says where it goes.
-- **"···"** on the user's own cards: **Rename…** and **Delete** (**Delete…** for a Vizlet, which asks first). Templates have no menu: they cannot be changed or deleted.
+- **"···"** on the user's own cards: **Rename…**, **Export…** (not for a Plugin node) and **Delete** (**Delete…** for a Vizlet, which asks first). Templates have no menu: they cannot be changed or deleted.
 - **To save one,** use **Save to Library** in a Vizlet card's "···" menu, in Selected Node, or in the menu of a right-click on a node (*Refactor slice 42a, 2026-12-29*). That menu saves only the node clicked, and with the right pane folded a line above the graph says that it is saved. A Synapse is saved without its Signals.
 - **Cortexes** (*Refactor slice 35, 2026-12-29*): **Save to Library** is in Selected Node and in the menu of a right-click on a Cortex. Its card shows what it draws, with a small piece and a count for each kind of node in it; one that draws nothing says it in words. Used on a graph it arrives closed and plugged in nowhere, with an empty place for each Signal that came from outside. There are no templates of Cortexes yet **(ours)**.
 - **Template Vizlets** (*Refactor slice 29, 2026-12-29, [D60](DECISIONS.md#d60-the-start-screen)*): under Vizlets and Template there are ten, by name (eight until slice 32c). Resting the pointer on one says what it shows and what it needs, such as a throttle or YouTube. The copy's window opens where a new Vizlet's does, with its outline on.
@@ -228,7 +228,12 @@ A Vizlet's own settings are on the Vizlet node and in the [Vizlet Window panel](
 
 ### Import and export
 
-Per [Export and Import](holoframes-and-persistence.md#export-and-import): *Export Vizlet* writes the selected Vizlet(s) with their images and the Synapses they use; *Export HoloFrame* writes one archive with the group, its member Vizlets and their images. *Import* on either pane takes a Vizlet file or a HoloFrame archive; dropping a file on the matching pane does the same. Imported Vizlets start off. Bindings that do not match a device on this PC are flagged in Problems.
+*Built 2026-12-30 (Refactor slice 36, [D78](DECISIONS.md#d78-after-05-export-import-and-backups)); the picks are ours, so Alan can change them.* What is in a file is under [Export and Import](holoframes-and-persistence.md#export-and-import).
+
+- **Export…** in a card's "···" menu asks where to put the file, with the name of the item filled in.
+- **Import…** is above the Vizlets and beside the Library's filters. Either takes files of any kind, and several at once.
+- **Files can be dropped anywhere on the main window,** also in the Editor. While they are held over it, it is outlined and says "Drop to import". On Linux this works only where the window runs through X11.
+- **A line says how it went,** above the cards where it was asked for. For dropped files it is above the graph while the Editor is open. A Vizlet dropped there opens the LIBRARY screen with the new card selected.
 
 ## Editor View
 

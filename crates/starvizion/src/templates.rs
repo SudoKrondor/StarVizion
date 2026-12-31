@@ -7,11 +7,11 @@
 
 use std::num::NonZeroU16;
 
-use starvizion_input::{SignalKind, SignalValue};
+use starvizion_input::SignalKind;
 use starvizion_model::{
     DeviceIdentity, DeviceNode, Endpoint, Engram, FIELD_POSITION_X, FIELD_POSITION_Y,
-    FIELD_ROTATION, Graph, GraphPosition, Join, Kinesis, Library, Local, Look, NodeId, NodeKind,
-    Point, Port, Preset, Rgba, RowsView, Section, SignalNaming, Synapse, Template, TextAlignment,
+    FIELD_ROTATION, GraphPosition, Join, Kinesis, Library, Local, Look, NodeId, NodeKind, Point,
+    Port, Preset, Rgba, RowsView, Section, SignalNaming, Synapse, Template, TextAlignment,
     TextGrowth, Units, Vizlet, WindowPosition, WindowSize,
 };
 use starvizion_provider_api::Description;
@@ -20,13 +20,10 @@ use starvizion_streaming::{Feed, MixedChat};
 use crate::arrangement::Arrangement;
 use crate::graph_editor::new_window;
 use crate::many_buttons;
-use crate::plugins::{self, Plugin, Plugins, Trial};
-use crate::runtime::{Draws, Runtime};
-use crate::signal_table::{SignalTable, TriedSignals};
-use crate::synapse_step::Readings;
+use crate::plugins;
 use crate::vizlet_picture::Picture;
 use crate::when_pressed::{self, Effect};
-use crate::{mixed_chat, synapse_rows, twitch_chat as twitch, youtube_chat as youtube};
+use crate::{example_picture, synapse_rows};
 
 /// Which set of templates this is. Raise it with every change to one of them: only then are those in a database
 /// that has an older set replaced.
@@ -67,56 +64,10 @@ pub fn all() -> Vec<Template> {
     TEMPLATES.iter().map(|(name, make)| make(name)).collect()
 }
 
-/// What the template `name` draws with its Signals moved and an example of each event, in a window of its size;
-/// `None` if there is no such template.
+/// What the template `name` draws with examples, in a window of its size; `None` if there is no such template.
 pub fn picture(name: &str) -> Option<(Picture, WindowSize)> {
     let (_, make) = TEMPLATES.iter().find(|(other, _)| *other == name)?;
-    let whole = make(name).whole;
-    let vizlet = whole.vizlet.clone();
-    let mut library = Library::default();
-    library.load(whole);
-    let tried = moved_signals(&vizlet.graph);
-    let chats = (
-        youtube::examples(),
-        twitch::examples(),
-        mixed_chat::examples(),
-    );
-    let (youtube, twitch, mixed) = (chats.0.plugin(), chats.1.plugin(), chats.2.plugin());
-    let plugins: [&dyn Plugin; 3] = [&*youtube, &*twitch, &*mixed];
-    let signals = SignalTable::default();
-    let readings = Readings {
-        signals: &signals,
-        plugins: Plugins::new(&plugins),
-        tried: Some(&tried),
-    };
-    let mut runtime = Runtime::default();
-    let draws = (&vizlet, Draws::Layers);
-    runtime.preview_of(draws, &library, readings, 0.0, true);
-    let picture = runtime.picture(vizlet.id())?.clone();
-    Some((picture, vizlet.window.size))
-}
-
-/// Every Signal in use on `graph` somewhere else than at rest, which says more on a card.
-fn moved_signals(graph: &Graph) -> TriedSignals {
-    let mut tried = TriedSignals::default();
-    for node in graph.nodes() {
-        for (kind, number) in graph.signals_in_use(node.id) {
-            let port = Port::Signal(kind, number);
-            let end = Endpoint {
-                node: node.id,
-                port,
-            };
-            let value = match kind {
-                SignalKind::Axis if number.get() == 1 => SignalValue::Axis(0.45),
-                SignalKind::Axis => SignalValue::Axis(-0.35),
-                SignalKind::Button => SignalValue::Button(matches!(number.get(), 1 | 2 | 6)),
-            };
-            if let Some(signal) = graph.signal_at(end) {
-                tried.hold(signal, value);
-            }
-        }
-    }
-    tried
+    example_picture::of_vizlet(&make(name).whole)
 }
 
 fn youtube_chat(name: &str) -> Template {
@@ -623,12 +574,17 @@ fn number(number: u16) -> NonZeroU16 {
 #[cfg(test)]
 mod tests {
     use eframe::egui::Rect;
+    use starvizion_input::SignalValue;
 
     use super::*;
     use crate::device_names::DeviceNames;
     use crate::devices::{Devices, Presence};
     use crate::pin_names;
+    use crate::plugins::Plugins;
+    use crate::runtime::Runtime;
+    use crate::signal_table::{SignalTable, TriedSignals};
     use crate::streams::Streams;
+    use crate::synapse_step::Readings;
     use crate::vizlet_picture::{self, DrawnEngram};
 
     /// A template in use as the user's own Vizlet, with no controller and nothing in the chat.

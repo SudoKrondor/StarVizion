@@ -30,6 +30,8 @@ mod effects;
 mod engram_formulas;
 mod engram_rows;
 mod engram_starcalc;
+mod example_picture;
+mod exchange;
 mod folders;
 mod fonts;
 mod glia_rows;

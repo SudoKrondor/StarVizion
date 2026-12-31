@@ -340,6 +340,11 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/twitch/src/connection.rs`, `stream.rs`, `api.rs`, `message.rs` | The Twitch thread; signing in and keeping the connection open; what is asked over the web; how an `Event` is read. `stream/tests.rs` has a pretend Twitch | 32b |
 | `crates/streaming/src/seen.rs` | `Seen`: which messages were shown already, for YouTube and Twitch | 32b |
 | `crates/streaming/src/mixed_chat.rs`, `crates/starvizion/src/mixed_chat.rs` | `MixedChat`: the chats of both platforms as one, and its description; `StreamingChat`: its `Control` and made-up lines. `Streams::mix` hands it the lines | 32c |
+| `crates/model/src/archive.rs` | `ArchiveError` and what a backup and an exported file share: writing and reading the zip, its database and its sounds | 36 |
+| `crates/model/src/exported.rs`, `database/for_export.rs`, `replacement.rs` | `ItemFiles`: `export` and `import`; `file_name_for`; `open_from_outside`: a database from anybody, checked and brought up to date; `forget_which_devices`: without serial numbers and ports | 36 |
+| `crates/model/tests/files/` | A file from each version that changed what is in it. Every later version has to import them | 36 |
+| `crates/starvizion/src/exchange.rs`, `app/share.rs` | `Exchange`: the thread for the files, and the system's window to choose one; where what is imported goes, dropped files, and the line that says how it went | 36 |
+| `crates/starvizion/src/example_picture.rs` | A card's picture with made-up values, for templates (out of `templates.rs`) and for what is imported | 36 |
 | `crates/starvizion/src/browser.rs` | `open`: a page in the user's own browser | 32b |
 | `crates/starvizion/src/twitch_chat.rs`, `streams.rs` | `TwitchChat`: Twitch's made-up events and its `Control`; `Streams`: the plugins built in, in one place | 32a |
 | `crates/starvizion/src/graph_editor/row_groups.rs` | The groups of a Synapse's rows under the bars of their nodes; `PropertyRow::group` in `synapse_rows.rs` | 50b |
@@ -415,6 +420,19 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-30, slice 36 built. Krondor approved the sources and seven picks, chose a zip with an ending of our own over JSON, and added that what 1.0 exports has to be imported by 2.0. fmt, clippy and all tests pass, but for those that are ignored, which need a graphics card, the internet or measure.
+  **Krondor has tried it in the app** (Linux): export, import, and dragging a file into the Library work.
+  - Decided: "What 1.0 exports, every later version imports" and "How export and import work" under [D78](../DECISIONS.md#d78-after-05-export-import-and-backups). `holoframes-and-persistence.md` and `ui-layout.md` follow it. No new library, no upgrade of the database, and `starvizion-provider-api` is not changed.
+  - **For every later slice, from 1.0 on:** no upgrade script is removed, changed or put together with another, and a change to a setting's name, a word in formulas or a plugin's item needs a script. When what is saved changed in a release, `make_a_file_for_later_versions` in `crates/model/tests/exported.rs` makes the file to keep.
+    The one there now is from 0.5.0, which is not released.
+  - "Done when", by tests, between two folders on one computer. Between two computers it is still to be tried.
+  - In code: `BackupError` is `ArchiveError` now, as both kinds of file use it, and its messages say "the file" and not "the backup". The largest size of a window is `WindowSize::LARGEST`, out of `window_panel.rs`.
+  - **Tests changed:** the words of a damaged backup in `app.rs`, and the new name in `putting_back.rs`. None were removed.
+  - **For Alan to know:** the endings `.svkinesis` and `.svglia`, and the zip in place of his JSON idea.
+  - **For 31:** a HoloFrame needs a file with several Vizlets. `check_about` and `read_only_item` in `exported.rs` refuse more than one item today.
+  - **Next is 46,** which waits for Alan's answer on the pivot of vertical text. Without it, 31 HoloFrames, which starts with a talk with Alan.
+  - **Still to check by hand:** Export…, Import… and dropping files on Windows; dropping a file while the Editor is open; a Vizlet with a sound, sent to Alan and back.
 
 - 2026-12-30, slice 32c built. Krondor chose one mixed chat, of three ways, with four picks. fmt, clippy and all tests pass, but for those that are ignored, which need a graphics card, the internet or measure.
   **Nobody has seen it in the app yet.**
@@ -3751,9 +3769,9 @@ WebSocket library and of a way to open the browser, both new dependencies; and w
 **Done when:** Render 7's tests pass; a deleted Vizlet comes back; and after a change has been saved and the app left alone for a minute, Undo is still lit and still undoes it.
 **Depends on:** 3, 5, 8. It comes early, right after the new Engram, Synapse and NeuroNode boxes, so that Alan can test with it. The exact place is **(ours)**.
 
-#### 36. Export and import: todo (in 0.5 since 2026-12-26, D84; round 16, after 35)
+#### 36. Export and import: **built** 2026-12-30
 
-**Today:** not built (Model 4).
+**Before:** not built (Model 4).
 **Produces:** saving a Vizlet, a Cortex, an Engram or a Synapse to a file without serial numbers, and bringing such a file in, by a button or by dropping it on the window. What comes in is always a new, separate copy, with fresh ids, and a name that is taken gets a number. A device arrives as a marked node (section 1.4).
 **Removes or replaces:** Nothing.
 **Must keep working:** Vizlets that are there already never change when a file is brought in.
@@ -3875,6 +3893,8 @@ the first release the database may also be thrown away, and the hand-off note th
 - **Not there yet,** each added by the slice that needs it: HoloFrames (31).
 
 #### How export uses this later (slice 36)
+
+*Replaced (Krondor, 2026-12-30, [D78](../DECISIONS.md#d78-after-05-export-import-and-backups)): the file is not JSON but a zip with a small database, so that a file from 1.0 can be imported in every later version, with the scripts that upgrade the user's own database. What is said below about ids, names and what is left out still holds.*
 
 The settings are in columns now (D77), so the JSON is made from the rows. An exported file is one JSON text:
 

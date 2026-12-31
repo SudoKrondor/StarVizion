@@ -4,22 +4,18 @@
 //! read there. What is in the zip comes from outside, so all of it is checked and nothing of it is taken for a path.
 
 use std::collections::HashMap;
-use std::fs::{self, File};
-use std::io::{self, ErrorKind, Read};
+use std::fs::File;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use zip::ZipArchive;
-use zip::result::ZipError;
 
-use super::{ABOUT, BackupError, Backups, DATABASE, FORMAT, failed, name_in_zip};
+use super::{Backups, FORMAT};
+use crate::archive::{self, ABOUT, ArchiveError, OwnFolder, failed, not_read, of_the_file};
 use crate::{
-    Database, DatabaseError, DeviceNaming, ItemId, Saved, SavedSummary, SoundFile, VizletSummary,
-    add_sound,
+    Database, DeviceNaming, ItemId, Saved, SavedSummary, SoundFile, VizletSummary, add_sound,
 };
 
-/// More than any `about.json` has.
-const LARGEST_ABOUT: u64 = 64 * 1024;
 /// A thousand times what a full database has, so a damaged zip does not fill the disk.
 const LARGEST_DATABASE: u64 = 1024 * 1024 * 1024;
 
@@ -63,10 +59,6 @@ pub struct ReadyDatabase {
     folder: OwnFolder,
 }
 
-/// A folder that goes with this.
-#[derive(Debug)]
-struct OwnFolder(PathBuf);
-
 /// What has to be known of `about.json` before anything else is read.
 #[derive(Deserialize)]
 struct About {
@@ -81,15 +73,15 @@ impl Backups {
     /// # Errors
     ///
     /// If it is damaged, no backup, or from a newer StarVizion; or if its database cannot be copied.
-    pub fn open(&self, path: &Path, largest_sound: u64) -> Result<OpenedBackup, BackupError> {
+    pub fn open(&self, path: &Path, largest_sound: u64) -> Result<OpenedBackup, ArchiveError> {
         let file = File::open(path).map_err(failed(path))?;
         let mut archive = ZipArchive::new(file).map_err(|error| not_read(path, error))?;
         check_format(&mut archive, path)?;
         let folder = OwnFolder::new(self.folder.join("opened"))?;
         let copy = folder.database();
-        extract(&mut archive, path, &copy)?;
-        Database::check_is_ours(&copy).map_err(of_the_backup)?;
-        let database = Database::open(&copy).map_err(of_the_backup)?;
+        archive::extract_database(&mut archive, path, &copy, LARGEST_DATABASE)?;
+        Database::check_is_ours(&copy).map_err(of_the_file)?;
+        let database = Database::open(&copy).map_err(of_the_file)?;
         Ok(OpenedBackup {
             path: path.to_owned(),
             archive,
@@ -106,11 +98,11 @@ impl OpenedBackup {
     /// # Errors
     ///
     /// If its database cannot be read.
-    pub fn contents(&self) -> Result<BackupContents, BackupError> {
-        let (devices, problems) = self.database.device_names().map_err(of_the_backup)?;
+    pub fn contents(&self) -> Result<BackupContents, ArchiveError> {
+        let (devices, problems) = self.database.device_names().map_err(of_the_file)?;
         Ok(BackupContents {
-            vizlets: self.database.summaries().map_err(of_the_backup)?,
-            saved: self.database.saved().map_err(of_the_backup)?,
+            vizlets: self.database.summaries().map_err(of_the_file)?,
+            saved: self.database.saved().map_err(of_the_file)?,
             devices,
             problems,
         })
@@ -122,10 +114,14 @@ impl OpenedBackup {
     /// # Errors
     ///
     /// If it is not in the backup or cannot be read, or a sound is damaged or cannot be written.
-    pub fn take(&mut self, id: impl Into<ItemId>, sounds: &Path) -> Result<TakenItem, BackupError> {
+    pub fn take(
+        &mut self,
+        id: impl Into<ItemId>,
+        sounds: &Path,
+    ) -> Result<TakenItem, ArchiveError> {
         let id = id.into();
-        let read = self.database.read_saved(id).map_err(of_the_backup)?;
-        let picture = self.database.picture(id).map_err(of_the_backup)?;
+        let read = self.database.read_saved(id).map_err(of_the_file)?;
+        let picture = self.database.picture(id).map_err(of_the_file)?;
         let (mut saved, mut problems) = (read.saved, read.problems);
         for engram in saved.engrams_mut() {
             let Some(file) = engram.sound_file().cloned() else {
@@ -148,9 +144,9 @@ impl OpenedBackup {
     /// # Errors
     ///
     /// If a sound is damaged or cannot be written, or the database's copy cannot be changed.
-    pub fn take_everything(mut self, sounds: &Path) -> Result<ReadyDatabase, BackupError> {
+    pub fn take_everything(mut self, sounds: &Path) -> Result<ReadyDatabase, ArchiveError> {
         let mut new_names = HashMap::new();
-        for name in self.database.sounds_used().map_err(of_the_backup)? {
+        for name in self.database.sounds_used().map_err(of_the_file)? {
             // WHY: the Engram of a name that is a path cannot be read either, and says so.
             let Ok(file) = SoundFile::try_from(name.clone()) else {
                 continue;
@@ -163,7 +159,7 @@ impl OpenedBackup {
             }
         }
         let renamed = self.database.rename_sounds(&new_names);
-        renamed.map_err(of_the_backup)?;
+        renamed.map_err(of_the_file)?;
         Ok(ReadyDatabase {
             folder: self.folder,
         })
@@ -175,14 +171,11 @@ impl OpenedBackup {
         &mut self,
         file: &SoundFile,
         folder: &Path,
-    ) -> Result<Option<SoundFile>, BackupError> {
-        let entry = match self.archive.by_name(&name_in_zip(file)) {
-            Ok(entry) => entry,
-            Err(ZipError::FileNotFound) => return Ok(None),
-            Err(error) => return Err(not_read(&self.path, error)),
+    ) -> Result<Option<SoundFile>, ArchiveError> {
+        let found = archive::sound_in(&mut self.archive, &self.path, file, self.largest_sound)?;
+        let Some(bytes) = found else {
+            return Ok(None);
         };
-        let bytes = read_up_to(entry, self.largest_sound, file.name())
-            .map_err(|error| not_read(&self.path, error.into()))?;
         let added = add_sound(folder, file.name(), &bytes);
         added.map(Some).map_err(failed(&folder.join(file.name())))
     }
@@ -194,99 +187,14 @@ impl ReadyDatabase {
     }
 }
 
-impl OwnFolder {
-    /// An empty folder at `path`. What was left there, as when StarVizion was stopped, is removed.
-    fn new(path: PathBuf) -> Result<OwnFolder, BackupError> {
-        match fs::remove_dir_all(&path) {
-            Err(error) if error.kind() != ErrorKind::NotFound => return Err(failed(&path)(error)),
-            _ => {}
-        }
-        fs::create_dir_all(&path).map_err(failed(&path))?;
-        Ok(OwnFolder(path))
-    }
-
-    fn database(&self) -> PathBuf {
-        self.0.join(DATABASE)
-    }
-}
-
-impl Drop for OwnFolder {
-    fn drop(&mut self) {
-        // WHY: only copies are in it, and what is left goes before the next one is opened.
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-fn check_format(archive: &mut ZipArchive<File>, path: &Path) -> Result<(), BackupError> {
-    let entry = match archive.by_name(ABOUT) {
-        Ok(entry) => entry,
-        Err(ZipError::FileNotFound) => return Err(is_missing(ABOUT)),
-        Err(error) => return Err(not_read(path, error)),
-    };
-    let about =
-        read_up_to(entry, LARGEST_ABOUT, ABOUT).map_err(|error| not_read(path, error.into()))?;
+fn check_format(archive: &mut ZipArchive<File>, path: &Path) -> Result<(), ArchiveError> {
+    let about = archive::about_in(archive, path)?;
     let about: About = serde_json::from_slice(&about)
-        .map_err(|error| BackupError::Damaged(format!("{ABOUT}: {error}")))?;
+        .map_err(|error| ArchiveError::Damaged(format!("{ABOUT}: {error}")))?;
     if about.format > FORMAT {
-        return Err(BackupError::Newer {
+        return Err(ArchiveError::Newer {
             version: about.starvizion,
         });
     }
     Ok(())
-}
-
-/// Copies the database out of the zip at `path` to `to`.
-fn extract(archive: &mut ZipArchive<File>, path: &Path, to: &Path) -> Result<(), BackupError> {
-    let entry = match archive.by_name(DATABASE) {
-        Ok(entry) => entry,
-        Err(ZipError::FileNotFound) => return Err(is_missing(DATABASE)),
-        Err(error) => return Err(not_read(path, error)),
-    };
-    let mut copy = File::create_new(to).map_err(failed(to))?;
-    let copied = io::copy(&mut entry.take(LARGEST_DATABASE + 1), &mut copy);
-    // WHY: a disk that is full is no fault of the backup, and the error says which it was.
-    let copied = copied.map_err(|error| not_read(to, error.into()))?;
-    if copied > LARGEST_DATABASE {
-        return Err(BackupError::Damaged(format!("{DATABASE} is too large")));
-    }
-    Ok(())
-}
-
-/// All of `entry`, called `name`, which has at most `largest` bytes.
-fn read_up_to(entry: impl Read, largest: u64, name: &str) -> io::Result<Vec<u8>> {
-    let mut bytes = Vec::new();
-    entry.take(largest + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > largest {
-        let why = format!("{name} is too large");
-        return Err(io::Error::new(ErrorKind::InvalidData, why));
-    }
-    Ok(bytes)
-}
-
-fn is_missing(name: &str) -> BackupError {
-    BackupError::Damaged(format!("{name} is not in it"))
-}
-
-/// Why something in the zip was not read: the zip is damaged, or the file at `path` could not be read or written.
-fn not_read(path: &Path, error: ZipError) -> BackupError {
-    match error {
-        ZipError::Io(error) => match error.kind() {
-            ErrorKind::InvalidData | ErrorKind::InvalidInput | ErrorKind::UnexpectedEof => {
-                BackupError::Damaged(error.to_string())
-            }
-            _ => failed(path)(error),
-        },
-        error => BackupError::Damaged(error.to_string()),
-    }
-}
-
-/// What is wrong with the copy of the backup's database, said of the backup.
-fn of_the_backup(error: DatabaseError) -> BackupError {
-    match error {
-        DatabaseError::Damaged(why) => BackupError::Damaged(why),
-        DatabaseError::Failed(why) => BackupError::NotRead(why),
-        DatabaseError::NewerVersion { app_version } => BackupError::Newer {
-            version: app_version,
-        },
-    }
 }

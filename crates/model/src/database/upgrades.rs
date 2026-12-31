@@ -5,6 +5,9 @@
 //! To change the tables, add the next script to [`UPGRADES`]; never change one that has been
 //! released. A script runs completely or not at all, and the database is copied before the first
 //! one that changes it (Alan, D77).
+//!
+//! A file exported by StarVizion 1.0 has to open in every later version (Krondor, 2026-12-30, D78), so from 1.0 on no
+//! script is ever removed or put together with another.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -234,6 +237,29 @@ fn run_scripts(connection: &mut Connection, scripts: &[Upgrade]) -> Result<(), D
         let _ = remove_old_copies(&folder);
     }
     Ok(())
+}
+
+/// The name of every script, in order.
+#[cfg(test)]
+pub(super) fn names() -> Vec<String> {
+    (UPGRADES.iter())
+        .map(|script| script.name.to_owned())
+        .collect()
+}
+
+/// An empty database in memory that has had just the scripts `done`; `None` if one of them is not known here.
+pub(super) fn database_after(done: &[String]) -> Result<Option<Connection>, DatabaseError> {
+    if (done.iter()).any(|name| UPGRADES.iter().all(|script| script.name != name)) {
+        return Ok(None);
+    }
+    let connection = Connection::open_in_memory()?;
+    already_run(&connection)?;
+    for script in UPGRADES {
+        if done.iter().any(|name| name == script.name) {
+            connection.execute_batch(script.sql)?;
+        }
+    }
+    Ok(Some(connection))
 }
 
 /// Copies the database, whose layout is number `layout`, into its own folder, and returns that

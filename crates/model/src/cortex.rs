@@ -93,6 +93,10 @@ impl WholeCortex {
         self.graph.rename_cortex(self.id, name);
     }
 
+    pub(crate) fn forget_which_devices(&mut self) {
+        self.graph.forget_which_devices();
+    }
+
     pub(crate) fn engrams_mut(&mut self) -> impl Iterator<Item = &mut Engram> {
         self.parts.engrams_mut()
     }

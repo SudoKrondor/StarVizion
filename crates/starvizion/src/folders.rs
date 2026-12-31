@@ -72,6 +72,11 @@ impl Folders {
         self.data.join("backups")
     }
 
+    /// Where a file is packed to be exported, and unpacked when it is imported (D78).
+    pub fn exchange(&self) -> PathBuf {
+        self.data.join("exchange")
+    }
+
     /// Where the settings file `name` lives.
     pub fn settings_file(&self, name: &str) -> PathBuf {
         self.settings.join(name)

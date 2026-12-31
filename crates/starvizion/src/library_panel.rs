@@ -38,6 +38,10 @@ pub enum PanelAction {
     Rename(ItemId, String),
     /// Delete it; for a Vizlet the user has confirmed.
     Delete(ItemId),
+    /// Export it to a file.
+    Export(ItemId),
+    /// Ask for files to import.
+    Import,
 }
 
 /// Which kinds of things show.
@@ -84,6 +88,8 @@ pub struct LibraryPanel {
     deleting: Option<ItemId>,
     /// Why something was refused, until it is dismissed.
     refused: Option<String>,
+    /// What was exported or imported last, until it is dismissed.
+    done: Option<String>,
 }
 
 /// One card.
@@ -127,6 +133,7 @@ impl LibraryPanel {
             renaming: None,
             deleting: None,
             refused: None,
+            done: None,
         }
     }
 
@@ -152,7 +159,19 @@ impl LibraryPanel {
     /// Says above the cards why something was not done.
     pub fn refuse(&mut self, message: String) {
         tracing::warn!("{message}");
+        self.done = None;
         self.refused = Some(message);
+    }
+
+    /// Says above the cards that something was done, in place of what was said there.
+    pub fn say_done(&mut self, message: String) {
+        self.refused = None;
+        self.done = Some(message);
+    }
+
+    /// Takes that away: something was undone.
+    pub fn forget_done(&mut self) {
+        self.done = None;
     }
 
     /// Something was done, so what was refused before no longer matters.
@@ -175,8 +194,9 @@ impl LibraryPanel {
         saved: &UserLibrary,
         picture_of: &mut PictureOf<'_>,
     ) -> Option<PanelAction> {
-        self.filters(ui);
+        let import = self.filters(ui).then_some(PanelAction::Import);
         card::refusal(ui, &mut self.refused);
+        card::done(ui, &mut self.done);
         ui.add_space(4.0);
         // WHY: taken out while the cards borrow it and the rest of the panel changes.
         let nodes = std::mem::take(&mut self.templates);
@@ -184,11 +204,12 @@ impl LibraryPanel {
         let action = self.cards(ui, saved, (&vizlets, &nodes), picture_of);
         (self.templates, self.vizlets) = (nodes, vizlets);
         paint_dragged(ui);
-        self.ask_about_deleting(ui, saved).or(action)
+        self.ask_about_deleting(ui, saved).or(action).or(import)
     }
 
-    fn filters(&mut self, ui: &mut Ui) {
-        ui.horizontal_wrapped(|ui| {
+    /// The filters and the search, and the button to import, which was clicked if this returns `true`.
+    fn filters(&mut self, ui: &mut Ui) -> bool {
+        let import = ui.horizontal_wrapped(|ui| {
             for (shelf, label) in [
                 (Shelf::Vizlets, "Vizlets"),
                 (Shelf::Nodes, "Nodes"),
@@ -199,12 +220,15 @@ impl LibraryPanel {
             ui.separator();
             ui.selectable_value(&mut self.whose, Whose::Template, "Template");
             ui.selectable_value(&mut self.whose, Whose::User, "User");
+            ui.separator();
+            card::import_button(ui)
         });
         let search = egui::TextEdit::singleline(&mut self.search)
             .id(Id::unique("library_search"))
             .desired_width(f32::INFINITY)
             .hint_text("Search library…");
         ui.add(search);
+        import.inner
     }
 
     /// What the filters and the search leave: templates of Vizlets by name, those of nodes in their own order.
@@ -391,6 +415,9 @@ impl LibraryPanel {
             if ui.button("Rename…").clicked() {
                 self.refused = None;
                 self.renaming = Some(Renaming::new(*id, name));
+            }
+            if kind.file_ending().is_some() && ui.button("Export…").clicked() {
+                action = Some(PanelAction::Export(*id));
             }
             // WHY: only a Vizlet has the question (D80), and Undo brings the others back.
             if *kind == SavedKind::Vizlet {

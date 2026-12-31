@@ -115,6 +115,9 @@ impl Vizlet {
 }
 
 impl WindowSize {
+    /// The most a side is given in the editor, in points: far more than any desk of monitors.
+    pub const LARGEST: f32 = 16_384.0;
+
     /// # Errors
     ///
     /// Both sides must be finite and greater than zero.

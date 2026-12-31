@@ -8,6 +8,7 @@
 
 mod devices;
 mod for_backup;
+mod for_export;
 mod read;
 mod upgrades;
 mod words;
@@ -108,6 +109,8 @@ impl Database {
         // WHY: FULL, not the usual NORMAL for WAL: a change is written at most twice a second, so
         // waiting for the disk costs nothing, and the last change survives a power cut.
         connection.pragma_update(None, "synchronous", "FULL")?;
+        // WHY: a database out of an imported file may say it has tables of ours that were made otherwise (D78).
+        connection.pragma_update(None, "trusted_schema", false)?;
         // WHY: SQLite has this off for every new connection, and deleting an item relies on it.
         connection.pragma_update(None, "foreign_keys", true)?;
         connection.set_transaction_behavior(TransactionBehavior::Immediate);
@@ -314,6 +317,26 @@ impl Database {
     /// If it is not, or cannot be read.
     pub(crate) fn check_is_ours(path: &Path) -> Result<(), DatabaseError> {
         for_backup::check_is_ours(path)
+    }
+
+    /// Makes the database `to`, where there is no file, with only `saved` in it, in its User Library. `draft` is a
+    /// file beside it that is needed meanwhile.
+    ///
+    /// # Errors
+    ///
+    /// If it cannot be written.
+    pub(crate) fn write_alone(saved: &Saved, draft: &Path, to: &Path) -> Result<(), DatabaseError> {
+        for_export::write_alone(saved, draft, to)
+    }
+
+    /// [`Database::open`] for a copy of a database that comes from somebody else.
+    ///
+    /// # Errors
+    ///
+    /// As there, and if there is anything in it that StarVizion did not put there.
+    pub(crate) fn open_from_outside(path: &Path) -> Result<Database, DatabaseError> {
+        for_export::check_from_outside(path)?;
+        Database::open(path)
     }
 
     /// StarVizion's other databases in the same folder: the copies made before an upgrade, and those set aside.

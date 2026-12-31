@@ -5,11 +5,12 @@
 
 use eframe::egui::vec2;
 use starvizion_model::{
-    CortexId, GraphPosition, Item, ItemId, LoadedSaved, Part, Saved, SavedCortex, SavedKind,
-    SavedSummary, VizletId, WholeCortex, WholeVizlet, WindowSize,
+    CortexId, GraphPosition, Item, ItemId, LoadedSaved, Part, ReadSaved, Saved, SavedCortex,
+    SavedKind, SavedSummary, VizletId, WholeCortex, WholeVizlet, WindowSize,
 };
 
 use super::{By, StarVizionApp};
+use crate::exchange;
 use crate::graph_editor::{ToSave, left_behind};
 use crate::library_panel::{self, PanelAction};
 use crate::library_view::Column;
@@ -29,6 +30,7 @@ pub(super) enum ForSaved {
     Rename(String),
     /// Read first, so Undo has all of it.
     Delete,
+    Export,
 }
 
 /// Where a copy goes.
@@ -181,6 +183,8 @@ impl StarVizionApp {
             }
             PanelAction::Rename(id, name) => self.ask_for_saved(id, ForSaved::Rename(name)),
             PanelAction::Delete(id) => self.ask_for_saved(id, ForSaved::Delete),
+            PanelAction::Export(id) => self.ask_for_saved(id, ForSaved::Export),
+            PanelAction::Import => self.exchange.choose_files(exchange::Place::Library),
         }
     }
 
@@ -268,8 +272,9 @@ impl StarVizionApp {
                     for problem in &read.problems {
                         tracing::error!("{name}, in the Library: {problem}");
                     }
-                    self.do_with_saved(read.saved, what);
-                    if !read.problems.is_empty() {
+                    let all_read = read.problems.is_empty();
+                    self.do_with_saved(read, what);
+                    if !all_read {
                         let message = format!("Part of \"{name}\" could not be read.");
                         self.could_not_read(message, in_editor);
                     }
@@ -306,8 +311,12 @@ impl StarVizionApp {
         saved.or_else(template).cloned()
     }
 
-    fn do_with_saved(&mut self, saved: Saved, what: ForSaved) {
+    fn do_with_saved(&mut self, ReadSaved { saved, problems }: ReadSaved, what: ForSaved) {
         match what {
+            ForSaved::Export => {
+                let place = exchange::Place::Library;
+                self.exchange.export(saved, problems, place);
+            }
             ForSaved::Use(place) => match &saved {
                 Saved::Vizlet(whole) => self.use_vizlet(whole, place),
                 Saved::Cortex(cortex) => self.use_cortex(&cortex.whole, place),
@@ -399,7 +408,6 @@ impl StarVizionApp {
     /// Undo or Redo: something in the Library is to be `saved`, or gone.
     pub(super) fn put_back_saved(&mut self, id: ItemId, saved: Option<Saved>) {
         let Some(saved) = saved else {
-            self.graph_editor.forget_done();
             self.remove_saved(id);
             return;
         };

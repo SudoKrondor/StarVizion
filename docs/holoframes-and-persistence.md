@@ -51,7 +51,7 @@ This is deliberately whole-group, not per-member — a HoloFrame is the grouping
 - **Where it is:** `StarVizion/starvizion.db` in the per-user data folder (`~/.local/share` on Linux, `%APPDATA%` on
   Windows). The YouTube key (`youtube.json`), the settings (`settings.json`) and the window layout (`ui-layout.json`) are outside it, in `StarVizion` in
   the per-user config folder.
-- **After 0.5:** export and import to files, without serial numbers, and automatic and manual backups. *In 0.5 since 2026-12-26 (Krondor and Alan, D84).*
+- **After 0.5:** export and import to files, without serial numbers, and automatic and manual backups. *In 0.5 since 2026-12-26 (Krondor and Alan, D84), and both are built (slices 36 and 37).*
 - **Backups** (*Refactor slice 37a, 2026-12-29, [D78](DECISIONS.md#d78-after-05-export-import-and-backups)*): one on the first start of a day, and one whenever the user clicks **Back up now** in Settings.
   Each is one `.svb` file, a zip with the database and the sound files it uses, in `backups` next to the database. One thing in it can be put back, or everything (slice 37b), from the same place.
 
@@ -97,25 +97,36 @@ Malformed node entries are logged and skipped on load; other nodes in the same V
 
 ## Export and Import
 
-> **After 0.5**, now in 0.5 (D84, 2026-12-26) (slice 36, [D78](DECISIONS.md#d78-after-05-export-import-and-backups)), and changed: a device arrives as a node marked as missing, not as placeholder Signals ([D65](DECISIONS.md#d65-another-device-a-missing-device-an-unplugged-device)). A name that is taken gets a number. The serial number is left out.
+*Built 2026-12-30 (Refactor slice 36). The rules and who decided them are under [D78](DECISIONS.md#d78-after-05-export-import-and-backups). Until then this section said that devices become placeholder Signals and that a taken name asks to rename, overwrite or cancel. Both were replaced before anything was built ([D65](DECISIONS.md#d65-another-device-a-missing-device-an-unplugged-device), D78).*
 
-### Exporting a Vizlet
+### Exporting
 
-Any Vizlet can be exported from the Vizlet library as a standalone file. The export includes all node definitions, input bindings, expressions, static properties, metadata, and a copy of every Synapse the Vizlet uses, so it works on another PC. It does not include device-specific identifiers that would only make sense on the exporter's machine — device Signals become placeholder Signals, which the importer maps to their own hardware.
+**Export…** in the "···" menu of a card writes one file with everything in it, so it works on another PC: all nodes, wires, formulas and settings, and the sounds of its Audio Engrams.
 
-### Exporting a HoloFrame
+| What | File |
+|---|---|
+| Vizlet | `.svvizlet` |
+| Cortex | `.svcortex` |
+| Synapse | `.svsynapse` |
+| Engram | `.svengram` |
+| Kinesis | `.svkinesis` |
+| Glia | `.svglia` |
 
-A HoloFrame export is a single archive containing a manifest listing the included Vizlets, all referenced Vizlet files, and any custom image assets referenced by Bitmap nodes (embedded). The export archive format is distinct from the plain document format StarVizion uses to store a HoloFrame locally.
+The file is a zip with a small database, like a backup. It says a device's name, model, VID, PID, numbers and Signal names. It does not say its serial number or USB port, whether the Vizlet is on, or what its card showed.
 
 ### Importing
 
-Import is initiated via a file picker or drag-and-drop onto the Vizlet library.
+**Import…** above the Vizlets or in the Library, or drop files anywhere on the main window.
 
-- The file is validated against the expected structure; invalid files are rejected with a clear error.
-- Name conflicts prompt the user: rename, overwrite, or cancel.
-- Imported Vizlets are not automatically activated — the user must activate them manually.
+- What arrives is always new and separate. Nothing that is there changes, and importing a file twice gives two. A taken name gets a number.
+- An imported Vizlet is switched off. Everything else goes to the Library.
+- A device whose model is not on this PC is marked as missing, and the user picks another one on its node.
+- A file that is damaged, is something else or is from a newer StarVizion is refused, with why.
+- **A file exported by StarVizion 1.0 can be imported in every later version** (Krondor, 2026-12-30).
 
-**Binding remapping on import:** import always succeeds even if the importing machine does not have the hardware referenced by the Vizlet's input bindings. An export replaces every device Signal with a **placeholder Signal** (type and a hint label, no device identity), and on import each placeholder is listed in Problems. The Vizlet loads and renders — Static-mode nodes work fully; anything fed by a placeholder rests at its pin defaults. The user drops one of their own Signals onto each placeholder in the graph (or feeds it from the Signal Simulator to try it first). There is no automatic remapping. See [Placeholder Signals](signals-and-synapses.md#placeholder-signals) (*Alan, 2026-12-04*).
+### Exporting a HoloFrame
+
+*Not built; HoloFrames are slice 31.* One file with the HoloFrame and all its Vizlets.
 
 ### Community Sharing
 

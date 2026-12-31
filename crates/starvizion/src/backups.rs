@@ -13,7 +13,7 @@ use eframe::egui;
 use jiff::ZonedDateTime;
 use jiff::civil::DateTime;
 use starvizion_model::{
-    Backup, BackupContents, BackupError, BackupKind, Backups, DeviceNaming, ItemId, MadeBackup,
+    ArchiveError, Backup, BackupContents, BackupKind, Backups, DeviceNaming, ItemId, MadeBackup,
     OpenedBackup, ReadyDatabase, TakenItem, VizletId,
 };
 use starvizion_sound::Sound;
@@ -412,7 +412,7 @@ impl Worker {
         }
         ready
             .map(Taken::Everything)
-            .map_err(|error: BackupError| error.to_string())
+            .map_err(|error: ArchiveError| error.to_string())
     }
 }
 

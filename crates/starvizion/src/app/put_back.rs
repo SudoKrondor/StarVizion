@@ -139,6 +139,7 @@ impl StarVizionApp {
         self.to_rename.clear();
         self.to_duplicate.clear();
         self.to_save.clear();
+        self.to_export.clear();
         self.to_delete.clear();
         self.on_when_deleted.clear();
         self.open_database(context, &tabs.into_iter().collect::<Vec<_>>());
@@ -156,8 +157,8 @@ impl StarVizionApp {
     }
 }
 
-/// `done`, and what of it could not be put back.
-fn said_of(done: &str, problems: &[String]) -> String {
+/// `done`, and what of it could not be: `problems`.
+pub(super) fn said_of(done: &str, problems: &[String]) -> String {
     for problem in problems {
         tracing::error!("{done}, but {problem}");
     }

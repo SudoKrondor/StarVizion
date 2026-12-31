@@ -263,6 +263,31 @@ impl Graph {
         nodes.into_iter().filter(|node| !has_wire(node)).collect()
     }
 
+    /// Leaves out what tells a device from others of its model, its serial and its port, also of those it had before. In
+    /// place of the port each gets a number, so two alike ones stay two (D78).
+    pub(crate) fn forget_which_devices(&mut self) {
+        let mut seen: Vec<DeviceIdentity> = Vec::new();
+        let mut forget = |device: &mut DeviceIdentity| {
+            let place = seen.iter().position(|other| other == device);
+            let place = place.unwrap_or_else(|| {
+                seen.push(device.clone());
+                seen.len() - 1
+            });
+            let number = format!("device {}", place + 1);
+            *device = DeviceIdentity::new(device.vendor_id(), device.product_id(), None, &number);
+        };
+        for node in &mut self.nodes {
+            if let NodeKind::Device(node) = &mut node.kind {
+                forget(&mut node.device);
+            }
+        }
+        for replacement in &mut self.replacements {
+            for former in &mut replacement.devices {
+                forget(&mut former.device);
+            }
+        }
+    }
+
     /// The device `from` is the one known as `to` now, on another port: its nodes say so. Returns
     /// whether the graph has it.
     pub fn device_moved(&mut self, from: &DeviceIdentity, to: &DeviceIdentity) -> bool {

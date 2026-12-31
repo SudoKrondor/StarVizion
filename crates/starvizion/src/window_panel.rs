@@ -15,9 +15,7 @@ use crate::number_box::{self, Numbers};
 use crate::own_window;
 use crate::vizlet_windows::Readout;
 
-/// The largest size and the farthest place a window can be given, in points. Far more than any
-/// desk of monitors.
-const LARGEST: f64 = 16_384.0;
+/// The farthest place a window can be given, in points. Far more than any desk of monitors.
 const FARTHEST: f64 = 100_000.0;
 /// How wide the name's and a new tag's field are.
 const NAME_WIDTH: f32 = 200.0;
@@ -117,7 +115,7 @@ fn add_tag(tags: &mut Vec<String>, typed: &str) {
 }
 
 fn size_and_position(ui: &mut Ui, id: VizletId, window: &mut WindowSettings) {
-    let sizes = Numbers::within(1.0..=LARGEST);
+    let sizes = Numbers::within(1.0..=f64::from(WindowSize::LARGEST));
     let places = Numbers::within(-FARTHEST..=FARTHEST);
     let number = |ui: &mut Ui, name: &str, value: f32, numbers: &Numbers| {
         ui.label(name);
