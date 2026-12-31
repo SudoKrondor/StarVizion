@@ -225,7 +225,7 @@ impl StarVizionApp {
         let tabs: Vec<VizletId> = layout
             .tabs
             .iter()
-            .flat_map(|tabs| tabs.iter_all_tabs().map(|(_, tab)| tab.vizlet()))
+            .flat_map(|tabs| tabs.iter_all_tabs().filter_map(|(_, tab)| tab.vizlet()))
             .collect();
         let fonts = SystemFonts::search();
         let off_screen = off_screen.and_then(|link| {
@@ -1095,6 +1095,13 @@ impl StarVizionApp {
                 let library = &mut self.library;
                 changed.extend(self.graph_editor.attached(ui, library, of_devices, parts));
             }
+            EditorPart::Left(LeftPane::Vizlets) => {
+                let autosave = self.autosave.as_ref().ok();
+                let pictures = &mut self.card_pictures;
+                let picture_of = &mut |shown: Shown<'_>| pictures.shown(shown, autosave);
+                self.graph_editor
+                    .vizlets_to_put_in(ui, &self.library, picture_of);
+            }
             EditorPart::Left(LeftPane::InputSources) => {
                 let sources = (&self.names, &self.signals, &mut self.streams);
                 let clicked = input_sources(ui, &mut self.input_sources, sources, input_error);
@@ -1114,7 +1121,8 @@ impl StarVizionApp {
                     vizlets: self.library_panel.template_vizlets(),
                     picture_of: &mut |shown| pictures.shown(shown, autosave),
                 };
-                let made = (self.graph_editor).show(ui, library, signals, names, editor, templates);
+                let cards = (templates, self.windows.on());
+                let made = (self.graph_editor).show(ui, library, signals, names, editor, cards);
                 changed.extend(made);
             }
             EditorPart::Library => {
@@ -1150,6 +1158,9 @@ impl StarVizionApp {
         }
         self.library_changed(changed, By::User);
         self.names_changed(By::User);
+        for action in self.graph_editor.take_holoframe_actions() {
+            self.holoframe_action(action);
+        }
         if open_window_tab {
             self.shell.right_tab = RightTab::VizletWindow;
         }
@@ -2154,7 +2165,11 @@ mod tests {
         drop(open);
         assert_eq!(bench.name(new).as_deref(), Some("Throttle Gauge"));
         assert_eq!(
-            bench.app.graph_editor.focused_tab().map(|tab| tab.vizlet()),
+            bench
+                .app
+                .graph_editor
+                .focused_tab()
+                .and_then(|tab| tab.vizlet()),
             Some(new)
         );
         assert!(bench.app.windows.shown().contains(&new), "its window is on");
@@ -3635,7 +3650,7 @@ mod tests {
             picture.layers.iter().map(shape).collect::<Vec<_>>()
         };
         assert_eq!(shapes(&bench), ["ellipse", "ellipse"]);
-        let graph_was = bench.app.graph_editor.places().get(&id).copied();
+        let graph_was = bench.app.graph_editor.places().get(&id.into()).copied();
         let tab = EditorTab::Engram { vizlet: id, engram };
 
         bench.click("Edit");
@@ -3672,7 +3687,10 @@ mod tests {
         for _ in 0..3 {
             bench.frame(Vec::new());
         }
-        assert_eq!(bench.app.graph_editor.places().get(&id).copied(), graph_was);
+        assert_eq!(
+            bench.app.graph_editor.places().get(&id.into()).copied(),
+            graph_was
+        );
         bench.click("Edit");
         assert_eq!(bench.app.graph_editor.focused_tab(), Some(tab));
         let layout = bench.app.graph_editor.layout();
@@ -5274,7 +5292,13 @@ mod tests {
         bench.undo();
         assert_eq!(width_now(&bench), SettingValue::Number(55.0));
         let tab = EditorTab::Engram {
-            vizlet: bench.app.graph_editor.focused_tab().unwrap().vizlet(),
+            vizlet: bench
+                .app
+                .graph_editor
+                .focused_tab()
+                .unwrap()
+                .vizlet()
+                .unwrap(),
             engram,
         };
         assert_eq!(

@@ -1,6 +1,6 @@
 //! HoloFrames in the whole app (D113): made, filled, turned on and off, deleted, undone, and back after a restart.
 
-use starvizion_model::{HoloFrame, HoloFrameId};
+use starvizion_model::{GraphPosition, HoloFrame, HoloFrameId, HoloFrameNode};
 
 use super::*;
 
@@ -43,7 +43,7 @@ impl Bench {
 
     fn members(&self, id: HoloFrameId) -> Vec<VizletId> {
         let holoframe = self.app.library.holoframe(id);
-        holoframe.expect("it is there").vizlets().to_vec()
+        holoframe.expect("it is there").vizlets().collect()
     }
 
     fn click_id(&mut self, id: Id) {
@@ -61,6 +61,42 @@ impl Bench {
 
     fn take_out(&mut self, id: HoloFrameId, vizlet: VizletId) {
         self.click_id(Id::unique(("chip", id, vizlet)));
+    }
+
+    /// Opens the card called `name` with a double-click.
+    fn open(&mut self, name: &str) {
+        self.double_click(name);
+        // WHY: the graph is fitted into view over the first frames.
+        for _ in 0..4 {
+            self.frame(Vec::new());
+        }
+    }
+
+    /// Where the last text `text` is: on the graph, and not in the left pane or on the tab.
+    fn on_graph(&self, text: &str) -> Pos2 {
+        let mut texts = self.texts.iter().rev();
+        texts.find(|(shown, _)| shown == text).expect("it shows").1
+    }
+
+    /// Clicks what has the id `id` on the graph.
+    fn click_on_graph(&mut self, id: Id) {
+        let button = self.context.read_response(id).expect("it is in view");
+        let to_screen = self.context.layer_transform_to_global(button.layer_id);
+        self.click_at(to_screen.unwrap_or_default() * button.rect.center());
+    }
+
+    fn drag_from(&mut self, from: Pos2, to: Pos2) {
+        self.frame(vec![Event::PointerMoved(from)]);
+        self.button(from, true);
+        for step in [0.3, 0.7, 1.0] {
+            self.frame(vec![Event::PointerMoved(from + (to - from) * step)]);
+        }
+        self.button(to, false);
+        self.frame(Vec::new());
+    }
+
+    fn places(&self, id: HoloFrameId) -> Vec<(HoloFrameNode, GraphPosition)> {
+        self.app.library.holoframe(id).unwrap().nodes().collect()
     }
 
     fn is_on(&self, id: HoloFrameId) -> bool {
@@ -149,7 +185,7 @@ fn a_vizlet_of_a_running_holoframe_can_be_turned_off_and_on_by_hand() {
 }
 
 #[test]
-fn a_vizlet_put_in_a_running_holoframe_goes_on_and_one_taken_out_goes_off() {
+fn a_vizlet_put_in_a_running_holoframe_goes_on_and_one_taken_out_stays_on() {
     let (mut bench, [stick, throttle]) =
         Bench::with_vizlets("holoframe-running", ["Stick", "Throttle"]);
     let racing = bench.holoframe_of(&["Stick"]);
@@ -158,11 +194,16 @@ fn a_vizlet_put_in_a_running_holoframe_goes_on_and_one_taken_out_goes_off() {
     bench.drag("Throttle", bench.place_of("New HoloFrame"));
     assert_eq!(bench.on(), [stick, throttle]);
     bench.take_out(racing, stick);
-    assert_eq!(bench.on(), [throttle]);
+    assert_eq!(bench.on(), [stick, throttle], "or OBS would lose it");
     bench.undo();
-    assert_eq!(bench.on(), [throttle, stick], "back in, and on");
-    bench.undo();
-    assert_eq!(bench.on(), [stick]);
+    assert_eq!(bench.members(racing), [stick, throttle]);
+    bench.play(racing);
+    assert_eq!(bench.on(), [], "it was the HoloFrame's again");
+
+    bench.play(racing);
+    bench.take_out(racing, stick);
+    bench.play(racing);
+    assert_eq!(bench.on(), [stick], "it is the user's now");
 }
 
 #[test]
@@ -283,4 +324,151 @@ fn holoframes_are_there_after_a_restart_and_on_if_they_were() {
 
     bench.play(racing);
     assert_eq!(bench.on(), [chat], "the user had turned it on");
+}
+
+#[test]
+fn a_double_click_on_a_card_opens_the_editor_and_what_is_done_there_is_on_the_card() {
+    let (mut bench, [chat, stick, throttle]) =
+        Bench::with_vizlets("holoframe-editor", ["Chat", "Stick", "Throttle"]);
+    let racing = bench.holoframe_of(&["Stick"]);
+    bench.open("New HoloFrame");
+    assert_eq!(bench.app.shell.view, View::Editor);
+    let tab = bench.app.graph_editor.focused_tab();
+    assert_eq!(tab, Some(EditorTab::HoloFrame { holoframe: racing }));
+    assert!(bench.has_text("1 Vizlet") && !bench.has_text("Input sources"));
+
+    bench.click("+");
+    assert_eq!(bench.members(racing), [stick, chat], "Chat is the first");
+    let before = bench.on_graph("Stick");
+    bench.click_at(before + vec2(0.0, 60.0));
+    bench.press(Modifiers::NONE, Key::Delete);
+    assert_eq!(bench.members(racing), [chat]);
+    assert_eq!(bench.vizlets(), 3, "only taken out");
+    bench.click_on_graph(Id::unique(("holoframe_take_out", racing, chat)));
+    assert_eq!(bench.members(racing), []);
+    assert!(bench.has_text("Drag Vizlets here"));
+
+    for left in [vec![chat], vec![stick, chat], vec![stick]] {
+        bench.undo();
+        assert_eq!(bench.members(racing), left);
+    }
+    bench.press(Modifiers::COMMAND, Key::Y);
+    bench.click("LIBRARY");
+    bench.take_out(racing, chat);
+    bench.drag("Throttle", bench.place_of("New HoloFrame"));
+    bench.app.shell.view = View::Editor;
+    bench.frame(Vec::new());
+    assert_eq!(bench.members(racing), [stick, throttle]);
+    assert!(bench.has_text("2 Vizlets"));
+}
+
+#[test]
+fn a_holoframe_is_turned_on_in_its_editor() {
+    let (mut bench, [stick]) = Bench::with_vizlets("holoframe-editor-on", ["Stick"]);
+    let racing = bench.holoframe_of(&["Stick"]);
+    bench.open("New HoloFrame");
+    let play = Id::unique(("holoframe_play", racing));
+    bench.click_on_graph(play);
+    assert!(bench.is_on(racing));
+    assert_eq!(bench.on(), [stick]);
+    bench.click_on_graph(play);
+    assert_eq!(bench.on(), []);
+}
+
+#[test]
+fn nodes_dropped_and_dragged_stay_where_they_are_and_a_drag_is_one_undo() {
+    let (mut bench, [stick, throttle]) =
+        Bench::with_vizlets("holoframe-places", ["Stick", "Throttle"]);
+    let racing = bench.holoframe_of(&["Stick"]);
+    bench.open("New HoloFrame");
+    let first = bench.places(racing);
+
+    let target = pos2(1200.0, 900.0);
+    bench.drag("Throttle", target);
+    assert_eq!(bench.members(racing), [stick, throttle]);
+    let dropped = bench.places(racing);
+    assert_eq!(dropped[..2], first);
+    let title = bench.on_graph("Throttle");
+    assert!(title.distance(target) < 100.0, "{title:?}");
+
+    let from = bench.on_graph("Stick") + vec2(0.0, 60.0);
+    bench.drag_from(from, from + vec2(90.0, 45.0));
+    let moved = bench.places(racing);
+    assert!(moved[1].1.x > dropped[1].1.x && moved[1].1.y > dropped[1].1.y);
+    assert_eq!((moved[0], moved[2]), (dropped[0], dropped[2]));
+    let view = bench.app.graph_editor.places()[&racing.into()];
+
+    bench.restart();
+    assert_eq!(bench.places(racing), moved);
+    let tab = bench.app.graph_editor.focused_tab();
+    assert_eq!(tab, Some(EditorTab::HoloFrame { holoframe: racing }));
+    assert_eq!(bench.app.graph_editor.places()[&racing.into()], view);
+
+    let from = bench.on_graph("New HoloFrame");
+    bench.drag_from(from, from + vec2(0.0, 120.0));
+    assert_ne!(bench.places(racing), moved);
+    bench.undo();
+    assert_eq!(bench.places(racing), moved);
+}
+
+#[test]
+fn a_holoframes_tab_takes_its_new_name_and_goes_with_it() {
+    let (mut bench, [stick]) = Bench::with_vizlets("holoframe-tab", ["Stick"]);
+    let racing = bench.holoframe_of(&["Stick"]);
+    bench.open("New HoloFrame");
+    bench.double_click("New HoloFrame");
+    bench.frame(vec![Event::Text("Racing".to_owned())]);
+    bench.press(Modifiers::NONE, Key::Enter);
+    let named = bench.texts.iter().filter(|(text, _)| text == "Racing");
+    assert_eq!(named.count(), 2, "on the tab and on its node");
+
+    let picture = bench.on_graph("Stick") + vec2(0.0, 60.0);
+    bench.time += 1.0;
+    bench.frame(vec![Event::PointerMoved(picture)]);
+    for pressed in [true, false, true, false] {
+        bench.button(picture, pressed);
+    }
+    bench.until(|app| app.library.vizlet(stick).is_some());
+    let tab = bench.app.graph_editor.focused_tab();
+    assert_eq!(tab, Some(EditorTab::Vizlet(stick)));
+
+    let tabs = |bench: &Bench| bench.app.graph_editor.layout().iter_all_tabs().count();
+    let before = tabs(&bench);
+    bench.app.holoframe_action(HoloFrameAction::Delete(racing));
+    bench.frame(Vec::new());
+    assert_eq!(tabs(&bench), before - 1);
+    assert!(!bench.app.graph_editor.places().contains_key(&racing.into()));
+}
+
+#[test]
+fn a_vizlet_is_put_in_and_taken_out_in_the_vizlet_window_tab() {
+    let (mut bench, [stick]) = Bench::with_vizlets("holoframe-member-of", ["Stick"]);
+    bench.click(NEW);
+    let racing = bench.holoframes()[0].id();
+    bench.app.open_in_editor(stick);
+    bench.app.shell.right_folded = false;
+    bench.app.shell.right_tab = RightTab::VizletWindow;
+    bench.frame(Vec::new());
+    bench.frame(Vec::new());
+
+    bench.click("No HoloFrame");
+    bench.click("New HoloFrame");
+    assert_eq!(bench.members(racing), [stick]);
+    bench.click_at(bench.on_graph("New HoloFrame"));
+    assert_eq!(bench.members(racing), [], "the list stayed open");
+    bench.click("+ New HoloFrame…");
+    let holoframes = bench.holoframes();
+    let mut others = holoframes.iter().filter(|it| it.id() != racing);
+    let second = others.next().expect("one was made").id();
+    assert_eq!(bench.members(second), [stick]);
+    assert_eq!(bench.app.shell.view, View::Editor);
+    assert!(bench.has_text("New HoloFrame 2"));
+
+    bench.press(Modifiers::NONE, Key::Escape);
+    bench.undo();
+    assert!(bench.app.library.holoframe(second).is_none());
+    bench.undo();
+    assert_eq!(bench.members(racing), [stick]);
+    bench.undo();
+    assert_eq!(bench.members(racing), []);
 }

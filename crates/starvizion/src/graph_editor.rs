@@ -32,6 +32,7 @@ mod engram_node;
 mod find;
 mod glia_node;
 pub mod graph_place;
+mod holoframe_editor;
 mod kinesis_node;
 mod list_drag;
 mod loose_nodes;
@@ -72,12 +73,14 @@ use egui_snarl::ui::{
 use egui_snarl::{InPin, InPinId, OutPin, OutPinId, Snarl};
 use starvizion_model::{
     CaptureBackground, Cortex, CortexId, DeviceIcon, DeviceIdentity, Endpoint, Engram, EngramId,
-    Glia, Graph, GraphError, GraphPosition, Item, ItemId, Kinesis, Library, Look, NodeId, NodeKind,
-    Part, PinId, PinType, Port, Preset, Rgba, RowsView, SavedSummary, Synapse, SynapseId, Vizlet,
-    VizletId, WholeCortex, WindowPosition, WindowSettings, WindowSize, free_name,
+    Glia, Graph, GraphError, GraphPosition, HoloFrameId, Item, ItemId, Kinesis, Library, Look,
+    NodeId, NodeKind, Part, PinId, PinType, Port, Preset, Rgba, RowsView, SavedSummary, SwitchedOn,
+    Synapse, SynapseId, Vizlet, VizletId, WholeCortex, WindowPosition, WindowSettings, WindowSize,
+    free_name,
 };
 use starvizion_starcalc::VizletSize;
 
+use crate::card_pictures::PictureOf;
 use crate::device_names::DeviceNames;
 use crate::devices::Devices;
 use crate::editor_tab::EditorTab;
@@ -86,6 +89,7 @@ use crate::fonts::SystemFonts;
 use crate::graph_view::{
     self, DropEdit, GraphNode, Kind, NameOf, Nib, Piece, PinRole, Source, Tint, Unwire,
 };
+use crate::holoframe_cards::HoloFrameAction;
 use crate::input_sources::DraggedInput;
 use crate::new_vizlet_place::NEW_SIZE;
 use crate::off_screen::OffScreen;
@@ -112,6 +116,7 @@ use engram_editor::{EngramEditor, Group, Tile};
 pub use engram_node::title;
 use find::Finding;
 use graph_place::{GraphView, Place};
+use holoframe_editor::HoloFrameEditor;
 use list_drag::ListDrag;
 use node_resize::Resizing;
 #[cfg(test)]
@@ -130,9 +135,9 @@ pub struct GraphEditor {
     documents: Vec<Document>,
     /// Where each open tab sits: in which pane, split or floating. Saved with the layout.
     dock: DockState<EditorTab>,
-    /// Where each graph's view was left, those of Vizlets not open included. Saved with the
-    /// layout too.
-    places: HashMap<VizletId, Place>,
+    /// Where the view of each graph, a Vizlet's or a HoloFrame's, was left, those not open included. Saved with
+    /// the layout too.
+    places: HashMap<ItemId, Place>,
     /// The dock was changed by code (a tab opened or brought forward) since the app last asked.
     dock_touched: bool,
     /// "+ New Vizlet" was clicked, until the app takes it: only the app knows where on the screen
@@ -164,6 +169,10 @@ pub struct GraphEditor {
     engram_editors: HashMap<EngramId, EngramEditor>,
     /// What the tab of each Synapse open in its editor keeps between frames.
     synapse_editors: HashMap<EditorTab, SynapseEditor>,
+    /// What the tab of each HoloFrame open in its editor keeps between frames.
+    holoframe_editors: HashMap<HoloFrameId, HoloFrameEditor>,
+    /// What the user asked for about HoloFrames, until the app takes it.
+    holoframe_actions: Vec<HoloFrameAction>,
     /// How many Synapses the previews evaluated since the app last asked.
     evaluated: u32,
     /// The tiles of the shapes pane, drawn the first time they are shown.
@@ -303,6 +312,8 @@ impl Default for GraphEditor {
             off_screen: None,
             engram_editors: HashMap::new(),
             synapse_editors: HashMap::new(),
+            holoframe_editors: HashMap::new(),
+            holoframe_actions: Vec::new(),
             evaluated: 0,
             shape_tiles: None,
             copied: None,
@@ -336,14 +347,17 @@ struct DraggedPiece {
 }
 
 impl GraphEditor {
-    /// The editor as it was left: `layout` is the saved tab layout, its Vizlets opened again, and
-    /// `places` where each graph's view was. What is of Vizlets no longer there is dropped.
+    /// The editor as it was left: `layout` is the saved tab layout, its Vizlets and HoloFrames opened again, and
+    /// `places` where each graph's view was. What is of those no longer there is dropped.
     pub fn restore(
         layout: Option<DockState<EditorTab>>,
-        mut places: HashMap<VizletId, Place>,
+        mut places: HashMap<ItemId, Place>,
         library: &Library,
     ) -> GraphEditor {
-        places.retain(|id, _| library.has_vizlet(*id));
+        let vizlets = library.vizlet_names().map(|(id, _)| ItemId::from(id));
+        let holoframes = library.holoframes().map(|it| ItemId::from(it.id()));
+        let there: HashSet<ItemId> = vizlets.chain(holoframes).collect();
+        places.retain(|id, _| there.contains(id));
         let mut editor = GraphEditor {
             places,
             ..GraphEditor::default()
@@ -352,17 +366,32 @@ impl GraphEditor {
             return editor;
         };
         editor.dock = layout;
-        editor.keep_tabs(|tab| {
-            let vizlet = library.vizlet(tab.vizlet());
-            vizlet.is_some_and(|vizlet| tab.is_on(&vizlet.graph))
+        editor.keep_tabs(|tab| match tab.vizlet() {
+            Some(id) => {
+                let vizlet = library.vizlet(id);
+                vizlet.is_some_and(|vizlet| tab.is_on(&vizlet.graph))
+            }
+            None => {
+                let holoframe = tab.holoframe().and_then(|id| library.holoframe(id));
+                holoframe.is_some()
+            }
         });
         editor.keep_one_docked();
-        // WHY: tabs of Vizlets that are gone were just dropped; the layout saved says so.
+        // WHY: tabs of what is gone were just dropped; the layout saved says so.
         editor.dock_touched = true;
         for id in editor.graphs_in_tabs() {
             editor.add_document(id, library);
         }
+        for id in editor.holoframes_in_tabs() {
+            editor.add_holoframe_editor(id);
+        }
         editor
+    }
+
+    /// The HoloFrames that have a tab.
+    fn holoframes_in_tabs(&self) -> HashSet<HoloFrameId> {
+        let tabs = self.dock.iter_all_tabs();
+        tabs.filter_map(|(_, tab)| tab.holoframe()).collect()
     }
 
     /// The Vizlets whose graph has a tab.
@@ -372,7 +401,7 @@ impl GraphEditor {
     }
 
     /// Where each graph's view was left, to save.
-    pub fn places(&self) -> &HashMap<VizletId, Place> {
+    pub fn places(&self) -> &HashMap<ItemId, Place> {
         &self.places
     }
 
@@ -403,6 +432,53 @@ impl GraphEditor {
         }
     }
 
+    /// Opens a HoloFrame from the library in its editor, in the pane in focus, or brings its tab forward and into
+    /// focus if it is open.
+    pub fn open_holoframe(&mut self, id: HoloFrameId, library: &Library) {
+        self.dock_touched = true;
+        let tab = EditorTab::HoloFrame { holoframe: id };
+        if self.focus(tab) || library.holoframe(id).is_none() {
+            return;
+        }
+        self.add_holoframe_editor(id);
+        self.dock.push_to_focused_leaf(tab);
+        // WHY: as in `open`.
+        self.focus(tab);
+    }
+
+    fn add_holoframe_editor(&mut self, id: HoloFrameId) {
+        let place = self.places.get(&id.into()).copied();
+        self.holoframe_editors
+            .insert(id, HoloFrameEditor::new(place));
+    }
+
+    /// Closes the tab of a deleted HoloFrame and forgets where its view was.
+    pub fn close_holoframe(&mut self, id: HoloFrameId) {
+        self.keep_tabs(|tab| tab.holoframe() != Some(id));
+        self.places.remove(&id.into());
+        self.holoframe_editors.remove(&id);
+    }
+
+    /// What the user asked for about HoloFrames since the last call.
+    pub fn take_holoframe_actions(&mut self) -> Vec<HoloFrameAction> {
+        std::mem::take(&mut self.holoframe_actions)
+    }
+
+    /// The left pane of a HoloFrame's tab: the Vizlets that can be put into it.
+    pub fn vizlets_to_put_in(
+        &mut self,
+        ui: &mut Ui,
+        library: &Library,
+        picture_of: &mut PictureOf<'_>,
+    ) {
+        let tab = self.focused_tab();
+        let id = tab.and_then(EditorTab::holoframe);
+        if let Some(holoframe) = id.and_then(|id| library.holoframe(id)) {
+            let put_in = holoframe_editor::vizlets(ui, holoframe, library, picture_of);
+            self.holoframe_actions.extend(put_in);
+        }
+    }
+
     /// Adds the document of a Vizlet in the library. Returns whether it is there.
     fn add_document(&mut self, id: VizletId, library: &Library) -> bool {
         if self.document_index(id).is_some() {
@@ -411,7 +487,7 @@ impl GraphEditor {
         let Some(vizlet) = library.vizlet(id) else {
             return false;
         };
-        let place = self.places.get(&id).copied();
+        let place = self.places.get(&id.into()).copied();
         self.documents.push(Document::new(
             vizlet.clone(),
             place,
@@ -433,8 +509,8 @@ impl GraphEditor {
         self.focused_tab()?.graph()
     }
 
-    /// The centre of the Editor: the tabs, then the active tab. Returns every item that changed,
-    /// to be saved; the library already holds the changes.
+    /// The centre of the Editor: the tabs, then the active tab. `on` is what is on. Returns every item that
+    /// changed, to be saved; the library already holds the changes.
     pub fn show(
         &mut self,
         ui: &mut Ui,
@@ -442,9 +518,14 @@ impl GraphEditor {
         signals: &SignalTable,
         names: &mut DeviceNames,
         (fonts, plugins, runtime): (&SystemFonts, Plugins, &Runtime),
-        templates: Templates<'_>,
+        (templates, on): (Templates<'_>, &SwitchedOn),
     ) -> Vec<Item> {
         self.find_key(ui);
+        let picture_of = templates.picture_of;
+        let templates = Templates {
+            vizlets: templates.vizlets,
+            picture_of: &mut *picture_of,
+        };
         let (renamed_tab, make) = self.toolbar(ui, library, templates);
         let mut changed = Vec::from_iter(renamed_tab);
         ui.separator();
@@ -469,15 +550,22 @@ impl GraphEditor {
             on_graph: &[],
         };
         let parts = (devices, fonts, plugins, runtime);
-        edits.extend(self.dock_area(ui, library, parts, focused));
+        edits.extend(self.dock_area(ui, library, parts, (picture_of, on)));
         let open = self.close_with_their_graph();
         self.close_what_left_the_graph();
         self.keep_one_docked();
         for document in &self.documents {
             if let Some(place) = document.view.place() {
-                self.places.insert(document.vizlet.id(), place);
+                self.places.insert(document.vizlet.id().into(), place);
             }
         }
+        for (&id, editor) in &self.holoframe_editors {
+            if let Some(place) = editor.place() {
+                self.places.insert(id.into(), place);
+            }
+        }
+        let with_tab = self.holoframes_in_tabs();
+        self.holoframe_editors.retain(|id, _| with_tab.contains(id));
         self.documents
             .retain(|document| open.contains(&document.vizlet.id()));
         self.renaming
@@ -527,7 +615,7 @@ impl GraphEditor {
     /// Returns the Vizlets whose graph is still open.
     fn close_with_their_graph(&mut self) -> HashSet<VizletId> {
         let open = self.graphs_in_tabs();
-        self.keep_tabs(|tab| open.contains(&tab.vizlet()));
+        self.keep_tabs(|tab| tab.vizlet().is_none_or(|vizlet| open.contains(&vizlet)));
         open
     }
 
@@ -538,7 +626,7 @@ impl GraphEditor {
         let is_gone = |tab: &EditorTab| {
             documents
                 .iter()
-                .find(|document| document.vizlet.id() == tab.vizlet())
+                .find(|document| Some(document.vizlet.id()) == tab.vizlet())
                 .is_some_and(|document| !tab.is_on(&document.vizlet.graph))
         };
         let gone: Vec<EditorTab> = self
@@ -579,7 +667,8 @@ impl GraphEditor {
         if self.focus(tab) {
             return;
         }
-        let Some(beside) = self.dock.find_tab(&EditorTab::Vizlet(tab.vizlet())) else {
+        let vizlet = tab.vizlet().map(EditorTab::Vizlet);
+        let Some(beside) = vizlet.and_then(|vizlet| self.dock.find_tab(&vizlet)) else {
             return;
         };
         let leaf = self.dock.leaf_mut(beside.node_path());
@@ -726,8 +815,9 @@ impl GraphEditor {
         ui: &mut Ui,
         library: &mut Library,
         (devices, fonts, plugins, runtime): (Devices, &SystemFonts, Plugins, &Runtime),
-        focused: Option<VizletId>,
+        (picture_of, on): (&mut PictureOf<'_>, &SwitchedOn),
     ) -> Vec<(VizletId, Edits)> {
+        let focused = self.focused_tab();
         for document in &mut self.documents {
             document.flow.moving = self.moving_dashes;
         }
@@ -743,6 +833,11 @@ impl GraphEditor {
             rename: None,
             engram_editors: &mut self.engram_editors,
             synapse_editors: &mut self.synapse_editors,
+            holoframe_editors: &mut self.holoframe_editors,
+            holoframe_actions: &mut self.holoframe_actions,
+            refused: &mut self.refused,
+            picture_of,
+            on,
             off_screen: self.off_screen.as_ref(),
             evaluated: &mut self.evaluated,
             copied: &mut self.copied,
@@ -918,7 +1013,8 @@ impl GraphEditor {
         };
         let vizlet = &mut self.documents[index].vizlet;
         let id = vizlet.id();
-        let edits = window_panel::show(ui, vizlet, readout(id));
+        let edits = window_panel::show(ui, vizlet, library, readout(id));
+        self.holoframe_actions.extend(edits.holoframe);
         let mut changed = Vec::new();
         if edits.window.is_some() || edits.tags.is_some() {
             if let Some(window) = edits.window {
@@ -1034,8 +1130,8 @@ impl GraphEditor {
 
     /// Closes the tabs of a deleted Vizlet and forgets its document and where its view was.
     pub fn close(&mut self, id: VizletId) {
-        self.keep_tabs(|tab| tab.vizlet() != id);
-        self.places.remove(&id);
+        self.keep_tabs(|tab| tab.vizlet() != Some(id));
+        self.places.remove(&id.into());
         if let Some(index) = self.document_index(id) {
             self.documents.remove(index);
         }
@@ -1045,7 +1141,10 @@ impl GraphEditor {
     /// Vizlet, such as an Engram's, stays in front if it is.
     pub fn bring_forward(&mut self, id: VizletId) {
         // WHY: a change undone in an Engram's tab is to be seen there (Refactor 33's note).
-        if self.focused_tab().is_some_and(|tab| tab.vizlet() == id) {
+        if self
+            .focused_tab()
+            .is_some_and(|tab| tab.vizlet() == Some(id))
+        {
             return;
         }
         self.dock_touched |= self.focus(EditorTab::Vizlet(id));
@@ -1197,15 +1296,15 @@ fn tab_label(name: &str) -> &str {
 }
 
 /// Draws each tab of the dock area: for a Vizlet, its graph.
-struct Tabs<'a> {
+struct Tabs<'a, 'p> {
     documents: &'a mut Vec<Document>,
     library: &'a mut Library,
     devices: Devices<'a>,
     fonts: &'a SystemFonts,
     plugins: Plugins<'a>,
     runtime: &'a Runtime,
-    /// The Vizlet in focus, which alone takes the Delete key.
-    focused: Option<VizletId>,
+    /// The tab in focus, which alone takes the Delete key.
+    focused: Option<EditorTab>,
     /// What each graph did this frame.
     edits: Vec<(VizletId, Edits)>,
     /// A tab double-clicked, to rename.
@@ -1214,13 +1313,19 @@ struct Tabs<'a> {
     engram_editors: &'a mut HashMap<EngramId, EngramEditor>,
     /// What each Synapse's editor keeps.
     synapse_editors: &'a mut HashMap<EditorTab, SynapseEditor>,
+    /// What each HoloFrame's editor keeps, and what was asked for in them.
+    holoframe_editors: &'a mut HashMap<HoloFrameId, HoloFrameEditor>,
+    holoframe_actions: &'a mut Vec<HoloFrameAction>,
+    refused: &'a mut Option<String>,
+    picture_of: &'a mut PictureOf<'p>,
+    on: &'a SwitchedOn,
     off_screen: Option<&'a OffScreen>,
     /// Goes up by how many Synapses the previews evaluate.
     evaluated: &'a mut u32,
     copied: &'a mut Option<Copied>,
 }
 
-impl TabViewer for Tabs<'_> {
+impl TabViewer for Tabs<'_, '_> {
     type Tab = EditorTab;
 
     fn id(&mut self, tab: &mut EditorTab) -> Id {
@@ -1240,6 +1345,11 @@ impl TabViewer for Tabs<'_> {
                 let name = synapse.map_or("Unnamed", |synapse| tab_label(&synapse.name));
                 return name.to_owned().into();
             }
+            EditorTab::HoloFrame { holoframe } => {
+                let holoframe = self.library.holoframe(holoframe);
+                let name = holoframe.map_or("Unnamed", |holoframe| tab_label(&holoframe.name));
+                return name.to_owned().into();
+            }
         };
         let name = self
             .documents
@@ -1254,6 +1364,7 @@ impl TabViewer for Tabs<'_> {
             EditorTab::Vizlet(id) => id,
             EditorTab::Engram { vizlet, engram } => return self.engram(ui, vizlet, engram),
             EditorTab::Synapse { vizlet, .. } => return self.synapse(ui, *tab, vizlet),
+            EditorTab::HoloFrame { holoframe } => return self.holoframe(ui, holoframe),
         };
         let Some(document) = self
             .documents
@@ -1262,7 +1373,7 @@ impl TabViewer for Tabs<'_> {
         else {
             return;
         };
-        let focused = self.focused == Some(id);
+        let focused = self.focused == Some(EditorTab::Vizlet(id));
         let edits = document.show(
             ui,
             self.library,
@@ -1274,11 +1385,22 @@ impl TabViewer for Tabs<'_> {
     }
 
     fn on_tab_button(&mut self, tab: &mut EditorTab, response: &egui::Response) {
-        let Some(id) = tab.graph() else {
-            return;
-        };
-        if response.double_clicked() {
-            self.rename = Some(id);
+        match *tab {
+            EditorTab::Engram { .. } | EditorTab::Synapse { .. } => return,
+            EditorTab::Vizlet(id) => {
+                if response.double_clicked() {
+                    self.rename = Some(id);
+                }
+            }
+            EditorTab::HoloFrame { holoframe } => {
+                let editor = self.holoframe_editors.get_mut(&holoframe);
+                if response.double_clicked()
+                    && let (Some(editor), Some(holoframe)) =
+                        (editor, self.library.holoframe(holoframe))
+                {
+                    editor.start_renaming(holoframe);
+                }
+            }
         }
         response.clone().on_hover_text(
             "Double-click to rename. Drag to an edge of the graph area to see two side by side, or \
@@ -1296,7 +1418,23 @@ impl TabViewer for Tabs<'_> {
     }
 }
 
-impl Tabs<'_> {
+impl Tabs<'_, '_> {
+    /// A HoloFrame's editor. What was asked for there is the app's to do.
+    fn holoframe(&mut self, ui: &mut Ui, id: HoloFrameId) {
+        let holoframe = self.library.holoframe(id);
+        let (Some(holoframe), Some(editor)) = (holoframe, self.holoframe_editors.get_mut(&id))
+        else {
+            return;
+        };
+        let focus = self.focused == Some(EditorTab::HoloFrame { holoframe: id });
+        let with = (&*self.library, self.on);
+        let done = editor.show(ui, holoframe, with, self.picture_of, focus);
+        self.holoframe_actions.extend(done.actions);
+        if done.refused.is_some() {
+            *self.refused = done.refused;
+        }
+    }
+
     /// An Engram's editor. A change goes into the library at once. The Synapses follow a Path's
     /// points renumbered there (Refactor 23c), and, as on the graph, a row that nothing takes any
     /// more goes, with what was plugged onto it.
@@ -4576,10 +4714,13 @@ mod tests {
                 &signals,
                 &mut names,
                 (&SystemFonts::none(), Plugins::none(), &Runtime::default()),
-                Templates {
-                    vizlets: &[],
-                    picture_of: &mut |_| None,
-                },
+                (
+                    Templates {
+                        vizlets: &[],
+                        picture_of: &mut |_| None,
+                    },
+                    &SwitchedOn::default(),
+                ),
             );
         });
         output.textures_delta.clear();
@@ -4794,7 +4935,7 @@ mod tests {
         library.insert_vizlet(without);
         let editor = GraphEditor::restore(Some(load()), HashMap::new(), &library);
         let mut expected = tabs(&editor);
-        expected.sort_by_key(|tab| tab.vizlet() == right);
+        expected.sort_by_key(|tab| tab.vizlet() == Some(right));
         assert_eq!(
             expected,
             [EditorTab::Vizlet(left), EditorTab::Vizlet(right)]
@@ -4809,7 +4950,7 @@ mod tests {
         for _ in 0..3 {
             draw(&mut editor, &mut library, &context, Vec::new());
         }
-        let before = editor.places().get(&right).copied();
+        let before = editor.places().get(&right.into()).copied();
         assert!(before.is_some(), "fitted, so it has a place");
 
         editor.open_engram(right, engram);
@@ -4821,7 +4962,7 @@ mod tests {
             draw(&mut editor, &mut library, &context, Vec::new());
         }
 
-        assert_eq!(editor.places().get(&right).copied(), before);
+        assert_eq!(editor.places().get(&right.into()).copied(), before);
     }
 
     /// One Vizlet open, its tab floating, as after dragging it out of the tab bar.
@@ -4913,7 +5054,7 @@ mod tests {
         let (_, mut library, tab) = floating();
         let empty = GraphEditor::default().layout().clone();
         let mut editor = GraphEditor::restore(Some(empty), HashMap::new(), &library);
-        editor.open(tab.vizlet(), &library);
+        editor.open(tab.vizlet().unwrap(), &library);
         draw(
             &mut editor,
             &mut library,
@@ -4960,7 +5101,7 @@ mod tests {
             zoom_at(&mut editor, &mut library, &context, (at, factor));
         }
         let places = editor.places().clone();
-        assert_ne!(places[&left], places[&right]);
+        assert_ne!(places[&left.into()], places[&right.into()]);
 
         let path = editor.dock.find_tab(&EditorTab::Vizlet(right));
         editor.dock.remove_tab(path.expect("the tab is open"));
@@ -4981,7 +5122,7 @@ mod tests {
         assert_eq!(editor.places(), &places, "after a restart");
 
         editor.close(right);
-        assert!(!editor.places().contains_key(&right), "deleted");
+        assert!(!editor.places().contains_key(&right.into()), "deleted");
     }
 
     #[test]
@@ -7406,10 +7547,13 @@ mod tests {
                     &signals,
                     &mut names,
                     (&SystemFonts::none(), Plugins::none(), &Runtime::default()),
-                    Templates {
-                        vizlets: &[],
-                        picture_of: &mut |_| None,
-                    },
+                    (
+                        Templates {
+                            vizlets: &[],
+                            picture_of: &mut |_| None,
+                        },
+                        &SwitchedOn::default(),
+                    ),
                 ));
             });
             output.textures_delta.clear();

@@ -1,8 +1,8 @@
 //! What a tab of the Editor can hold, and what belongs beside it: a Vizlet's graph, an Engram's
-//! editor or a Synapse's (D59, D61; `docs/ui-layout.md`, The 0.5 Layout).
+//! editor or a Synapse's, or a HoloFrame's (D59, D61, D113; `docs/ui-layout.md`, The 0.5 Layout).
 
 use serde::{Deserialize, Serialize};
-use starvizion_model::{EngramId, Graph, NodeId, NodeKind, SynapseId, VizletId};
+use starvizion_model::{EngramId, Graph, HoloFrameId, NodeId, NodeKind, SynapseId, VizletId};
 
 /// One tab.
 ///
@@ -20,6 +20,8 @@ pub enum EditorTab {
         vizlet: VizletId,
         synapse: SynapseId,
     },
+    /// The editor of a HoloFrame, which belongs to no Vizlet (Refactor 31b).
+    HoloFrame { holoframe: HoloFrameId },
 }
 
 /// What the left pane shows.
@@ -31,15 +33,27 @@ pub enum LeftPane {
     Shapes,
     /// What is plugged into a Synapse, with Input sources folded above it.
     Attached,
+    /// The Vizlets that can be put into a HoloFrame.
+    Vizlets,
 }
 
 impl EditorTab {
-    /// The Vizlet it is of, or that what it edits belongs to: it closes with that Vizlet's tab.
-    pub fn vizlet(self) -> VizletId {
+    /// The Vizlet it is of, or that what it edits belongs to: it closes with that Vizlet's tab. `None` for a
+    /// HoloFrame's.
+    pub fn vizlet(self) -> Option<VizletId> {
         match self {
             EditorTab::Vizlet(id)
             | EditorTab::Engram { vizlet: id, .. }
-            | EditorTab::Synapse { vizlet: id, .. } => id,
+            | EditorTab::Synapse { vizlet: id, .. } => Some(id),
+            EditorTab::HoloFrame { .. } => None,
+        }
+    }
+
+    /// The HoloFrame it edits, if it is a HoloFrame's editor.
+    pub fn holoframe(self) -> Option<HoloFrameId> {
+        match self {
+            EditorTab::HoloFrame { holoframe } => Some(holoframe),
+            EditorTab::Vizlet(_) | EditorTab::Engram { .. } | EditorTab::Synapse { .. } => None,
         }
     }
 
@@ -48,14 +62,16 @@ impl EditorTab {
     pub fn graph(self) -> Option<VizletId> {
         match self {
             EditorTab::Vizlet(id) => Some(id),
-            EditorTab::Engram { .. } | EditorTab::Synapse { .. } => None,
+            EditorTab::Engram { .. } | EditorTab::Synapse { .. } | EditorTab::HoloFrame { .. } => {
+                None
+            }
         }
     }
 
     /// The Engram it edits, if it is an Engram's editor.
     pub fn engram(self) -> Option<EngramId> {
         match self {
-            EditorTab::Vizlet(_) | EditorTab::Synapse { .. } => None,
+            EditorTab::Vizlet(_) | EditorTab::Synapse { .. } | EditorTab::HoloFrame { .. } => None,
             EditorTab::Engram { engram, .. } => Some(engram),
         }
     }
@@ -65,6 +81,7 @@ impl EditorTab {
             EditorTab::Vizlet(_) => LeftPane::InputSources,
             EditorTab::Engram { .. } => LeftPane::Shapes,
             EditorTab::Synapse { .. } => LeftPane::Attached,
+            EditorTab::HoloFrame { .. } => LeftPane::Vizlets,
         }
     }
 
@@ -74,10 +91,10 @@ impl EditorTab {
         self.graph().is_some() || self.node_on(graph).is_some()
     }
 
-    /// The node on `graph` of what it edits; `None` for a Vizlet's own tab.
+    /// The node on `graph` of what it edits; `None` for a Vizlet's own tab and for a HoloFrame's.
     pub fn node_on(self, graph: &Graph) -> Option<NodeId> {
         let kind = match self {
-            EditorTab::Vizlet(_) => return None,
+            EditorTab::Vizlet(_) | EditorTab::HoloFrame { .. } => return None,
             EditorTab::Engram { engram, .. } => NodeKind::Engram(engram),
             EditorTab::Synapse { synapse, .. } => NodeKind::Synapse(synapse),
         };
@@ -102,6 +119,10 @@ mod tests {
         assert_eq!(serde_json::from_str::<EditorTab>(&saved).unwrap(), tab);
         let synapse = SynapseId::generate();
         let tab = EditorTab::Synapse { vizlet, synapse };
+        let saved = serde_json::to_string(&tab).unwrap();
+        assert_eq!(serde_json::from_str::<EditorTab>(&saved).unwrap(), tab);
+        let holoframe = HoloFrameId::generate();
+        let tab = EditorTab::HoloFrame { holoframe };
         let saved = serde_json::to_string(&tab).unwrap();
         assert_eq!(serde_json::from_str::<EditorTab>(&saved).unwrap(), tab);
         let older = format!("\"{vizlet}\"");

@@ -360,6 +360,9 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/graph_editor.rs` | `name_of_new_shape`: the name of a new Engram follows its shape | 50a |
 | `crates/model/src/holoframe.rs`, `switched_on.rs` | `HoloFrame`: a name and its Vizlets in order; `SwitchedOn`: which Vizlets and HoloFrames are on, who turned each Vizlet on (`TurnedOnBy`), and what goes off with a HoloFrame. `Library` has all HoloFrames | 31a |
 | `crates/starvizion/src/holoframe_cards.rs`, `app/holoframes.rs` | `HoloFrameCards`: the HoloFrames column, its cards and chips, and where a `DraggedVizlet` can be dropped; `HoloFrameAction` and what each does, with Undo. Its tests are in `app/tests/holoframes.rs` | 31a |
+| `crates/starvizion/src/graph_editor/holoframe_editor.rs`, `editor_tab.rs` | `HoloFrameEditor`: the tab, its nodes and lines, and the left pane's list of Vizlets; `EditorTab::HoloFrame`, `LeftPane::Vizlets` | 31b |
+| `crates/model/src/holoframe.rs`, `switched_on.rs` | `HoloFrameNode` and the place of each node; `SwitchedOn::put_into` and `taken_out_of`: a Vizlet taken out stays on | 31b |
+| `crates/starvizion/src/window_panel.rs` | `member_of`: the list of HoloFrames in the Vizlet Window tab | 31b |
 
 ## Open questions
 
@@ -407,7 +410,7 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 | 13a | 38 Duplicate a node, then 39a Released and Pressed, then 39b When pressed, then 40a One look for many buttons, then 40b Each button its own place and shape, then 41 One drop zone, and Copies that fold, then 17d Gradient over the Vizlet, then 42a Save to Library in the node's menu, then 43a Triggers, then 43b A trigger only for some Super Chats, then 44a The Audio Engram, then 44b An event plays it, then 42b Copy to another Vizlet | | |
 | 14 | 34a Making a Cortex, then 34b The closed box, then 34c Copying a Cortex | 29 Templates | 37a Making backups, then 37b Putting back |
 | 15 | 35 Cortexes in the Library | 48 No NeuroNodes, then 47 A Synapse with a size and place of its own, then 49 A size that is one, then 50 A chat that shows at once, then 30 New from template, then 45 Turned text and 46 Text direction | 32a The Twitch plugin, then 32b Twitch live, then 32c Twitch Chat and Streaming Chat |
-| 16 | 31a HoloFrames: made, filled, on and off, then 31b The HoloFrame Editor, then 31c HoloFrames in the Library, then 31d Visible and invisible | 36 Export and import | |
+| 16 | 31a HoloFrames: made, filled, on and off, then 31b The HoloFrame Editor, then 31c HoloFrames in the Library, then 31d Shown and hidden | 36 Export and import | |
 
 **Only when running a row side by side:**
 
@@ -425,6 +428,15 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-31, slice 31b built. Krondor approved the plan and the rules for triggers, all in [D113](../DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them) under "The words, which are never mixed up", "Two types of trigger" and "How the HoloFrame Editor is built". fmt, clippy and all tests pass, but for those that are ignored, which need a graphics card, the internet or measure.
+  - **To check by hand** (Krondor on Linux, Alan on Windows): the editor in every theme, with long names; dragging a Vizlet from the left pane; two tabs side by side. What 31a lists is still to be checked too.
+  - "Done when", by tests with clicks and drags in the whole app: `app/tests/holoframes.rs`. The rules are tested in `switched_on.rs` and `holoframe.rs`, the places in `tests/database.rs`.
+  - **An older build cannot open this database** (layout 41). A HoloFrame made before has all its nodes on one spot, until they are dragged apart or it is made again.
+  - **Changed from 31a:** a Vizlet taken out of a HoloFrame that is on stays on. Its test says so now.
+  - **For 31c:** a HoloFrame keeps the place of each node, so its copies, templates and export need them too.
+  - **For 31d:** the words are OFF, "ON, shown" and "ON, hidden". `ModeVisibility` on a Vizlet knows only game modes, but its own show/hide trigger can come from any plugin in it. A plugin's node goes left of the HoloFrame's node, which has no place to plug it in yet. A Show/Hide button on a HoloFrame is our pick, point 5 in D113.
+  - **Next is 31c.**
 
 - 2026-12-31, slice 31 split into 31a to 31d (Krondor), and 31a built. Krondor approved the sources, five picks and our pick for after a restart, all in [D113](../DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them) under "How the first part is built". fmt, clippy and all tests pass, but for those that are ignored, which need a graphics card, the internet or measure.
   - **To check by hand** (Krondor on Linux, Alan on Windows): how the cards and chips look in every theme and with long names; dragging a card with the mouse, also while the Vizlets are scrolled; that the windows open where they were and close.
@@ -3735,22 +3747,22 @@ How it works is under "How an event plays it" in [D105](../DECISIONS.md#d105-a-s
 
 #### 31. HoloFrames: split into 31a to 31d (in 0.5 since 2026-12-26, D84; talked through 2026-12-31, D113)
 
-*Krondor and Alan had the talk this slice waited for ([D113](../DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them), [its main points](../decisions/HoloFrames-2026-12-31.md)). ON and OFF mean running or not. Visible and invisible are about a Vizlet that is running.*
+*Krondor and Alan had the talk this slice waited for ([D113](../DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them), [its main points](../decisions/HoloFrames-2026-12-31.md)). OFF means there is no window. Shown and hidden are about a Vizlet that is ON.*
 
 *Split by Krondor, 2026-12-31, as too big for one session. "Must keep working" holds for all four parts.*
 
 **Before 31a:** not built (Model 3). The HoloFrames column was there and empty. A Vizlet is ON or OFF only; "When to show" is saved with a Vizlet, but nothing reads it.
 **Produces:**
 - **HoloFrames:** making one, also by dragging its card from the Library onto the HoloFrames column; dragging Vizlets into it; turning it on and off, which turns its Vizlets on and off; its card in the Library, as Vizlets have; one or two HoloFrame templates; its export and import.
-- **The HoloFrame Editor** (Krondor, 2026-12-31): similar to the Vizlet Editor, with only the Vizlets and the plugins that have game state triggers in it. The trigger is set there.
-- **A Vizlet that can be invisible while it runs:** completely transparent and click-through, its window open with the same size and place; with a fade or motion, set on the Vizlet.
-- **What a state does:** each HoloFrame passes visible or invisible on to its Vizlets, and one in several stays visible until all of them hide it.
+- **The HoloFrame Editor** (Krondor, 2026-12-31): similar to the Vizlet Editor, with only the Vizlets and the plugins that have show/hide triggers in it. The trigger is set there.
+- **A Vizlet that can be hidden while it runs:** completely transparent and click-through, its window open with the same size and place; with a fade or motion, set on the Vizlet.
+- **What a state does:** each HoloFrame passes "show" or "hide" on to its Vizlets, and one in several stays shown until all of them hide it. If it has a trigger of its own, that has to say "show" too.
 - **The warning** when a Vizlet that is in a HoloFrame is deleted, which then deletes it from there too.
 
 **Not in it:** the plugins that send the state. They come soon after the refactoring: Elite Intel, FrameShift Command, and a small one for Elite Dangerous.
 **Removes or replaces:** the window kind override and the switching from one HoloFrame to another, which were only in the docs.
-**Must keep working:** A Vizlet that is in no HoloFrame works as before. The user's own click-through setting. An idle Vizlet still redraws nothing, also an invisible one. Backups, and putting a Vizlet back.
-**Done when:** starting a HoloFrame turns on its Vizlets, where each was last, and turning it off closes their windows, but not that of one that was on before or is in another HoloFrame that is on; two are on at once; a Vizlet in both goes invisible only when both say so, shown by a test that sends the state; OBS keeps an invisible Vizlet as a source and has its picture again when it is visible; deleting a Vizlet in a HoloFrame warns and takes it out of there, and Undo brings back both; and a template makes the HoloFrame and its Vizlets.
+**Must keep working:** A Vizlet that is in no HoloFrame works as before. The user's own click-through setting. An idle Vizlet still redraws nothing, also a hidden one. Backups, and putting a Vizlet back.
+**Done when:** starting a HoloFrame turns on its Vizlets, where each was last, and turning it off closes their windows, but not that of one that was on before or is in another HoloFrame that is on; two are on at once; a Vizlet in both is hidden only when both say so, proved by a test that sends the state; OBS keeps a hidden Vizlet as a source and has its picture again when it is shown; deleting a Vizlet in a HoloFrame warns and takes it out of there, and Undo brings back both; and a template makes the HoloFrame and its Vizlets.
 **Depends on:** 27, 29. No other slice waits for it. In round 16 **(ours)**.
 
 **For the plan of this slice:**
@@ -3758,7 +3770,7 @@ How it works is under "How an event plays it" in [D105](../DECISIONS.md#d105-a-s
 - **No plugin sends a state yet,** so 31d needs a way to try it, such as a Try button **(ours)**. `starvizion-provider-api` is public and is changed only by adding to it.
 - **Window titles:** names that differ only in capitals count as different (`checked_name` in `crates/model/src/name.rs`), and a Vizlet can be called "StarVizion" as the main window is.
 - **Export** needs a file with several Vizlets. `check_about` and `read_only_item` in `exported.rs` refuse more than one item today.
-- **To check by hand:** an invisible Vizlet in OBS and Desktop+ on Windows (Alan), and in OBS on Linux (Krondor).
+- **To check by hand:** a hidden Vizlet in OBS and Desktop+ on Windows (Alan), and in OBS on Linux (Krondor).
 
 ##### 31a. HoloFrames made, filled, turned on and off: **built** 2026-12-31, to be checked by hand
 
@@ -3766,23 +3778,22 @@ How it works is under "How an event plays it" in [D105](../DECISIONS.md#d105-a-s
 **Done when:** as in 31, for what is in this part.
 **Depends on:** 27.
 
-##### 31b. The HoloFrame Editor: **next**
+##### 31b. The HoloFrame Editor: **built** 2026-12-31, to be checked by hand
 
 **Produces:** an editor for a HoloFrame, with its Vizlets in it, and "Member of" with the list of HoloFrames in the Vizlet Window tab. No plugin has a game state yet, so there is no trigger to set until 31d.
-**Settle first:** points 1 and 2 in D113.
 **Done when:** a double-click on a HoloFrame's card opens its editor, a Vizlet put in or taken out there is so on the card too, and the same in the Vizlet Window tab; each is one Undo.
 **Depends on:** 31a.
 
-##### 31c. HoloFrames in the Library
+##### 31c. HoloFrames in the Library: **next**
 
 **Produces:** a HoloFrame saved to the Library and used from there, one or two templates, export and import, and one put back by itself from a backup.
 **Done when:** a template makes the HoloFrame and its Vizlets, and an exported one is the same on another computer.
 **Depends on:** 31a, 29, 36.
 
-##### 31d. Visible and invisible
+##### 31d. Shown and hidden
 
-**Produces:** a Vizlet that is invisible while it runs, its fade or motion, a state from a plugin with a way to try it, and window titles that cannot be the same.
-**Settle first:** points 3 and 4 in D113.
+**Produces:** a Vizlet that is hidden while it runs, its fade or motion, a state from a plugin with a way to try it, and window titles that cannot be the same.
+**Settle first:** points 3 to 5 in D113.
 **Done when:** as in 31, for a state that shows and hides.
 **Depends on:** 31b.
 
@@ -3945,7 +3956,7 @@ the first release the database may also be thrown away, and the hand-off note th
 | `items` | One Vizlet, one HoloFrame, or one thing in the Library: a Vizlet, a Cortex with its nodes, or a node by itself, which is an item with one node; or one template, with its description. `about` has the number of the set of templates |
 | `vizlets`, `vizlet_tags`, `vizlet_modes`, `windows` | What a Vizlet has besides its graph |
 | `shown_vizlets` | One Vizlet that is on, and whether the user turned it on |
-| `holoframes`, `holoframe_vizlets` | One HoloFrame and whether it is on; one Vizlet in it |
+| `holoframes`, `holoframe_vizlets` | One HoloFrame, whether it is on and where its node is; one Vizlet in it and where that node is |
 | `pictures` | The still picture on the card of one Vizlet, or of one thing in the Library, a PNG |
 | `nodes` | One node: its kind, name and place, its place among the layers, its Cortex |
 | `folded_sections` | One folded section of a node |

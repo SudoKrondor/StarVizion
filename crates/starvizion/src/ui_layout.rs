@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use eframe::egui::{Pos2, Rect, vec2};
 use egui_dock::{DockState, Node};
 use serde::{Deserialize, Serialize};
-use starvizion_model::VizletId;
+use starvizion_model::ItemId;
 
 use crate::editor_tab::EditorTab;
 use crate::folders::Folders;
@@ -43,9 +43,9 @@ pub struct Placement {
     pub right_width: Option<f32>,
     pub drawer_height: Option<f32>,
     pub shell: Shell,
-    /// Where each Vizlet's graph was left (D61). In here and not in the database: it is how the
-    /// window looks, not part of the Vizlet.
-    pub graph_places: HashMap<VizletId, Place>,
+    /// Where the graph of each Vizlet and HoloFrame was left (D61). In here and not in the database: it is how
+    /// the window looks, not part of the Vizlet or the HoloFrame.
+    pub graph_places: HashMap<ItemId, Place>,
 }
 
 /// The main window's place and size on the desktop, in points.

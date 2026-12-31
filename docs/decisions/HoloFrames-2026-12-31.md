@@ -62,3 +62,19 @@ What came of it is [D113](../DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-
 4. *Did you also settle the pivot for vertical text (slice 46)?*
 
    > We did not settle it because we need to see it in action having both direction and pivot available.
+
+**Krondor on triggers, at the start of slice 31b, the same day**
+
+The main points of three messages, in our words. What came of them is in D113 under "The words, which are never mixed up" and "Two types of trigger".
+
+1. On "the last node in the chain", and on our pick that the HoloFrame's rule wins:
+   - The words are about the diagram inside a Vizlet. Showing and hiding are settings of the Vizlet, not of its Synapses, as a Vizlet can have any number of Synapses.
+   - A Vizlet for raids is controlled by a trigger from Twitch, or any plugin, inside the Vizlet. If the HoloFrame is OFF, everything in it is OFF. A user may have one HoloFrame for the game and another for OBS. So "the HoloFrame wins" assumes too much.
+2. On ON and OFF:
+   - OFF does not mean invisible. OFF means that the window is not there at all and cannot be captured. Hide and show are not the same as ON and OFF, and we have to be careful with these words.
+   - OBS cannot capture a window again that was OFF. So the window is ON but hidden, a transparent panel that OBS still captures, and on "show" it does its thing.
+3. On triggers, of which there are two types:
+   - A: a raid, a Super Chat, bits. The signal is sent, the animation plays and ends, and does not play again until the signal is sent again.
+   - B: show/hide. It controls whether the Vizlet can be seen, and plays no animation but that of showing and hiding, such as a fade.
+
+Krondor then approved the rules in D113, that a Vizlet taken out of a HoloFrame that is ON stays ON, and the plan of the editor.

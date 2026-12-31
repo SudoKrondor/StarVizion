@@ -71,8 +71,8 @@ pub enum CaptureBackground {
     Solid(Rgba),
 }
 
-/// When the Vizlet shows, by game mode. While it is in a HoloFrame that switches by game mode,
-/// the HoloFrame's rule wins (`docs/holoframes-and-persistence.md`).
+/// When the Vizlet shows, by game mode. While it is in HoloFrames that show and hide by game mode, one of them has
+/// to say "show" too (`docs/holoframes-and-persistence.md`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ModeVisibility {

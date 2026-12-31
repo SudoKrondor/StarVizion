@@ -183,7 +183,7 @@ The main window has two views, switched at the top left: **Library** (the landin
 
 ## Library View
 
-> **Changed for 0.5** by [D60](DECISIONS.md#d60-the-start-screen). The three columns and the Vizlets are built (slice 27 of the [refactor brief](build-plan/refactor.md)), and so are the Library (slice 28) and the HoloFrames (slice 31a). What is below about HoloFrames follows [D113](DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them) (2026-12-31).
+> **Changed for 0.5** by [D60](DECISIONS.md#d60-the-start-screen). The three columns and the Vizlets are built (slice 27 of the [refactor brief](build-plan/refactor.md)), and so are the Library (slice 28) and the HoloFrames (slices 31a and 31b). What is below about HoloFrames follows [D113](DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them) (2026-12-31).
 
 The landing page, in three equal columns: Vizlets, HoloFrames, Library.
 
@@ -205,17 +205,19 @@ Which Vizlets are on is in the database, and they come back on at the next start
 
 ### HoloFrames (middle)
 
-*Built 2026-12-31 (Refactor slice 31a, [D113](DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them)), but for what is under "Not built yet".*
+*Built 2026-12-31 (Refactor slices 31a and 31b, [D113](DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them)), but for what is under "Not built yet".*
 
 **+ New HoloFrame (or drop a Vizlet here)** at the top makes an empty one, or one with the Vizlet whose card is dropped on it. Below it is one wide card per [HoloFrame](holoframes-and-persistence.md#holoframes), by name:
 
 - **ON** or **OFF,** and a **play** button that turns the whole group on or off. Several can be on at once.
-- **Name,** and **"···"** with **Rename…** and **Delete…**, which asks first and does not delete the Vizlets.
+- **Name,** and **"···"** with **Edit**, **Rename…** and **Delete…**, which asks first and does not delete the Vizlets.
 - **A chip for each Vizlet in it,** with a **×** that takes it out and does not delete it. An empty HoloFrame says "Drag Vizlets here".
+
+A double-click on the card, or **Edit**, opens [the HoloFrame Editor](#the-holoframe-editor).
 
 **Dragging a Vizlet's card onto a HoloFrame puts it in.** While it is dragged, every place that takes it is outlined, with a thicker line under the pointer. A HoloFrame that has it already is not outlined, and dropping it there does nothing. A Vizlet can be in several HoloFrames. A card from the Library is refused, with a message: it goes to Vizlets first.
 
-**Not built yet:** [the HoloFrame Editor](#the-holoframe-editor), where its trigger is set (31b); **Import…** beside the button at the top, and **Save to Library** and **Export…** in the "···" menu, as Vizlets have, with HoloFrames in the Library (31c).
+**Not built yet:** **Import…** beside the button at the top, and **Save to Library** and **Export…** in the "···" menu, as Vizlets have, with HoloFrames in the Library (31c); its show/hide trigger (31d).
 
 ### Library (right)
 
@@ -655,7 +657,7 @@ are the Synapse's own five and the properties switched on:*
 
 ### Vizlet Window Panel
 
-*For 0.5 this tab stays, in the folded right pane, and was completed on 2026-12-25 (Refactor 26). The list of HoloFrames waits for slice 31b, and "When to show" until a plugin reports game modes. File name goes with the files (slice 3).*
+*For 0.5 this tab stays, in the folded right pane, and was completed on 2026-12-25 (Refactor 26). The list of HoloFrames was added on 2026-12-31 (31b). "When to show" waits until a plugin reports game modes. File name goes with the files (slice 3).*
 
 The window itself (the same panel as in the Library):
 
@@ -663,22 +665,24 @@ The window itself (the same panel as in the Library):
 - **Size and position.** Position also changes when the window is dragged on the desktop (unless locked). Size is set here and on the Vizlet node; Vizlet windows have no OS resize handles.
 - **Window kinds:** only **Capture window** has a switch: a Vizlet has one window, so one for Overlay would do nothing (Alan, [D81](DECISIONS.md#d81-alans-answers-on-the-05-plan)). Before that it was two switches, **Overlay** and **Capture window**, either or both, per [Vizlet Windows](vr-overlay.md#two-kinds-of-vizlet-window) (D18). With Capture window on: its background, transparent (for Desktop+) or a solid colour (black by default, for keying in OBS). On Linux, with Always on top on as well, a line under the switch says that a game filling the screen covers the window, and the Vizlet node's Always on top tooltip says so too ([D52](DECISIONS.md#d52-on-linux-windows-open-through-xwayland-an-always-on-top-overlay-has-no-window-manager)).
 - **Behaviour:** always on top; **click-through**, a state (the mouse passes through to the game; turn it off here to drag or right-click the window); **locked**, a position property (the window cannot be moved). Two separate switches (*Alan, 2026-12-04*). Also **Open when StarVizion starts** (D49), and **Show outline** (*Refactor slice 26c, 2026-12-28*): a thin line just inside the window's edge, over everything in it, which OBS and the headset show too. The pictures on cards do not have it.
-- **HoloFrames ("Member of"):** a multi-select list of HoloFrames this Vizlet belongs to, with "+ New HoloFrame…". While the Vizlet is in a HoloFrame with a trigger, the group's rule replaces "When to show" **(ours, open in [D113](DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them))**.
+- **Member of:** a list of all HoloFrames, those this Vizlet is in ticked. A click puts it in or takes it out, and the list stays open. "No HoloFrame" when it is in none. **+ New HoloFrame…** at the end makes one with this Vizlet in it, and the user stays in the editor. While the Vizlet is in a HoloFrame with a show/hide trigger, that and "When to show" both have to say "show" ([D113](DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them)).
 - *Built 2026-12-12 (Render and editor slice 5a, Alan):* always on top, click-through and locked; the rest is slice 11.
 - **When to show:** always, visible in chosen game modes, or hidden in chosen game modes ([Mode-Based Visibility](#mode-based-visibility)), using modes reported by a plugin.
 
 ### The HoloFrame Editor
 
-*Krondor, 2026-12-31 ([D113](DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them)). Not built yet (Refactor slice 31).*
+*Krondor, 2026-12-31 ([D113](DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them)). Built 2026-12-31 (Refactor slice 31b), but for the plugins.*
 
-A HoloFrame has an editor of its own, similar to the Vizlet Editor. The only things in it are:
+A HoloFrame has an editor of its own, similar to the Vizlet Editor: a tab in EDITOR with a graph. A double-click on the HoloFrame's card opens it, or **Edit** in the card's "···" menu. There are no devices, Synapses, Engrams or other nodes in it, so the toolbar's buttons for those are grey.
 
-- **The Vizlets,** to put into the HoloFrame.
-- **The plugins that have game state triggers,** which make the HoloFrame's Vizlets visible or invisible. There is none yet.
+- **The HoloFrame's node,** on the left: its name, which a double-click renames, ON or OFF with the same button as on the card, and how many Vizlets are in it. It cannot be removed.
+- **A node for each of its Vizlets,** joined to it by a plain line: the Vizlet's picture and name, and a **×**. A double-click opens that Vizlet's own tab. What is on the graph is in the HoloFrame.
+- **The left pane, Vizlets,** lists all the user's Vizlets by name. Drag one onto the graph, and its node is where it was dropped, or click its **+**, and it goes below the others. One that is in the HoloFrame already has a ✔. There is no right pane.
+- **Taking one out:** the **×** on its node, or a click on the node and then Delete. The Vizlet is not deleted.
+- **Nodes stay where they are dragged.** Putting in, taking out, renaming and each drag are one Undo each.
+- **The tab** has the HoloFrame's name, which a double-click on it renames too. It closes when the HoloFrame is deleted, and is open again after a restart.
 
-There are no devices, Synapses, Engrams or other nodes in it.
-
-**(Ours, open in D113)** It is a tab in EDITOR with a graph, opened by a double-click on the HoloFrame's card. A Vizlet dropped on it joins the group, and a plugin's state is plugged into the HoloFrame's node. While no plugin has such a state, only Vizlets are offered.
+**Not built yet (31d):** the plugins that have show/hide triggers, which show and hide the HoloFrame's Vizlets. A plugin's state is plugged into the HoloFrame's node, from its left. There is none yet.
 
 ## Bottom Bar
 
@@ -762,13 +766,13 @@ Opened from the settings gear in the top bar: Vizlet storage folder (default: St
 
 ## Mode-Based Visibility
 
-*Brought into line on 2026-12-31 with [D113](DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them). ON and OFF mean running or not. Visible and invisible are about a Vizlet that is running. Not built yet: no plugin sends a state, and those that will come after the refactoring.*
+*Brought into line on 2026-12-31 with [D113](DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them). OFF means there is no window. Shown and hidden are about a Vizlet that is ON ([the words](holoframes-and-persistence.md#holoframes)). This is about show/hide triggers, not about events such as a raid, which play an animation inside a Vizlet. Not built yet: no plugin sends a state, and those that will come after the refactoring.*
 
 Vizlets can be configured to show or hide automatically based on what the player is doing in-game. This is a Vizlet-level setting, configured in the [Vizlet Window panel](#vizlet-window-panel) — not a setting of a node.
 
 ### Where Modes Come From
 
-StarVizion itself knows nothing about any game. Game modes are supplied by providers: a provider announces the modes it can detect for its game and reports the current one. With no provider running, there are no detected modes and every Vizlet that is on is visible.
+StarVizion itself knows nothing about any game. Game modes are supplied by providers: a provider announces the modes it can detect for its game and reports the current one. With no provider running, there are no detected modes and every Vizlet that is on is shown.
 
 ### Elite Dangerous Modes (v1, via the Elite Intel plugin)
 
@@ -798,7 +802,7 @@ Mode detection starts with one game, Elite Dangerous: Odyssey, from its journal 
 A Vizlet file stores each mode as an opaque id exactly as the provider reports it; StarVizion never names a game
 mode itself (D29).
 
-Mode detection is best-effort. If the provider stops reporting, or the mode is ambiguous, Vizlets that are on are visible.
+Mode detection is best-effort. If the provider stops reporting, or the mode is ambiguous, Vizlets that are on are shown.
 
 ### Per-Vizlet Mode Configuration
 
@@ -811,8 +815,8 @@ Mode transitions are debounced (a brief delay before changing visibility) to pre
 *Krondor and Alan, 2026-12-31 ([D113](DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them)).* This is for a Vizlet that a state shows or hides, from its own setting or from a [HoloFrame](holoframes-and-persistence.md#holoframes). The user turning it on or off is something else: that opens or closes the window at once.
 
 - **The window stays open, with the same size and place.** Closing or resizing it would make OBS and Desktop+ lose what they capture.
-- **Invisible is completely transparent,** and click-through is on for as long, also when it is off in the Vizlet's settings. The setting itself does not change **(ours)**. OBS and Desktop+ still have the window.
-- **It can be animated:** a fade in and out, or motion. That is set on the Vizlet, which also runs it. A HoloFrame only says visible or invisible. Motion moves the drawing inside the window **(ours)**.
+- **Hidden is completely transparent,** and click-through is on for as long, also when it is off in the Vizlet's settings. The setting itself does not change **(ours)**. OBS and Desktop+ still have the window.
+- **It can be animated:** a fade in and out, or motion. That is set on the Vizlet, which also runs it. A HoloFrame only says "show" or "hide". Motion moves the drawing inside the window **(ours)**.
 - **Every Vizlet's window has a title of its own,** the Vizlet's name, as OBS and Desktop+ find a window by its title.
 
 ### Turning It On or Off by Hand

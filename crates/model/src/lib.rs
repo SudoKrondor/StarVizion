@@ -96,7 +96,7 @@ pub use graph::{
     Cortex, CortexId, Endpoint, Graph, GraphError, GraphPosition, GraphSize, Node, NodeId,
     NodeKind, PinType, Port, RowsView, Section, Wire,
 };
-pub use holoframe::HoloFrame;
+pub use holoframe::{HoloFrame, HoloFrameNode};
 pub use id::{EngramId, GliaId, HoloFrameId, ItemId, KinesisId, SynapseId, VizletId};
 pub use kinesis::{
     FIELD_FADE_IN, FIELD_PIVOT_X, FIELD_PIVOT_Y, FIELD_POSITION_X, FIELD_POSITION_Y,

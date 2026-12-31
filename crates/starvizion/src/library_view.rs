@@ -18,7 +18,7 @@ use crate::theme::{self, POSTER};
 use crate::vizlet_windows::VizletWindows;
 
 /// What the user asked for in the LIBRARY.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum LibraryAction {
     /// Make a new Vizlet and open it in the Editor.
     New,

@@ -2,31 +2,33 @@
 
 ## HoloFrames
 
-*Written anew 2026-12-31 after Krondor and Alan's discussion ([D113](DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them)), which also lists what is open and what is our reading. **Built so far** (Refactor slice 31a, 2026-12-31): making, filling, renaming, deleting and turning on and off. Not built yet: the HoloFrame Editor (31b), HoloFrames in the Library (31c), and visible and invisible (31d).*
+*Written anew 2026-12-31 after Krondor and Alan's discussion ([D113](DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them)), which also lists what is open and what is our reading. **Built so far** (Refactor slice 31a, 2026-12-31): making, filling, renaming, deleting and turning on and off, and the HoloFrame Editor (31b, the same day). Not built yet: HoloFrames in the Library (31c), and showing and hiding (31d).*
 
-A **HoloFrame** is a named group of Vizlets that become visible and invisible together. Two pairs of words are used throughout:
+A **HoloFrame** is a named group of Vizlets that are turned on and off, and shown and hidden, together. These words are used throughout, and never for each other:
 
-| | Running | Its window |
-|---|---|---|
-| **OFF** | No | None |
-| **ON, visible** | Yes | Shows the Vizlet |
-| **ON, invisible** | Yes | There, but completely transparent, and the mouse goes through it |
+| | Its window | In OBS and Desktop+ | What changes it |
+|---|---|---|---|
+| **OFF** | Does not exist | Lost, and not picked up again when it comes back | Only the user |
+| **ON, shown** | Shows the Vizlet | The drawing | A show/hide trigger |
+| **ON, hidden** | In the same place and size, but completely transparent, and the mouse goes through it | An empty panel, still captured | A show/hide trigger |
 
-**What it holds:** which Vizlets are in it, and what triggers it. The Vizlets stay on their own: a HoloFrame does not control their position, size, kind of window or anything else in them. Each remembers its own position.
+**What it holds:** which Vizlets are in it, where their nodes are in its editor, and its show/hide trigger. The Vizlets stay on their own: a HoloFrame does not control their position, size, kind of window or anything else in them. Each remembers its own position.
 
-**On and off:** the user starts a HoloFrame much as a Vizlet. That turns on every Vizlet in it, whatever each one's own settings say. Turning the HoloFrame off turns the Vizlets it started OFF, not invisible. One that was on before stays on, and one that is in another HoloFrame that is on stays on until the last of them is off.
+**On and off:** the user starts a HoloFrame much as a Vizlet. That turns on every Vizlet in it, whatever each one's own settings say. Turning the HoloFrame off turns the Vizlets it started OFF, not hidden. One that was on before stays on, and one that is in another HoloFrame that is on stays on until the last of them is off.
 
 - A Vizlet can be turned off by hand while its HoloFrame is on. Turned on by hand again, it is the user's, and stays on when the HoloFrame goes off.
-- A Vizlet put into a HoloFrame that is on goes on at once. One taken out goes off, unless the user turned it on or another HoloFrame that is on has it.
+- A Vizlet put into a HoloFrame that is on goes on at once. One taken out stays on, as if the user had turned it on, so that OBS does not lose its window.
 - HoloFrames that were on when StarVizion closed are on at the next start.
 
-**Visible and invisible:** while a HoloFrame is on, a state from a plugin can hide its Vizlets and show them again, for example hide them while the user is on the star map. How a Vizlet does that is its own affair: see [Showing and hiding](ui-layout.md#showing-and-hiding-never-closes-a-window). The HoloFrame only sets the state. Without a signal its Vizlets are visible **(ours)**.
+**Shown and hidden:** while a HoloFrame is on, a state from a plugin can hide its Vizlets and show them again, for example hide them while the user is on the star map. How a Vizlet does that is its own affair: see [Showing and hiding](ui-layout.md#showing-and-hiding-never-closes-a-window). The HoloFrame only sets the state. Without a signal its Vizlets are shown **(ours)**.
 
 **Several at once:** any number of HoloFrames can be on, and none depends on another. Each follows its own trigger.
 
-**A Vizlet in several HoloFrames** stays visible until all of them signal it to hide. While one says "show", it is shown. Only those that are on count **(ours)**.
+**Event triggers are something else.** A raid or a Super Chat plays an animation once, set on the Synapses inside a Vizlet. A HoloFrame never touches those. What comes while the Vizlet is hidden plays unseen, and is not played again.
 
-**The HoloFrame Editor:** a HoloFrame has an editor of its own, similar to the Vizlet Editor. The only things in it are the Vizlets and the plugins that have game state triggers. That is where its trigger is set ([UI Layout](ui-layout.md#the-holoframe-editor)).
+**A Vizlet in several HoloFrames** stays shown until all of them signal it to hide. While one says "show", it is shown. A HoloFrame without a trigger always says "show", and one that is off has no say. If the Vizlet has a show/hide trigger of its own, that has to say "show" too.
+
+**The HoloFrame Editor:** a HoloFrame has an editor of its own, similar to the Vizlet Editor. The only things in it are its Vizlets and, from 31d, the plugins that have show/hide triggers. That is where its trigger will be set ([UI Layout](ui-layout.md#the-holoframe-editor)).
 
 **In the Library:** a HoloFrame is there as Vizlets are ([UI Layout](ui-layout.md#library-view)).
 

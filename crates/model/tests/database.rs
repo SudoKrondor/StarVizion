@@ -14,7 +14,7 @@ use rusqlite::Connection;
 use starvizion_model::{
     Anchor, Area, Autosave, BlendMode, Copies, Database, DatabaseError, Delays, DeviceIcon,
     DeviceIdentity, DeviceNaming, DeviceNode, Endpoint, Engram, GameModeId, Glia, Gradient,
-    GradientKind, GradientOver, Graph, GraphPosition, GraphSize, HoloFrame, Join,
+    GradientKind, GradientOver, Graph, GraphPosition, GraphSize, HoloFrame, HoloFrameNode, Join,
     KINESIS_PROPERTIES, Kinesis, LIST_PROPERTIES, Length, Library, Local, Look, ModeVisibility,
     NodeId, NodeKind, OutlineAlign, OutlineStyle, PRESETS, Part, PartCounts, PinId, PluginNode,
     Port, Preset, Rgba, RowInput, Saved, SavedCortex, SavedKind, SavedPlugin, Section, SignalKind,
@@ -471,6 +471,10 @@ fn holoframes_read_back_with_their_vizlets_in_order_and_what_is_on() {
     let mut racing = HoloFrame::new("Racing");
     racing.put_in(first);
     racing.put_in(second);
+    let moved = GraphPosition { x: -40.5, y: 300.0 };
+    for node in [HoloFrameNode::HoloFrame, HoloFrameNode::Vizlet(second)] {
+        racing.move_node(node, moved);
+    }
     let flight = HoloFrame::new("Flight");
     let mut on = on_by_the_user(second);
     on.turn_holoframe_on(&racing);
@@ -620,6 +624,7 @@ fn a_database_from_a_newer_starvizion_is_refused_and_left_as_it_is() {
 /// Takes back what the scripts that brought HoloFrames, gave Text its direction and a Synapse its size and place,
 /// and that took the NeuroNodes away, did to the tables.
 const BEFORE_NO_NEURONODES: &str = "
+    DELETE FROM upgrades WHERE name = '0041__holoframe_places';
     DROP TABLE holoframe_vizlets;
     DROP TABLE holoframes;
     ALTER TABLE shown_vizlets DROP COLUMN by_user;

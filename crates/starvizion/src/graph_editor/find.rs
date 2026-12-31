@@ -325,7 +325,7 @@ mod tests {
         bench.editor.close(first);
         bench.editor.open(other_id, &bench.library);
         bench.frames();
-        let before = bench.editor.places()[&other_id];
+        let before = bench.editor.places()[&other_id.into()];
 
         bench.editor.open(first, &bench.library);
         bench.editor.show_node(first, far);
@@ -337,6 +337,6 @@ mod tests {
         assert_eq!(document.selected.last(), Some(Source::Node(far)));
         let rect = node_rect(&bench.context, document, Source::Node(far));
         assert!(document.view.area().contains_rect(rect), "{rect:?}");
-        assert_eq!(bench.editor.places()[&other_id], before);
+        assert_eq!(bench.editor.places()[&other_id.into()], before);
     }
 }

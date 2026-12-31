@@ -502,8 +502,8 @@ impl Database {
             };
             let saved = self.save_together(&one);
             // WHY: a Vizlet that could not be saved was left out of it. Once that one is saved, it is put in.
-            let mut vizlets = holoframe.vizlets().iter();
-            let is_whole = vizlets.all(|vizlet| !changes.vizlets.contains_key(vizlet));
+            let is_saved = |vizlet| !changes.vizlets.contains_key(&vizlet);
+            let is_whole = holoframe.vizlets().all(is_saved);
             if let Err(error) = &saved {
                 let name = &holoframe.name;
                 failures.push(format!("could not save the HoloFrame \"{name}\": {error}"));

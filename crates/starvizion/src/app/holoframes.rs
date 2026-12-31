@@ -3,10 +3,11 @@
 
 use std::collections::HashSet;
 
-use starvizion_model::{HoloFrame, HoloFrameId, Library, SwitchedOn, TurnedOnBy, VizletId};
+use starvizion_model::{HoloFrame, HoloFrameId, Library, SwitchedOn, VizletId};
 
 use super::StarVizionApp;
 use crate::holoframe_cards::HoloFrameAction;
+use crate::shell::View;
 
 impl StarVizionApp {
     pub(super) fn holoframe_action(&mut self, action: HoloFrameAction) {
@@ -20,12 +21,23 @@ impl StarVizionApp {
                 let gesture = self.gestures.now();
                 self.history.holoframe_changed(before, None, gesture);
             }
-            HoloFrameAction::PutIn(id, vizlet) => {
+            HoloFrameAction::PutIn(id, vizlet, None) => {
                 self.edit_holoframe(id, |holoframe| holoframe.put_in(vizlet));
+            }
+            HoloFrameAction::PutIn(id, vizlet, Some(at)) => {
+                self.edit_holoframe(id, |holoframe| holoframe.put_in_at(vizlet, at));
             }
             HoloFrameAction::TakeOut(id, vizlet) => {
                 self.edit_holoframe(id, |holoframe| holoframe.take_out(vizlet));
             }
+            HoloFrameAction::Move(id, node, to) => {
+                self.edit_holoframe(id, |holoframe| holoframe.move_node(node, to));
+            }
+            HoloFrameAction::Open(id) => {
+                self.shell.view = View::Editor;
+                self.graph_editor.open_holoframe(id, &self.library);
+            }
+            HoloFrameAction::OpenVizlet(vizlet) => self.open_in_editor(vizlet),
         }
     }
 
@@ -93,7 +105,7 @@ impl StarVizionApp {
     }
 
     /// Puts `now` in place of the HoloFrame as it was, and saves it. While it is on, a Vizlet new in it goes on,
-    /// but for those in `as_they_are`, and one no longer in it goes off if nothing else keeps it on.
+    /// but for those in `as_they_are`, and one no longer in it stays on.
     fn set_holoframe(
         &mut self,
         id: HoloFrameId,
@@ -104,6 +116,7 @@ impl StarVizionApp {
         let was_in = |vizlet| before.as_ref().is_some_and(|before| before.has(vizlet));
         let Some(now) = now else {
             self.library.remove_holoframe(id);
+            self.graph_editor.close_holoframe(id);
             self.switch_holoframe(id, false);
             if let Ok(autosave) = &self.autosave {
                 autosave.delete(id);
@@ -112,12 +125,16 @@ impl StarVizionApp {
         };
         self.library.insert_holoframe(now.clone());
         if self.windows.on().has_holoframe(id) {
-            let new = now.vizlets().iter().copied();
-            let new = new.filter(|&vizlet| !was_in(vizlet) && !as_they_are.contains(&vizlet));
+            let is_new = |vizlet: &VizletId| !was_in(*vizlet) && !as_they_are.contains(vizlet);
+            let gone = before.iter().flat_map(HoloFrame::vizlets);
+            let gone = gone.filter(|&vizlet| !now.has(vizlet));
+            let library = &self.library;
             self.windows.change_on(|on| {
-                new.for_each(|vizlet| on.turn_on(vizlet, TurnedOnBy::HoloFrame));
+                now.vizlets()
+                    .filter(is_new)
+                    .for_each(|vizlet| on.put_into(vizlet, id));
+                gone.for_each(|vizlet| on.taken_out_of(vizlet, id, library));
             });
-            self.turn_off_what_nothing_keeps_on();
         }
         if let Ok(autosave) = &self.autosave {
             autosave.holoframe_changed(now);

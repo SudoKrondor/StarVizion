@@ -131,7 +131,7 @@ impl StarVizionApp {
         let places = self.graph_editor.places().clone();
         let tabs: HashSet<VizletId> = layout
             .iter_all_tabs()
-            .map(|(_, tab)| tab.vizlet())
+            .filter_map(|(_, tab)| tab.vizlet())
             .collect();
         self.saved_waiting.clear();
         self.asked.clear();

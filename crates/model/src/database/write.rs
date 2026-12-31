@@ -8,9 +8,9 @@ use super::words::{self, Word};
 use crate::graph::NodeId;
 use crate::{
     CaptureBackground, DeviceNode, Endpoint, Engram, FIELD_COLOUR, FIELD_TEXT, Glia, Graph,
-    GraphPosition, GraphSize, HoloFrame, ItemId, Kinesis, ModeVisibility, Node, NodeKind, Part,
-    PluginNode, Port, RowsView, Saved, SavedCortex, SavedKind, SettingValue, Shape, Size, SizeLock,
-    SoundFile, SwitchedOn, Synapse, Template, TurnedOnBy, Vizlet, WholeVizlet,
+    GraphPosition, GraphSize, HoloFrame, HoloFrameNode, ItemId, Kinesis, ModeVisibility, Node,
+    NodeKind, Part, PluginNode, Port, RowsView, Saved, SavedCortex, SavedKind, SettingValue, Shape,
+    Size, SizeLock, SoundFile, SwitchedOn, Synapse, Template, TurnedOnBy, Vizlet, WholeVizlet,
 };
 
 /// The kind of an item that is a HoloFrame.
@@ -69,12 +69,18 @@ pub(super) fn holoframe(transaction: &Transaction<'_>, holoframe: &HoloFrame) ->
     let query = "INSERT OR IGNORE INTO holoframes (item_id) VALUES (?1)";
     transaction.execute(query, [item])?;
     transaction.execute("DELETE FROM holoframe_vizlets WHERE item_id = ?1", [item])?;
-    for (position, vizlet) in holoframe.vizlets().iter().enumerate() {
-        transaction.execute(
-            "INSERT INTO holoframe_vizlets (item_id, vizlet, position) \
-             SELECT ?1, id, ?3 FROM items WHERE id = ?2",
-            (item, vizlet.to_string(), position),
-        )?;
+    for (position, (node, GraphPosition { x, y })) in holoframe.nodes().enumerate() {
+        match node {
+            HoloFrameNode::HoloFrame => transaction.execute(
+                "UPDATE holoframes SET x = ?2, y = ?3 WHERE item_id = ?1",
+                (item, x, y),
+            )?,
+            HoloFrameNode::Vizlet(vizlet) => transaction.execute(
+                "INSERT INTO holoframe_vizlets (item_id, vizlet, position, x, y) \
+                 SELECT ?1, id, ?3, ?4, ?5 FROM items WHERE id = ?2",
+                (item, vizlet.to_string(), position, x, y),
+            )?,
+        };
     }
     Ok(())
 }

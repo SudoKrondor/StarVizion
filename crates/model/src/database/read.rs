@@ -19,8 +19,8 @@ use crate::synapse::{Copies, PinId};
 use crate::{
     Anchor, Area, Audio, CUSTOM_PRESET, CaptureBackground, Coordinate, Custom, DeviceIdentity,
     DeviceNode, Endpoint, Engram, EngramId, GameModeId, Glia, GliaId, Gradient, GradientStop,
-    Graph, GraphPosition, GraphSize, Grid, HoloFrame, HoloFrameId, ItemId, Join, Kinesis,
-    KinesisId, Length, Library, Line, Local, Look, ModeVisibility, Node, NodeKind, Part,
+    Graph, GraphPosition, GraphSize, Grid, HoloFrame, HoloFrameId, HoloFrameNode, ItemId, Join,
+    Kinesis, KinesisId, Length, Library, Line, Local, Look, ModeVisibility, Node, NodeKind, Part,
     PartCounts, Path, PluginNode, Point, Port, Rgba, RowInput, Saved, SavedCortex, SavedKind,
     SavedPlugin, SavedSummary, Setting, SettingValue, Shape, SignalKind, SignalNaming, Size,
     SizeLock, Slots, SoundFile, SwitchedOn, Synapse, SynapseId, TemplateSummary, Text, TurnedOnBy,
@@ -42,18 +42,23 @@ pub(super) fn summaries(connection: &Connection) -> Result<Vec<VizletSummary>, R
 
 /// Every HoloFrame, by name.
 pub(super) fn holoframes(connection: &Connection) -> Result<Vec<HoloFrame>, RowError> {
-    let query = "SELECT id, name FROM items WHERE section = 'mine' AND kind = ?1 ORDER BY name";
+    let query = "SELECT id, name, x, y FROM items JOIN holoframes ON item_id = id \
+                 WHERE section = 'mine' AND kind = ?1 ORDER BY name";
     let mut holoframes = list(connection, query, [HOLOFRAME], |row| {
         let name: String = row.get(1)?;
         let mut holoframe = HoloFrame::new(&name);
         holoframe.id = HoloFrameId(uuid(row, 0)?);
+        holoframe.move_node(HoloFrameNode::HoloFrame, position(row, 2)?);
         Ok(holoframe)
     })?;
-    let query = "SELECT vizlet FROM holoframe_vizlets WHERE item_id = ?1 ORDER BY position";
+    let query = "SELECT vizlet, x, y FROM holoframe_vizlets WHERE item_id = ?1 ORDER BY position";
     for holoframe in &mut holoframes {
         let id = holoframe.id.to_string();
-        for vizlet in list(connection, query, [id], |row| uuid(row, 0))? {
-            holoframe.put_in(VizletId(vizlet));
+        let vizlets = list(connection, query, [id], |row| {
+            Ok((VizletId(uuid(row, 0)?), position(row, 1)?))
+        })?;
+        for (vizlet, place) in vizlets {
+            holoframe.put_in_at(vizlet, place);
         }
     }
     Ok(holoframes)

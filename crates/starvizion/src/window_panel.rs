@@ -1,16 +1,18 @@
 //! The right pane's Vizlet Window tab (`docs/ui-layout.md`, Vizlet Window Panel): what the
-//! Vizlet is called, where its window is and how it behaves, and what it draws. The list of
-//! HoloFrames comes with Refactor 31, and when the window shows once a plugin reports game modes.
+//! Vizlet is called, which HoloFrames it is in, where its window is and how it behaves, and what it draws.
+//! When the window shows comes once a plugin reports game modes.
 
 use std::time::Duration;
 
-use eframe::egui::{self, Id, Ui};
+use eframe::egui::{self, Id, PopupCloseBehavior, Ui};
 use starvizion_model::{
-    CaptureBackground, Rgba, Vizlet, VizletId, WindowPosition, WindowSettings, WindowSize,
+    CaptureBackground, HoloFrame, Library, Rgba, Vizlet, VizletId, WindowPosition, WindowSettings,
+    WindowSize,
 };
 
 use crate::colour_picker::{self, Alpha};
 use crate::graph_editor::committed_text;
+use crate::holoframe_cards::HoloFrameAction;
 use crate::number_box::{self, Numbers};
 use crate::own_window;
 use crate::vizlet_windows::Readout;
@@ -32,14 +34,21 @@ pub struct WindowEdits {
     pub name: Option<String>,
     pub tags: Option<Vec<String>>,
     pub window: Option<WindowSettings>,
+    /// It was put into a HoloFrame, or taken out of one.
+    pub holoframe: Option<HoloFrameAction>,
 }
 
 /// `vizlet`'s settings, and what its window drew lately (`readout`, `None` while it has no
-/// window).
-pub fn show(ui: &mut Ui, vizlet: &Vizlet, readout: Option<Readout>) -> WindowEdits {
+/// window). The HoloFrames are those in `library`.
+pub fn show(
+    ui: &mut Ui,
+    vizlet: &Vizlet,
+    library: &Library,
+    readout: Option<Readout>,
+) -> WindowEdits {
     egui::ScrollArea::vertical()
         .show(ui, |ui| {
-            let mut edits = identity(ui, vizlet);
+            let mut edits = identity(ui, vizlet, library);
             let mut window = vizlet.window.clone();
             ui.separator();
             size_and_position(ui, vizlet.id(), &mut window);
@@ -60,8 +69,8 @@ fn field(id: VizletId, name: &str) -> Id {
     Id::unique(("vizlet_window", id, name))
 }
 
-/// The name, the tags, and the id, which cannot be changed.
-fn identity(ui: &mut Ui, vizlet: &Vizlet) -> WindowEdits {
+/// The name, the tags, the HoloFrames, and the id, which cannot be changed.
+fn identity(ui: &mut Ui, vizlet: &Vizlet, library: &Library) -> WindowEdits {
     let id = vizlet.id();
     let mut edits = WindowEdits::default();
     egui::Grid::new(field(id, "identity"))
@@ -73,6 +82,9 @@ fn identity(ui: &mut Ui, vizlet: &Vizlet) -> WindowEdits {
             ui.end_row();
             ui.label("Tags");
             edits.tags = tags(ui, id, &vizlet.tags);
+            ui.end_row();
+            ui.label("Member of");
+            edits.holoframe = member_of(ui, id, library);
             ui.end_row();
             ui.label("ID");
             ui.add(egui::Label::new(egui::RichText::new(id.to_string()).small()).selectable(true));
@@ -103,6 +115,43 @@ fn tags(ui: &mut Ui, id: VizletId, tags: &[String]) -> Option<Vec<String>> {
         add_tag(&mut changed, &tag);
     }
     (changed != tags).then_some(changed)
+}
+
+/// The list of HoloFrames, those the Vizlet is in ticked, with a new one at its end. It stays open while they are
+/// ticked.
+fn member_of(ui: &mut Ui, id: VizletId, library: &Library) -> Option<HoloFrameAction> {
+    let mut holoframes: Vec<&HoloFrame> = library.holoframes().collect();
+    holoframes.sort_unstable_by_key(|holoframe| &holoframe.name);
+    let with_it = holoframes.iter().filter(|holoframe| holoframe.has(id));
+    let names: Vec<&str> = with_it.map(|holoframe| holoframe.name.as_str()).collect();
+    let shown = if names.is_empty() {
+        "No HoloFrame".to_owned()
+    } else {
+        names.join(", ")
+    };
+    let mut action = None;
+    let list = egui::ComboBox::from_id_salt(field(id, "member_of"))
+        .width(NAME_WIDTH)
+        .truncate()
+        .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
+        .selected_text(shown.as_str())
+        .show_ui(ui, |ui| {
+            for holoframe in holoframes {
+                let mut is_in = holoframe.has(id);
+                if ui.checkbox(&mut is_in, &holoframe.name).clicked() {
+                    action = Some(if is_in {
+                        HoloFrameAction::PutIn(holoframe.id(), id, None)
+                    } else {
+                        HoloFrameAction::TakeOut(holoframe.id(), id)
+                    });
+                }
+            }
+            if ui.button("+ New HoloFrame…").clicked() {
+                action = Some(HoloFrameAction::New(Some(id)));
+            }
+        });
+    list.response.on_hover_text(shown);
+    action
 }
 
 /// Adds a tag as typed, unless it is blank or there already, whatever its capitals.
