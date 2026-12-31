@@ -38,10 +38,7 @@ pub fn paint(ui: &Ui, rect: Rect, poster: Rect, picture: Option<&TextureHandle>,
         se: 0,
         ..CornerRadius::same(ROUNDING)
     };
-    painter.rect_filled(poster, top, POSTER.back);
-    if let Some(picture) = picture {
-        paint_picture(ui, poster, picture, top);
-    }
+    paint_poster(ui, poster, picture, top);
     let edge = visuals.widgets.noninteractive.bg_stroke;
     painter.hline(poster.x_range(), poster.bottom(), edge);
     if selected {
@@ -50,11 +47,19 @@ pub fn paint(ui: &Ui, rect: Rect, poster: Rect, picture: Option<&TextureHandle>,
     }
 }
 
+/// The picture's background, always the same, and the picture once there is one.
+pub fn paint_poster(ui: &Ui, poster: Rect, picture: Option<&TextureHandle>, corners: CornerRadius) {
+    ui.painter().rect_filled(poster, corners, POSTER.back);
+    if let Some(picture) = picture {
+        paint_picture(ui, poster, picture, corners);
+    }
+}
+
 /// The whole window, in the middle of the poster.
 fn paint_picture(ui: &Ui, poster: Rect, picture: &TextureHandle, corners: CornerRadius) {
-    let size = picture.size_vec2() * (CARD / LONGEST_SIDE as f32);
+    let size = picture.size_vec2() * (poster.width() / LONGEST_SIDE as f32);
     let rect = Rect::from_center_size(poster.center(), size);
-    let corners = if size.min_elem() < CARD {
+    let corners = if size.min_elem() < poster.width() {
         CornerRadius::ZERO
     } else {
         corners

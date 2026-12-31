@@ -39,7 +39,7 @@ use crate::editor_tab::LeftPane;
 use crate::editor_view::{EditorPart, PanelWidths};
 use crate::folders::Folders;
 use crate::fonts::SystemFonts;
-use crate::graph_editor::GraphEditor;
+use crate::graph_editor::{GraphEditor, Templates};
 use crate::history::{Doing, Gestures, History, Way};
 use crate::input_sources::{self, InputSourcesState};
 use crate::library_panel::LibraryPanel;
@@ -1079,7 +1079,14 @@ impl StarVizionApp {
                 let youtube = self.youtube.plugin();
                 let list: [&dyn Plugin; 1] = [&youtube];
                 let editor = (&**fonts, Plugins::new(&list), &self.runtime);
-                changed.extend(self.graph_editor.show(ui, library, signals, names, editor));
+                let autosave = self.autosave.as_ref().ok();
+                let pictures = &mut self.card_pictures;
+                let templates = Templates {
+                    vizlets: self.library_panel.template_vizlets(),
+                    picture_of: &mut |shown| pictures.shown(shown, autosave),
+                };
+                let made = (self.graph_editor).show(ui, library, signals, names, editor, templates);
+                changed.extend(made);
             }
             EditorPart::Library => {
                 let autosave = self.autosave.as_ref().ok();
@@ -1119,6 +1126,9 @@ impl StarVizionApp {
         }
         if self.graph_editor.take_new_vizlet_asked() {
             self.create_vizlet();
+        }
+        if let Some(template) = self.graph_editor.take_template_picked() {
+            self.use_template(template);
         }
         if let Some(asked) = save.or_else(|| self.graph_editor.take_save_asked()) {
             self.save_from_graph(asked);
@@ -1750,7 +1760,10 @@ mod tests {
         }
 
         fn click(&mut self, text: &str) {
-            let pos = self.place_of(text);
+            self.click_at(self.place_of(text));
+        }
+
+        fn click_at(&mut self, pos: Pos2) {
             self.frame(vec![Event::PointerMoved(pos)]);
             self.button(pos, true);
             self.button(pos, false);
@@ -2062,6 +2075,95 @@ mod tests {
         bench.undo();
         assert_eq!(bench.vizlets(), 0);
         assert_eq!(gauge(&bench.app), id, "the template is still there");
+    }
+
+    const FROM_TEMPLATE: &str = "+ New Vizlet from template";
+    /// Only the list of templates has it, not their cards in the Library.
+    const IN_THE_LIST: &str =
+        "Stands up or lies down with its window. Needs a throttle: pick yours on its node.";
+
+    #[test]
+    fn a_template_picked_in_the_toolbars_list_opens_as_the_users_own() {
+        let mut bench = Bench::new("from-template");
+        let empty = bench.vizlet();
+        assert!(!bench.has_text(IN_THE_LIST));
+        bench.click(FROM_TEMPLATE);
+        assert!(
+            bench.has_text(IN_THE_LIST),
+            "what it needs is there to read"
+        );
+        let ids: Vec<ItemId> = {
+            let templates = bench.app.library_panel.template_vizlets().iter();
+            templates.map(|template| template.id).collect()
+        };
+        assert_eq!(ids.len(), 8);
+        bench.until(|app| !ids.iter().any(|&id| app.card_pictures.is_blank(id)));
+        let mut frames = 0..1000;
+        while ids.iter().any(|&id| {
+            let pictures = &mut bench.app.card_pictures;
+            pictures.shown(Shown::Item(id), None).is_none()
+        }) {
+            assert!(frames.next().is_some(), "not every picture in 10 seconds");
+            std::thread::sleep(Duration::from_millis(10));
+            bench.frame(Vec::new());
+        }
+
+        bench.click(IN_THE_LIST);
+        bench.until(|app| app.library.vizlet_names().count() == 2);
+
+        assert!(!bench.has_text(IN_THE_LIST), "the list is closed");
+        let mut open = bench.app.graph_editor.open_vizlets();
+        let new = open.find(|&id| id != empty).expect("it has a tab");
+        drop(open);
+        assert_eq!(bench.name(new).as_deref(), Some("Throttle Gauge"));
+        assert_eq!(
+            bench.app.graph_editor.focused_tab().map(|tab| tab.vizlet()),
+            Some(new)
+        );
+        assert!(bench.app.windows.shown().contains(&new), "its window is on");
+        let vizlet = bench.app.library.vizlet(new).unwrap();
+        assert!(vizlet.window.outline);
+        assert!(!vizlet.graph.nodes().is_empty());
+        assert!(!ids.contains(&new.into()), "a copy");
+
+        bench.undo();
+        assert_eq!(bench.vizlets(), 1, "Undo takes it away again");
+        assert!(bench.name(empty).is_some());
+    }
+
+    #[test]
+    fn the_list_of_templates_closes_without_making_a_vizlet() {
+        let mut bench = Bench::new("template-list-closes");
+        bench.vizlet();
+        let button = bench.place_of(FROM_TEMPLATE);
+        for way in ["Esc", "a click elsewhere", "the button again"] {
+            bench.click(FROM_TEMPLATE);
+            assert!(bench.has_text(IN_THE_LIST), "open before {way}");
+            match way {
+                "Esc" => bench.press(Modifiers::NONE, Key::Escape),
+                "a click elsewhere" => bench.click_at(pos2(1200.0, 1100.0)),
+                _ => bench.click_at(button),
+            }
+            assert!(!bench.has_text(IN_THE_LIST), "closed by {way}");
+        }
+        bench.frame(Vec::new());
+        assert_eq!(bench.vizlets(), 1);
+    }
+
+    #[test]
+    fn a_template_that_cannot_be_read_says_so_above_the_graph() {
+        let mut bench = Bench::new("template-unreadable");
+        bench.vizlet();
+        // WHY: gone from the database while the app still lists them.
+        let mut database = Database::open(&bench.app.database_path).unwrap();
+        database.replace_templates(0, &[]).unwrap();
+        drop(database);
+        bench.click(FROM_TEMPLATE);
+        bench.click(IN_THE_LIST);
+        bench.until(Bench::is_idle);
+        assert!(bench.app.shell.right_folded, "the Library is not in view");
+        assert!(bench.has_text("\"Throttle Gauge\" could not be read"));
+        assert_eq!(bench.vizlets(), 1);
     }
 
     #[test]

@@ -336,6 +336,8 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/synapse_area.rs` | `Held`, `PlacedArea::dragged`: the numbers that a drag makes | 49 |
 | `crates/starvizion/src/when_met.rs` | `Apart`: where two nodes have not met on a Synapse, and what follows once they do: the first text of a Text canvas (50a), the Kinesis's rows folded (50b) | 50a, 50b |
 | `crates/starvizion/src/graph_editor/row_groups.rs` | The groups of a Synapse's rows under the bars of their nodes; `PropertyRow::group` in `synapse_rows.rs` | 50b |
+| `crates/starvizion/src/graph_editor/template_list.rs`, `card.rs` | `Templates`, `button`: + New Vizlet from template and its list; `paint_poster`: a card's picture at any size | 30 |
+| `crates/starvizion/src/app/user_library.rs` | `use_template`; `could_not_read`: said above the graph too | 30 |
 | `crates/starvizion/src/effects.rs` | `past_last_line`: what is new in a text whose beginning changed | 50a |
 | `crates/starvizion/src/graph_editor/canvas_row.rs`, `plugins.rs`, `synapse_rows.rs` | Items added by a click, `button_label`, the space before an item | 50a |
 | `crates/starvizion/src/graph_editor.rs` | `name_of_new_shape`: the name of a new Engram follows its shape | 50a |
@@ -404,6 +406,19 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-30, slice 30 built. Krondor approved the sources and six picks. fmt, clippy and all tests pass, but for the 30 that are ignored, which need a graphics card or measure.
+  **Nobody has seen or used it in the app yet, on Linux or Windows.**
+  - Decided: "How + New Vizlet from template is built" under [D60](../DECISIONS.md#d60-the-start-screen), with a note at D80, whose four things that open over the window are five now. `ui-layout.md` follows.
+    No new dependency, no upgrade of the database, and `starvizion-provider-api` and the templates are not changed.
+  - "Done when", by tests in `app.rs`: a template picked in the list opens as the user's own, on, with its tab in front, and Undo takes it away; the list closes in each way without making anything; one that cannot be read says so above the graph.
+    In `template_list.rs`: every description is whole beside its picture, and a small window has one column that scrolls.
+  - "Must keep working": + New Vizlet was not touched, and its tests pass.
+  - **Tests changed:** two in `graph_editor.rs` hand `GraphEditor::show` its new parameter. None were removed.
+  - **For Alan to know:** one click and the descriptions, where his mockup has a double-click and only names.
+  - **For slice 32:** its two templates come into this list by themselves.
+  - **Next is 45,** Turned text, by the order table. Its brief has one thing to settle with Krondor first: the right end as a pivot.
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan): the list in every theme and in a small window, its pictures the first time it opens, and with several Vizlets open; the toolbar where it wraps to two rows.
 
 - 2026-12-30, slice 50b built. Krondor approved the sources and seven picks. fmt, clippy and all tests pass, but for the 30 that are ignored, which need a graphics card or measure. Nothing in how a Vizlet is drawn was changed.
   **Nobody has seen or used it in the app yet, on Linux or Windows.**
@@ -3403,7 +3418,7 @@ How it works is under "How a trigger is built" in [D104](../DECISIONS.md#d104-tr
 How it works is under "How an event plays it" in [D105](../DECISIONS.md#d105-a-sound-is-an-engram-and-its-file-is-starvizions-own-copy).
 **Depends on:** 43a, 44a.
 
-#### 45. Turned text: todo
+#### 45. Turned text: **next**
 
 *Reported by Alan, 2026-12-29, with [two screenshots](../decisions/Requests-2026-12-29.md#turned-text). Its place, in round 15 after 30, is **(ours)**: it is a fault in what is built, and nothing waits for it.*
 
@@ -3591,7 +3606,7 @@ How it works is under "How an event plays it" in [D105](../DECISIONS.md#d105-a-s
 **Done when:** the throttle gauge's I-bar is one Path and its marker goes through a Synapse; it lies down when its window is made wider than it is tall, with the triangle pointing the right way; each template works on a clean install, one that needs a device shows it as a missing device, and one that needs a plugin says so.
 **Depends on:** 3b, 14, 20, 22b, 23, 24, 28, 40b (for a stick with buttons).
 
-#### 30. New Vizlet from template: **next**
+#### 30. New Vizlet from template: **built** 2026-12-30, to be checked by hand
 
 **Produces:** the toolbar button and its list.
 **Removes or replaces:** Nothing.

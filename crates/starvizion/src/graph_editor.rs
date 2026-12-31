@@ -47,6 +47,7 @@ pub mod synapse_editor;
 mod synapse_node;
 pub mod synapse_preview;
 pub mod synapse_text;
+mod template_list;
 mod try_it;
 mod when_pressed_box;
 mod window_controls;
@@ -71,8 +72,8 @@ use egui_snarl::ui::{
 use egui_snarl::{InPin, InPinId, OutPin, OutPinId, Snarl};
 use starvizion_model::{
     CaptureBackground, Cortex, CortexId, DeviceIcon, DeviceIdentity, Endpoint, Engram, EngramId,
-    Glia, Graph, GraphError, GraphPosition, Item, Kinesis, Library, Look, NodeId, NodeKind, Part,
-    PinId, PinType, Port, Preset, Rgba, RowsView, SavedSummary, Synapse, SynapseId, Vizlet,
+    Glia, Graph, GraphError, GraphPosition, Item, ItemId, Kinesis, Library, Look, NodeId, NodeKind,
+    Part, PinId, PinType, Port, Preset, Rgba, RowsView, SavedSummary, Synapse, SynapseId, Vizlet,
     VizletId, WholeCortex, WindowPosition, WindowSettings, WindowSize, free_name,
 };
 use starvizion_starcalc::VizletSize;
@@ -121,6 +122,7 @@ use stack::Stack;
 use synapse_editor::SynapseEditor;
 use synapse_node::{Side, SynapseUi};
 pub use synapse_node::{committed_text, units_button};
+pub use template_list::Templates;
 use wires::{Flow, Signal, WireStart};
 
 /// The open documents and what the graph area shows above them.
@@ -136,6 +138,8 @@ pub struct GraphEditor {
     /// "+ New Vizlet" was clicked, until the app takes it: only the app knows where on the screen
     /// a new one goes.
     new_vizlet_asked: bool,
+    /// The template picked under "+ New Vizlet from template", until the app takes it, which has it read.
+    template_picked: Option<ItemId>,
     /// A card from the Library dropped on a graph, or where one would be, until the app takes it.
     dropped_card: Option<DroppedCard>,
     /// Save to Library was picked in the menu of this node or Cortex, until the app takes it.
@@ -284,6 +288,7 @@ impl Default for GraphEditor {
             places: HashMap::new(),
             dock_touched: false,
             new_vizlet_asked: false,
+            template_picked: None,
             dropped_card: None,
             save_asked: None,
             refused: None,
@@ -435,9 +440,10 @@ impl GraphEditor {
         signals: &SignalTable,
         names: &mut DeviceNames,
         (fonts, plugins, runtime): (&SystemFonts, Plugins, &Runtime),
+        templates: Templates<'_>,
     ) -> Vec<Item> {
         self.find_key(ui);
-        let (renamed_tab, make) = self.toolbar(ui, library);
+        let (renamed_tab, make) = self.toolbar(ui, library, templates);
         let mut changed = Vec::from_iter(renamed_tab);
         ui.separator();
         if self.dock.iter_all_tabs().next().is_none() {
@@ -1011,6 +1017,11 @@ impl GraphEditor {
         std::mem::take(&mut self.new_vizlet_asked)
     }
 
+    /// The template picked to make a Vizlet from since the last call.
+    pub fn take_template_picked(&mut self) -> Option<ItemId> {
+        self.template_picked.take()
+    }
+
     /// A Vizlet was changed outside the editor, such as by dragging its window: the open
     /// document takes the change, or the next graph edit would save the old state back.
     pub fn vizlet_changed(&mut self, vizlet: &Vizlet) {
@@ -1068,17 +1079,25 @@ impl GraphEditor {
             .position(|document| document.vizlet.id() == id)
     }
 
-    /// The one row above the tabs: "+ New Vizlet", what can be added to the graph in focus, the
+    /// The one row above the tabs: "+ New Vizlet", the same from a template, what can be added to the graph in focus, the
     /// name field while a tab is renamed (after a double-click on it), the field of Ctrl+F, and the
     /// last refusal.
     /// Returns the Vizlet it renamed, and what to make.
-    fn toolbar(&mut self, ui: &mut Ui, library: &mut Library) -> (Option<Item>, Option<ToMake>) {
+    fn toolbar(
+        &mut self,
+        ui: &mut Ui,
+        library: &mut Library,
+        templates: Templates<'_>,
+    ) -> (Option<Item>, Option<ToMake>) {
         let focused = self.focused().and_then(|id| self.document_index(id));
         let picked = focused.map(|index| self.documents[index].picked_for_cortex());
         let mut renamed = Renamed::Typing;
         let mut make = None;
         ui.horizontal_wrapped(|ui| {
             self.new_vizlet_asked |= ui.button("+ New Vizlet").clicked();
+            if let Some(picked) = template_list::button(ui, templates) {
+                self.template_picked = Some(picked);
+            }
             ui.separator();
             make = make_buttons(ui, picked);
             if let Some(renaming) = self.renaming.as_mut() {
@@ -4509,6 +4528,10 @@ mod tests {
                 &signals,
                 &mut names,
                 (&SystemFonts::none(), Plugins::none(), &Runtime::default()),
+                Templates {
+                    vizlets: &[],
+                    picture_of: &mut |_| None,
+                },
             );
         });
         output.textures_delta.clear();
@@ -7311,6 +7334,10 @@ mod tests {
                     &signals,
                     &mut names,
                     (&SystemFonts::none(), Plugins::none(), &Runtime::default()),
+                    Templates {
+                        vizlets: &[],
+                        picture_of: &mut |_| None,
+                    },
                 ));
             });
             output.textures_delta.clear();

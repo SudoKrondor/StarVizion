@@ -29,6 +29,9 @@ user's own copy.
   a streaming plugin's icon opens its connection and Try buttons.
 - **Toolbar, one row:** + New Vizlet, + New Vizlet from template, then "Add to the graph:" + Engram, + Synapse, + Glia,
   + Kinesis, Make Cortex. The tabs sit below it.
+- **+ New Vizlet from template** (*Refactor slice 30, 2026-12-30, [D60](DECISIONS.md#d60-the-start-screen)*) opens a list under itself with StarVizion's
+  own templates: picture, name, and what each shows and needs. One click on one opens the user's own copy in a tab, its window on. A click elsewhere, Esc or the
+  button again closes the list.
 - **Right:** Library, Selected Node, Vizlet Window. It starts folded, because most editing is on the nodes. Selected Node
   shows the same rows and values as the node.
 - **Zoom** from 20% to 150%, with a picker, − and +, and **Fit all** at the bottom right. The graph never moves or zooms

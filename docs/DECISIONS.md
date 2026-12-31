@@ -1557,6 +1557,17 @@ plan; our picks, for Alan to change*)
 - **The throttle gauge's I-bar has its points in a Synapse,** not in the Engram as in the mockup, because only a Synapse knows the
   window's size ([D86](#d86-the-engram-editor-previews-the-engram-alone-and-an-engram-does-not-read-the-vizlets-size)). Range Rings and Dot Grid are one Grid each, not copies of a shape.
 
+**How + New Vizlet from template is built** (*2026-12-30, Refactor slice 30, Krondor approving the sources and the six picks; our picks, for Alan to change*)
+
+- **The button is in the EDITOR's toolbar only,** beside + New Vizlet. The start screen has the same templates in its Library column.
+- **It opens a list under itself, over the graph,** as in the mockup. That is one more thing than the four of [D80](#d80-rules-for-the-whole-interface). It closes when a template is picked, with a click elsewhere, Esc, or
+  the button again.
+- **Each template shows its picture, its name and its description,** so what it needs can be read without resting the pointer on it. The mockup has only the picture and the name.
+- **One click makes the Vizlet,** where the mockup asks for a double-click or the +. Undo takes it back. The Library's cards keep the double-click, because they are dragged too.
+- **Only StarVizion's own templates are in it,** by name, with no search. What the user saved stays in the Library, under User.
+- **The copy opens as one from the Library does:** in a tab, switched on, where a new Vizlet opens, with the outline.
+- **A Vizlet that cannot be read says so above the graph,** besides in the Library, which may be folded. That goes for a card used from the EDITOR's Library too.
+
 **Replaces:** the Library view of D24 and `ui-layout.md`; copying a template into the User Library before it is used
 (D23, `ui-layout.md`).
 
@@ -2671,7 +2682,7 @@ What is different on Linux today (D32, D47, D52) stays unless Krondor changes it
 
 - Choices are visible buttons, not hidden in dropdowns. The app has no explanatory notes; tooltips come later.
 - Only four things open over the window: Settings, the colour picker (D29), the question about a second Kinesis or Glia,
-  and the question before a Vizlet is deleted.
+  and the question before a Vizlet is deleted. *Since 2026-12-30 (Refactor slice 30) also the list of + New Vizlet from template, as in Alan's mockup ([D60](#d60-the-start-screen)).*
 - Anything that causes an effect goes through a Synapse. Nothing is shared live between Vizlets (D44). StarVizion never
   hard-codes what a plugin or a controller offers.
 - Every number box is changed by typing, by dragging, or with up and down buttons.

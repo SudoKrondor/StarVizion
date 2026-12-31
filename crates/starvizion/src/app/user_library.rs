@@ -217,6 +217,11 @@ impl StarVizionApp {
         }
     }
 
+    /// Makes the user's own Vizlet from a template, open in the EDITOR as a new one.
+    pub(super) fn use_template(&mut self, id: ItemId) {
+        self.use_card(id, Place::Tab);
+    }
+
     fn use_card(&mut self, id: ItemId, place: Place) {
         self.library_panel.accepted();
         match self.library_panel.template(id).cloned() {
@@ -255,6 +260,7 @@ impl StarVizionApp {
                 self.saved_waiting.retain(|&(other, _)| other != id);
                 continue;
             };
+            let in_editor = matches!(what, ForSaved::Use(Place::Tab));
             // WHY: asked for a while ago, so not part of what the user is doing now.
             self.gestures.single();
             match saved {
@@ -265,7 +271,7 @@ impl StarVizionApp {
                     self.do_with_saved(read.saved, what);
                     if !read.problems.is_empty() {
                         let message = format!("Part of \"{name}\" could not be read.");
-                        self.library_panel.refuse(message);
+                        self.could_not_read(message, in_editor);
                     }
                 }
                 Err(error) => {
@@ -273,7 +279,7 @@ impl StarVizionApp {
                         self.remove_saved(id);
                     }
                     let message = format!("\"{name}\" could not be read: {error}");
-                    self.library_panel.refuse(message);
+                    self.could_not_read(message, in_editor);
                 }
             }
             if self.saved_waiting.iter().any(|&(other, _)| other == id)
@@ -282,6 +288,15 @@ impl StarVizionApp {
                 autosave.load_saved(id);
             }
         }
+    }
+
+    /// Says so in the Library, and for a Vizlet that was to open `in_editor` above the graph too.
+    fn could_not_read(&mut self, message: String, in_editor: bool) {
+        if in_editor {
+            // WHY: the Library, which says so too, may be folded away or behind another tab.
+            self.graph_editor.refuse(message.clone());
+        }
+        self.library_panel.refuse(message);
     }
 
     /// What something the database has for the Library is called: a thing of the user's, or a template.
