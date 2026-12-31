@@ -1359,7 +1359,6 @@ mod tests {
         letters.scroll = Some(LineScroll {
             left: 0.0,
             right: 300.0,
-            room: 300.0,
             distance: 0.0,
         });
         let mut player = Player::default();

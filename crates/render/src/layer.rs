@@ -13,7 +13,7 @@ use eframe::egui::{
     text::LayoutJob,
 };
 
-use crate::cut::CutPainter;
+use crate::cut::{self, CutPainter};
 use crate::figure::{EdgeStyle, closed_edge};
 use crate::{Cut, Figure, Gradient, GradientStop, Transform, gradient};
 
@@ -176,21 +176,24 @@ pub struct Letters {
     pub scroll: Option<LineScroll>,
 }
 
-/// Lines too long for their room, each going by from the right to the left of the window and round
-/// again. A line that fits stays where it is. The places are along the line, in the coordinates of
+/// Lines too long for the Text's box, each going by from its right side to its left and round again, and not
+/// drawn outside of it. A line that fits stays where it is. The places are along the line, in the coordinates of
 /// the Text's anchor, before its transform.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LineScroll {
-    /// The window's left and right edges.
+    /// The box's left and right edges.
     pub left: f32,
     pub right: f32,
-    /// The widest a line may be and stay still.
-    pub room: f32,
     /// How far the lines have gone by, all rounds together. At 0 they are just outside, on the right.
     pub distance: f64,
 }
 
 impl LineScroll {
+    /// Whether a line `width` wide is too long to stay still.
+    fn moves(self, width: f32) -> bool {
+        width > self.right - self.left
+    }
+
     /// Where the left end of a line `width` wide is now.
     fn line_at(self, width: f32) -> f32 {
         let round = f64::from(self.right - self.left + width);
@@ -544,6 +547,7 @@ fn paint_text(
         detail,
         offset: Vec2::ZERO,
         bold: face.fake_bold.then(|| bold_offset(*size)),
+        scroll: letters.scroll,
     };
     let corner_of = |galley: &Galley| at.corner(galley);
     let laid_out = |color, over_words: Option<&Gradient>| {
@@ -755,7 +759,7 @@ fn scroll_lines(
     for row in &mut galley.rows {
         let line = row.rect();
         let width = line.width() / detail;
-        if width > scroll.room {
+        if scroll.moves(width) {
             let left = corner + line.left() / detail;
             row.pos.x += (scroll.line_at(width) - left) * detail;
             longest = Some(longest.map_or(width, |longest| longest.max(width)));
@@ -776,6 +780,8 @@ struct Placed {
     detail: f32,
     offset: Vec2,
     bold: Option<f32>,
+    /// What the lines that go by are cut at.
+    scroll: Option<LineScroll>,
 }
 
 impl Placed {
@@ -788,15 +794,30 @@ impl Placed {
     ) {
         for nudge in std::iter::once(0.0).chain(self.bold) {
             let corner = self.corner(galley) + Vec2::new(nudge, 0.0);
-            let Some(gradient) = over_window else {
-                painter.add(self.words(corner, galley));
-                continue;
-            };
-            let mut coloured = Galley::clone(galley);
-            gradient::apply_to_words_in_window(&mut coloured, gradient, |point| {
-                self.in_window(corner, point)
-            });
-            painter.add(self.words(corner, &Arc::new(coloured)));
+            let mut galley = Arc::clone(galley);
+            if let Some(gradient) = over_window {
+                gradient::apply_to_words_in_window(Arc::make_mut(&mut galley), gradient, |point| {
+                    self.in_window(corner, point)
+                });
+            }
+            // WHY: last, as a gradient finds an emoji by its place among the letters, which a cut adds to.
+            if let Some(scroll) = self.scroll {
+                self.cut_lines(Arc::make_mut(&mut galley), scroll, corner);
+            }
+            painter.add(self.words(corner, &galley));
+        }
+    }
+
+    /// Takes off what of the lines going by in `galley`, with its corner at `corner`, is outside of their box.
+    fn cut_lines(&self, galley: &mut Galley, scroll: LineScroll, corner: Pos2) {
+        let side = |x: f32| (x - corner.x) * self.detail;
+        galley.mesh_bounds = Rect::NOTHING;
+        for row in &mut galley.rows {
+            if scroll.moves(row.rect().width() / self.detail) {
+                cut::cut_row(row, side(scroll.left)..=side(scroll.right));
+            }
+            let drawn = row.visuals.mesh_bounds;
+            galley.mesh_bounds |= drawn.translate(row.pos.to_vec2());
         }
     }
 
@@ -2005,7 +2026,6 @@ mod tests {
             scroll: Some(LineScroll {
                 left: 0.0,
                 right: 300.0,
-                room: 300.0,
                 distance,
             }),
             ..Letters::default()
@@ -2047,6 +2067,44 @@ mod tests {
             Letters::default(),
             f32::INFINITY
         )));
+    }
+
+    #[test]
+    fn a_line_going_by_is_not_drawn_outside_its_box_and_one_that_fits_is_whole() {
+        let long = "A line far too long for a box of a hundred points to hold at once";
+        let in_a_box = |content: &str, distance| {
+            let letters = Letters {
+                scroll: Some(LineScroll {
+                    left: 100.0,
+                    right: 200.0,
+                    distance,
+                }),
+                ..Letters::default()
+            };
+            words(content, letters, f32::INFINITY)
+        };
+        for distance in [20.0, 50.0, 150.0, 300.0] {
+            let drawn = drawn_in(&in_a_box(long, distance));
+            assert!(
+                drawn.left() >= 99.9 && drawn.right() <= 200.1,
+                "{distance}: {drawn:?}"
+            );
+            assert!(drawn.width() > 10.0, "{distance}: it is there");
+        }
+        let mut upwards = in_a_box(long, 150.0);
+        upwards.transform = Some(Transform::turned(
+            -std::f32::consts::FRAC_PI_2,
+            Pos2::new(150.0, 100.0),
+        ));
+        for text in painted(&upwards) {
+            let Shape::Text(text) = text else {
+                panic!("not a text: {text:?}");
+            };
+            let bounds = text.galley.mesh_bounds;
+            assert!(bounds.width() <= 100.1, "cut along itself: {bounds:?}");
+        }
+        let plain = drawn_in(&words("Short", Letters::default(), f32::INFINITY));
+        assert_eq!(drawn_in(&in_a_box("Short", 50.0)), plain);
     }
 
     #[test]
@@ -2497,7 +2555,10 @@ mod tests {
                 Color32::WHITE.lerp_to_gamma(Color32::BLUE, along - 1.0)
             };
             let mut pairs = colour.to_array().into_iter().zip(expected.to_array());
-            let alike = pairs.all(|(found, expected)| found.abs_diff(expected) <= 3);
+            // WHY: a letter that goes over the end of the gradient is blended straight across it, and a line going
+            // by can be cut just there.
+            let most = if (at.x - WINDOW.x).abs() < 0.1 { 6 } else { 3 };
+            let alike = pairs.all(|(found, expected)| found.abs_diff(expected) <= most);
             assert!(alike, "{what}: {colour:?} at {at:?}, not {expected:?}");
         }
     }

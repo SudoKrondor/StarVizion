@@ -5421,6 +5421,33 @@ mod tests {
     }
 
     #[test]
+    fn a_text_keeps_its_lines_in_a_later_synapse_that_turns_it_or_is_smaller() {
+        let mut bench = Bench::new();
+        let whole = pixel_area([300.0, 200.0, 0.0, 0.0], (0, 0));
+        let words = text_in(&mut bench, "o7", whole, |kinesis| {
+            kinesis.pivot_x = -1.0;
+            kinesis.position_x = -0.5;
+        });
+        let after = changer("After");
+        let later = bench.synapse(&after);
+        bench.wire((words, Port::Fixed), (later, Port::Pin(after.objects()[0])));
+        bench.kinesis(later, |_| {});
+        bench.layers(vec![later]);
+        bench.frame();
+        assert_eq!(wrap_of(&bench, 0).0, 225.0);
+
+        bench.edit_kinesis(later, |kinesis| kinesis.rotation = 90.0);
+        bench.frame();
+        assert_eq!(wrap_of(&bench, 0).0, 225.0, "turned");
+
+        bench.edit_synapse(later, |synapse| {
+            synapse.area = pixel_area([100.0, 100.0, 0.0, 0.0], (0, 0));
+        });
+        bench.frame();
+        assert_eq!(wrap_of(&bench, 0).0, 225.0, "and in a smaller one");
+    }
+
+    #[test]
     fn moving_a_synapse_moves_a_picture_from_an_earlier_one_with_it() {
         let mut bench = Bench::new();
         let nodes = chain(&mut bench, &xy_position(), &[changer("After")]);

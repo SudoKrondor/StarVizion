@@ -442,7 +442,7 @@ pub fn extent<'a>(
     let half = Vec2::new(size.width(), size.height()) / 2.0;
     let each = engrams.filter_map(|drawn| {
         let lies = lies(drawn, half);
-        let sizes = (lies.room.size(), half * 2.0);
+        let sizes = (lies.room, half * 2.0);
         let reach = reach(&layer(drawn, Pos2::ZERO, sizes)?, &drawn.engram);
         // WHY: a square around any other shape, however it is turned. A Grid as big as the window would seem to
         // go far over its edges.
@@ -469,8 +469,8 @@ pub fn boxed(drawn: &DrawnEngram, size: WindowSize) -> (Pos2, [Pos2; 4]) {
     let half = Vec2::new(size.width(), size.height()) / 2.0;
     let mut seen = drawn.clone();
     seen.engram.look.shown = true;
-    let Lies { pivot_at, room, .. } = lies(&seen, half);
-    let around_nothing = layer(&seen, Pos2::ZERO, (room.size(), half * 2.0));
+    let Lies { pivot_at, room } = lies(&seen, half);
+    let around_nothing = layer(&seen, Pos2::ZERO, (room, half * 2.0));
     let reach = around_nothing.map_or(Vec2::ZERO, |layer| reach(&layer, &seen.engram));
     let turned = drawn_layer(&seen, half).and_then(|layer| layer.transform);
     let (x, y) = turned.map_or((Vec2::X, Vec2::Y), |turned| (turned.x_axis, turned.y_axis));
@@ -551,11 +551,9 @@ fn wrapped(line: &str, most: f32) -> (f32, f32) {
 /// Where a drawing lies in its window.
 struct Lies {
     pivot_at: Pos2,
-    /// How far of that a copy is from the others' place.
-    offset: Vec2,
-    /// What its words wrap in and its lines go by in: the window, or that of the first Synapse smaller than it
-    /// (D108). It lies as it does before the drawing is turned around its pivot.
-    room: Rect,
+    /// How large the room is that its own Kinesis placed it in, which its words wrap in: the window, or a Synapse
+    /// smaller than it (D108).
+    room: Vec2,
 }
 
 /// Where `drawn` lies in a window whose centre is `half` from its top left corner. But for a copy's offset it
@@ -568,12 +566,9 @@ fn lies(drawn: &DrawnEngram, half: Vec2) -> Lies {
         let in_room = [laid.at[0] + offset[0], laid.at[1] + offset[1]];
         let [x, y] = laid.moved.point(in_room);
         let pivot_at = half.to_pos2() + Vec2::new(to_f32(x), to_f32(y));
-        let size = Vec2::new(to_f32(laid.room.width), to_f32(laid.room.height));
-        let from_corner = size / 2.0 + Vec2::new(to_f32(in_room[0]), to_f32(in_room[1]));
         return Lies {
             pivot_at,
-            offset: Vec2::new(to_f32(offset[0]), to_f32(offset[1])),
-            room: Rect::from_min_size(pivot_at - from_corner, size),
+            room: Vec2::new(to_f32(laid.room.width), to_f32(laid.room.height)),
         };
     }
     let [x, y] = drawn.moved.point([drawn.place.x, drawn.place.y]);
@@ -581,8 +576,7 @@ fn lies(drawn: &DrawnEngram, half: Vec2) -> Lies {
     let offset = Vec2::new(to_f32(offset[0]), to_f32(offset[1]));
     Lies {
         pivot_at: half.to_pos2() + from_centre + offset,
-        offset,
-        room: Rect::from_min_size(Pos2::ZERO, half * 2.0),
+        room: half * 2.0,
     }
 }
 
@@ -591,7 +585,7 @@ fn drawn_layer(drawn: &DrawnEngram, half: Vec2) -> Option<Layer> {
     let place = &drawn.place;
     let lies = lies(drawn, half);
     let pivot_at = lies.pivot_at;
-    let mut layer = layer(drawn, pivot_at, (lies.room.size(), half * 2.0))?;
+    let mut layer = layer(drawn, pivot_at, (lies.room, half * 2.0))?;
     place_text(&mut layer.primitive, drawn, &lies);
     let turned = drawn.moved.after(&place.turn_and_scale());
     let turned = (drawn.laid).map_or(turned, |laid| laid.moved.after(&turned));
@@ -610,13 +604,13 @@ fn drawn_layer(drawn: &DrawnEngram, half: Vec2) -> Option<Layer> {
 /// Puts a Text's lines in its box (D57) where it `lies`; any other shape stays as it is.
 ///
 /// WHY: the box is worked out as large as it is drawn, so a Text made bigger wraps sooner and its
-/// words stay in its room. Its place and width are then handed on as they are before the scale.
+/// words stay in its room. Its place and width are then handed on as they are before the scale and the turn.
 ///
 /// With Scroll long lines on and no `WrapWidth` its lines do not wrap: one too long for the box goes
-/// by from one side of its room to the other.
+/// by from its right side to its left.
 ///
-/// The box of a copy is worked out at the others' place (D73), so every copy wraps alike, and goes with it over
-/// the edge.
+/// The box is worked out where its own Kinesis puts it. So a later Synapse, which has it as a picture, gives it no
+/// other lines (D106), and every copy wraps alike and goes over the edge with its box (D73).
 fn place_text(primitive: &mut Primitive, drawn: &DrawnEngram, lies: &Lies) {
     let Primitive::Text {
         anchor,
@@ -633,12 +627,10 @@ fn place_text(primitive: &mut Primitive, drawn: &DrawnEngram, lies: &Lies) {
     if scale == 0.0 {
         return;
     }
-    let (pivot_at, offset, room) = (lies.pivot_at, lies.offset.x, lies.room);
-    let in_room = pivot_at.x - offset - room.left();
-    let (left, right) = text_box(drawn, in_room, *size * scale.abs(), room.width());
-    let edges = (room.left() + left + offset, room.left() + right + offset);
-    let unscaled = |x: f32| pivot_at.x + (x - pivot_at.x) / scale;
-    let (one, other) = (unscaled(edges.0), unscaled(edges.1));
+    let (behind, length) = along_the_text(&drawn.place, lies.room);
+    let (left, right) = text_box(drawn, behind, *size * scale.abs(), length);
+    let unscaled = |edge: f32| lies.pivot_at.x + (edge - behind) / scale;
+    let (one, other) = (unscaled(left), unscaled(right));
     let (left, right) = (one.min(other), one.max(other));
     anchor.x = match alignment.x() {
         Align::Min => left,
@@ -649,18 +641,35 @@ fn place_text(primitive: &mut Primitive, drawn: &DrawnEngram, lies: &Lies) {
     *wrap = longest;
     if drawn.effects.scroll.is_some() && number(&drawn.engram, "WrapWidth") <= 0.0 {
         *wrap = f32::INFINITY;
-        let (one, other) = (unscaled(room.left()), unscaled(room.right()));
         letters.scroll = Some(LineScroll {
-            left: one.min(other),
-            right: one.max(other),
-            room: longest,
+            left,
+            right,
             distance: 0.0,
         });
     }
 }
 
-/// The left and right edges of a Text's box as it is drawn (D57), in a room `window` wide: `WrapWidth` wide, or
-/// all of the room when it is 0, with its pivot's X at `x` as any shape's, and stopped at the
+/// The room a Text at `place` has along its own direction (D106), in a `room` of this size: how much of it is behind
+/// its pivot, and how much there is in all. Its direction is one of four, the next one only past 45 degrees, so its
+/// lines stay the same while it rocks.
+fn along_the_text(place: &Placement, room: Vec2) -> (f32, f32) {
+    let half = room / 2.0;
+    // WHY: a drawing stops at the edge of its room (D42).
+    let at = Vec2::new(to_f32(place.x), to_f32(place.y)).clamp(-half, half);
+    let turned = place.rotation.rem_euclid(360.0);
+    if turned > 45.0 && turned <= 135.0 {
+        (half.y + at.y, room.y)
+    } else if turned > 135.0 && turned < 225.0 {
+        (half.x - at.x, room.x)
+    } else if (225.0..315.0).contains(&turned) {
+        (half.y - at.y, room.y)
+    } else {
+        (half.x + at.x, room.x)
+    }
+}
+
+/// The left and right edges of a Text's box as it is drawn (D57), in a room `window` long along the text:
+/// `WrapWidth` wide, or all of the room when it is 0, with its pivot's X at `x` as any shape's, and stopped at the
 /// room's edges. Its lines are aligned left, centre or right inside it and wrap at its edges.
 /// Never narrower than the font `size`, so a word still shows a letter to a line.
 fn text_box(drawn: &DrawnEngram, x: f32, size: f32, window: f32) -> (f32, f32) {
@@ -670,8 +679,16 @@ fn text_box(drawn: &DrawnEngram, x: f32, size: f32, window: f32) -> (f32, f32) {
     // WHY: the pivot runs from -1 (the box's left edge) to 1 (its right edge); mirrored, the box
     // lies on the other side of it.
     let pivot = to_f32(drawn.place.pivot_x) * scale.signum();
-    let left = (x - width * (pivot + 1.0) / 2.0).max(0.0);
-    let right = (left + width).min(window);
+    let from = x - width * (pivot + 1.0) / 2.0;
+    let left = from.max(0.0);
+    // WHY: held right of its middle, a Text without a width of its own ends as far past its pivot as that says, at
+    // it for the right end. Held elsewhere it keeps all of the room, or one placed left would get narrow lines (D106).
+    let starts = if asked <= 0.0 && pivot > 0.0 {
+        from
+    } else {
+        left
+    };
+    let right = (starts + width).min(window);
     let left = left.min(right - size).max(0.0);
     (left, right.max(left + size))
 }
@@ -1317,7 +1334,6 @@ mod tests {
         let window = LineScroll {
             left: 0.0,
             right: 300.0,
-            room: 300.0,
             distance: 0.0,
         };
         assert_eq!(
@@ -1330,7 +1346,6 @@ mod tests {
         let doubled = LineScroll {
             left: 75.0,
             right: 225.0,
-            room: 150.0,
             distance: 0.0,
         };
         let twice = scrolling(0.0, 2.0);
@@ -1537,6 +1552,185 @@ mod tests {
                 "a letter still fits"
             );
         }
+    }
+
+    #[test]
+    fn a_text_held_by_its_right_end_ends_at_its_position() {
+        let mut label = stored(engram("Text box", Rgba::WHITE));
+        label.place = pivoted(1.0, 0.0);
+        assert_eq!(text_box(&label, 150.0, 16.0, 300.0), (0.0, 150.0));
+        assert_eq!(text_box(&label, 300.0, 16.0, 300.0), (0.0, 300.0));
+        assert_eq!(
+            text_box(&label, 2.0, 16.0, 300.0),
+            (0.0, 16.0),
+            "a letter still fits"
+        );
+        label.place = pivoted(0.0, 0.0);
+        assert_eq!(
+            text_box(&label, 100.0, 16.0, 300.0),
+            (0.0, 300.0),
+            "held in the middle it keeps the room"
+        );
+    }
+
+    /// How long the lines of a white Text at `place` may get in a window of `size`, and where the two ends of its
+    /// box are drawn.
+    fn ends(place: Placement, size: Vec2) -> (f32, [Pos2; 2]) {
+        let label = DrawnEngram {
+            place,
+            ..stored(engram("Text box", Rgba::WHITE))
+        };
+        ends_of(&label, size)
+    }
+
+    fn ends_of(label: &DrawnEngram, size: Vec2) -> (f32, [Pos2; 2]) {
+        let layer = drawn_layer(label, size / 2.0).unwrap();
+        let Primitive::Text {
+            anchor,
+            wrap,
+            alignment,
+            ..
+        } = layer.primitive
+        else {
+            panic!("{:?}", layer.primitive);
+        };
+        assert_eq!(alignment.x(), Align::Center);
+        let ends = [-0.5, 0.5].map(|side| {
+            let end = anchor + Vec2::new(wrap * side, 0.0);
+            layer.transform.map_or(end, |turned| turned.point(end))
+        });
+        (wrap, ends)
+    }
+
+    fn assert_near(found: Pos2, expected: Pos2, what: &str) {
+        let near = (found - expected).length() < 0.01;
+        assert!(near, "{what}: {found:?}, not {expected:?}");
+    }
+
+    #[test]
+    fn a_text_turned_a_quarter_has_the_height_and_moves_only_sideways() {
+        for size in [Vec2::new(30.0, 200.0), Vec2::new(200.0, 200.0)] {
+            for (rotation, first, last) in [(-90.0, 200.0, 0.0), (90.0, 0.0, 200.0)] {
+                for x in [0.0, -0.4, 0.4] {
+                    let x = x * size.x;
+                    let place = Placement {
+                        rotation,
+                        ..at(f64::from(x), 0.0)
+                    };
+                    let (wrap, ends) = ends(place, size);
+                    assert!(
+                        (wrap - 200.0).abs() < 0.01,
+                        "{rotation} in {size:?}: {wrap}"
+                    );
+                    let across = size.x / 2.0 + x;
+                    assert_near(ends[0], Pos2::new(across, first), "its first end");
+                    assert_near(ends[1], Pos2::new(across, last), "its last end");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_text_turns_like_a_windmill_and_like_a_needle_from_either_end() {
+        let size = Vec2::new(300.0, 200.0);
+        for step in 0..24 {
+            let rotation = f64::from(step) * 15.0;
+            let turned = |pivot_x| Placement {
+                rotation,
+                ..pivoted(pivot_x, 0.0)
+            };
+            let (whole, [one, other]) = ends(turned(0.0), size);
+            assert_near(one + (other - one) / 2.0, CENTER, "a windmill's middle");
+            let (left, [held, _]) = ends(turned(-1.0), size);
+            assert_near(held, CENTER, "a needle held by its left end");
+            let (right, [_, held]) = ends(turned(1.0), size);
+            assert_near(held, CENTER, "a needle held by its right end");
+            for half in [left, right] {
+                assert!((half - whole / 2.0).abs() < 0.01, "at {rotation}: {half}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_turned_text_has_the_room_on_the_side_it_runs_to() {
+        let size = Vec2::new(300.0, 200.0);
+        // Held by its left end, 50 right of the middle and 30 below it.
+        for (rotation, room) in [(0.0, 100.0), (90.0, 70.0), (180.0, 200.0), (-90.0, 130.0)] {
+            let place = Placement {
+                rotation,
+                pivot_x: -1.0,
+                ..at(50.0, 30.0)
+            };
+            let (wrap, ends) = ends(place, size);
+            assert!((wrap - room).abs() < 0.01, "at {rotation}: {wrap}");
+            assert_near(ends[0], Pos2::new(200.0, 130.0), "its left end");
+        }
+    }
+
+    #[test]
+    fn a_texts_lines_change_only_as_it_passes_45_degrees() {
+        let wrap = |rotation| {
+            let place = Placement {
+                rotation,
+                ..Placement::CENTRED
+            };
+            ends(place, Vec2::new(300.0, 200.0)).0.round()
+        };
+        for rotation in [-45.0, -20.0, 0.0, 30.0, 45.0, 360.0 + 45.0, 136.0, 224.0] {
+            assert_eq!(wrap(rotation), 300.0, "at {rotation}");
+        }
+        for rotation in [-46.0, 46.0, 90.0, 135.0, -135.0, 360.0 - 46.0] {
+            assert_eq!(wrap(rotation), 200.0, "at {rotation}");
+        }
+    }
+
+    #[test]
+    fn a_later_synapse_gives_a_text_no_other_lines() {
+        let size = Vec2::new(300.0, 200.0);
+        let mut label = stored(engram("Text box", Rgba::WHITE));
+        label.place = Placement {
+            pivot_x: -1.0,
+            ..at(-50.0, 0.0)
+        };
+        let own = ends_of(&label, size).0;
+        assert_eq!(own, 200.0);
+        for later in [
+            at(80.0, 0.0),
+            Placement {
+                rotation: 90.0,
+                ..Placement::CENTRED
+            },
+            Placement {
+                scale_x: 2.0,
+                scale_y: 2.0,
+                ..Placement::CENTRED
+            },
+        ] {
+            label.moved = later.of_picture(starvizion_starcalc::VizletSize {
+                width: 300.0,
+                height: 200.0,
+            });
+            assert_eq!(ends_of(&label, size).0, own, "{later:?}");
+        }
+    }
+
+    #[test]
+    fn a_long_line_goes_by_where_the_other_lines_are() {
+        let mut label = stored(engram("Text canvas", Rgba::WHITE));
+        label.engram.text_mut().unwrap().content = "o7".to_owned();
+        label.effects.scroll = Some(60.0);
+        label.place = at(24.0, 0.0);
+        let scroll = |label: &DrawnEngram| {
+            let layer = drawn_layer(label, CENTER.to_vec2()).unwrap();
+            let Primitive::Text { letters, .. } = layer.primitive else {
+                panic!("{:?}", layer.primitive);
+            };
+            let scroll = letters.scroll.unwrap();
+            (scroll.left, scroll.right)
+        };
+        assert_eq!(scroll(&label), (24.0, 300.0));
+        label.offset = [10.0, 0.0];
+        assert_eq!(scroll(&label), (34.0, 310.0), "a copy's go with it");
     }
 
     #[test]

@@ -1380,7 +1380,7 @@ of the next one replacing it at once.
 
 ## D57. A Text has a box: the window or its WrapWidth, its lines aligned and wrapped inside it; a setting a shape gains loads with its default
 
-*Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* Text becomes a Text box and a Text canvas ([D68](#d68-text-box-and-text-canvas)), and the size anchor becomes the Pivot on Kinesis ([D69](#d69-kinesis-placing-and-moving)). The box, its wrapping and alignment stand, for both. *Since Refactor slice 9 (2026-12-25)* Pivot X places the box and Lines grow decides up and down. *Since Refactor slice 12 (2026-12-27)* a Kinesis with Scroll long lines on turns the wrapping off while WrapWidth is 0: a line too long for the box goes by instead. *Reported by Alan as a fault, 2026-12-29:* that a turned Text wraps as if it were not turned. Refactor slice 45 changes it, as [D106](#d106-turned-text-has-its-room-along-its-own-direction) says. That also changes the box of a Text that is not turned, with its pivot at the right end and WrapWidth 0.
+*Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* Text becomes a Text box and a Text canvas ([D68](#d68-text-box-and-text-canvas)), and the size anchor becomes the Pivot on Kinesis ([D69](#d69-kinesis-placing-and-moving)). The box, its wrapping and alignment stand, for both. *Since Refactor slice 9 (2026-12-25)* Pivot X places the box and Lines grow decides up and down. *Since Refactor slice 12 (2026-12-27)* a Kinesis with Scroll long lines on turns the wrapping off while WrapWidth is 0: a line too long for the box goes by instead. *Reported by Alan as a fault, 2026-12-29:* that a turned Text wraps as if it were not turned. *Since Refactor slice 45 (2026-12-30)* it wraps along its own direction, as [D106](#d106-turned-text-has-its-room-along-its-own-direction) says. That also changed the box of a Text that is not turned, with its pivot right of the middle and WrapWidth 0, and lines that go by do so inside the box.
 
 *Krondor, 2026-12-21, trying the chat box: a long chat message ran off the Vizlet, and "left" set the text's start on
 its X and Y (the window's middle) where he expected the left edge, as in a word processor. Built by Claude,
@@ -1970,7 +1970,9 @@ change*)
 - **The edge, in a chain:** each Engram's own pivot stops at the edge, not the picture as a whole. A picture pushed past the edge
   loses its form there.
 - **A text:** Pivot X places its box, and Pivot Y does nothing, because Lines grow says which way lines go. A scaled text wraps
-  earlier or later, so its words stay in the window. Only a later Synapse that scales or turns the picture can push them out.
+  earlier or later, so its words stay in the window. Only a later Synapse that moves, scales or turns the picture can push them out.
+  *Since Refactor slice 45 (2026-12-30, [D106](#d106-turned-text-has-its-room-along-its-own-direction)):* with Wrap Width 0 a Text held by its right end ends at its Position, and
+  one turned by its own Kinesis has the room along its own direction.
 - **Fit / Pixels** also converts a plain number typed as the row's formula. Any other formula stays as typed.
 - **A second Kinesis:** Yes puts the numbers and Fit / Pixels of the first one back to a new one's. Its name, its switches and what is
   on its rows stay. The second one leaves the graph, unless it is also plugged into another Synapse.
@@ -2023,7 +2025,8 @@ picks, for Alan to change*)
 - **Shake** jumps to a new place 24 times a second, up and down and sideways, each drawing its own way. At 0 nothing redraws.
 - **Scroll long lines** turns wrapping off while Wrap Width is 0 (it otherwise stands, [D57](#d57-a-text-has-a-box-the-window-or-its-wrapwidth-its-lines-aligned-and-wrapped-inside-it-a-setting-a-shape-gains-loads-with-its-default)).
   Each line that does not fit its box comes in on the right of the window, goes out on the left, and round again; a line that
-  fits stays put. The box is the window, or less when the text is off its centre. With a Wrap Width, or at a speed of 0, the
+  fits stays put. The box is the window, or less when the text is off its centre. *Since Refactor slice 45 (2026-12-30) it goes by inside
+  the box only, [D106](#d106-turned-text-has-its-room-along-its-own-direction).* With a Wrap Width, or at a speed of 0, the
   text wraps.
 - **In a chain of Synapses** Slide in and its side are taken together from the nearest Kinesis that has Slide in on; a later one can
   add leaving.
@@ -3773,7 +3776,7 @@ In more detail (*ours*):
 
 ## D106. Turned text has its room along its own direction
 
-*Alan, 2026-12-29 and 2026-12-30, in [Requests-2026-12-29.md](decisions/Requests-2026-12-29.md#turned-text) and [Answers-2026-12-30.md](decisions/Answers-2026-12-30.md): 1A 2A 3A. Refactor slice 45, not built yet.*
+*Alan, 2026-12-29 and 2026-12-30, in [Requests-2026-12-29.md](decisions/Requests-2026-12-29.md#turned-text) and [Answers-2026-12-30.md](decisions/Answers-2026-12-30.md): 1A 2A 3A. Built 2026-12-30, Refactor slice 45.*
 
 **Decided**
 
@@ -3788,6 +3791,15 @@ In more detail (*ours*):
 - **The right end does not conflict with stopping at the edge.** Held at its left end, a Text has the room from its pivot to the edge in front of it. Held at its right end it gets the room on the other side, where today it gets the whole Vizlet.
 - **That holds for text that is not turned as well,** or it would jump when it starts to turn. So with the pivot at the right end and Wrap Width 0, its words end at its Position.
 - The words touch the pivot of a needle only with Lines align on that side.
+
+**How it is built** (*2026-12-30, Refactor slice 45; Krondor approved the first four, our picks*)
+
+- **Held by its right end, a Text ends at its Position,** turned or not, with Wrap Width 0. This is only for a pivot right of the middle: one typed between the middle and the right end lets the Text go that much past its Position. Held in the middle or left of it, its box is as before, or a Text placed left of the middle would get narrower lines.
+- **A later Synapse never makes new lines,** also when it moves or resizes the Text, as a Synapse smaller than the Vizlet did already. So a Text moved far enough by a later one runs past the edge and is cut there, where it wrapped again before.
+- **A long line of Scroll long goes by only in the Text's own box,** from where its short lines can start to where they end, and is cut there. Before, it went from edge to edge. The box ends at the edge of the Synapse, as before.
+- **Upside down, a Text has the room on the side it runs to.**
+- **The direction is one of four:** as not turned up to and with 45 degrees either way, down or up to and with 135, and upside down beyond that. Only the rotation of the Text's own Kinesis counts.
+- **Copies** still wrap alike: the box is worked out without their `OffsetX` and `OffsetY`, and goes with each copy.
 
 **Open:** a later Synapse's Typewriter, Wave and Scroll long work on the letters of a text from an earlier one (D69, [D88](#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)). Whether they still should, now that a drawing
 is a picture, is question 3 in [Questions-for-Alan-2026-12-30.md](decisions/Questions-for-Alan-2026-12-30.md). Until Alan answers, they do.

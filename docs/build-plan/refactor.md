@@ -338,6 +338,8 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/graph_editor/row_groups.rs` | The groups of a Synapse's rows under the bars of their nodes; `PropertyRow::group` in `synapse_rows.rs` | 50b |
 | `crates/starvizion/src/graph_editor/template_list.rs`, `card.rs` | `Templates`, `button`: + New Vizlet from template and its list; `paint_poster`: a card's picture at any size | 30 |
 | `crates/starvizion/src/app/user_library.rs` | `use_template`; `could_not_read`: said above the graph too | 30 |
+| `crates/starvizion/src/vizlet_picture.rs` | `along_the_text`: the room a Text has along its own direction; `text_box` with the right end as a pivot; `Lies` without the window's place | 45 |
+| `crates/render/src/layer.rs`, `cut.rs` | `Placed::cut_lines`, `cut_row`: a line that goes by is cut at its Text's box; `LineScroll` without `room` | 45 |
 | `crates/starvizion/src/effects.rs` | `past_last_line`: what is new in a text whose beginning changed | 50a |
 | `crates/starvizion/src/graph_editor/canvas_row.rs`, `plugins.rs`, `synapse_rows.rs` | Items added by a click, `button_label`, the space before an item | 50a |
 | `crates/starvizion/src/graph_editor.rs` | `name_of_new_shape`: the name of a new Engram follows its shape | 50a |
@@ -406,6 +408,17 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-30, slice 45 built. Krondor approved the sources and four picks. fmt, clippy and all tests pass, but for the 30 that are ignored, which need a graphics card or measure.
+  **Krondor has seen Scroll long in the app** (Linux): a long chat line stays inside its frame, once the Chat Synapse is narrower than the frame. Turned text is still to be checked by hand.
+  - Decided: "How it is built" under [D106](../DECISIONS.md#d106-turned-text-has-its-room-along-its-own-direction), with notes at D57 and D69. No new setting, no new dependency, no upgrade of the database, and `starvizion-provider-api` and the templates are not changed.
+  - "Done when", by tests in `vizlet_picture.rs`: a quarter turn either way in 30 x 200 and 200 x 200, the windmill and both needles through a whole turn, and the lines while it rocks. In `runtime.rs`: a later Synapse that turns the Text or is smaller changes no line. In `layer.rs`: a line that goes by is not drawn outside its box.
+  - **Tests changed:** `assert_in_the_windows_colours` in `layer.rs` allows a little more difference just at the end of the gradient, where a line that goes by is now cut in the middle of a letter. `LineScroll` has no `room` any more, so the five places in the tests that gave one do not. None were removed.
+  - **Vizlets made before can look different** in three cases: a Text held by its right end with Wrap Width 0, a Text that a later Synapse moves or resizes, and Scroll long on a Text that does not start at the edge.
+  - **Found, not in this slice:** with the pivot in the middle and Wrap Width 0, moving a Text left of the middle does nothing, as its box is already the whole room. A first-time user expects it to move (D110). It needs a slice of its own.
+  - **Found, for Krondor to decide:** a Wrap Width turns Scroll long off (D69), so a text's own width cannot narrow the lines that go by; only the Synapse's Width can. Suggested: with both set, long lines go by inside the Wrap Width.
+  - **Next is 46,** which waits for Alan's answer on the pivot of vertical text. Without it, 32 Twitch, 31 HoloFrames or 36 Export and import can be done.
+  - **To check by hand:** a Text box with "Pitch: 0%" at Rotation -90 in a 30 x 200 Vizlet, then Position X; Rotation dragged through a whole turn with the pivot in the middle, left and right.
 
 - 2026-12-30, a fix between slices, asked for by Krondor: the buttons of a stick picked on a template's node could not be seen. fmt, clippy and all tests pass, but for the 30 that are ignored.
   **Nobody has seen it in the app yet.**
@@ -3426,7 +3439,7 @@ How it works is under "How a trigger is built" in [D104](../DECISIONS.md#d104-tr
 How it works is under "How an event plays it" in [D105](../DECISIONS.md#d105-a-sound-is-an-engram-and-its-file-is-starvizions-own-copy).
 **Depends on:** 43a, 44a.
 
-#### 45. Turned text: **next**
+#### 45. Turned text: **built** 2026-12-30, to be checked by hand
 
 *Reported by Alan, 2026-12-29, with [two screenshots](../decisions/Requests-2026-12-29.md#turned-text). Its place, in round 15 after 30, is **(ours)**: it is a fault in what is built, and nothing waits for it.*
 
@@ -3445,9 +3458,11 @@ How it works is under "How an event plays it" in [D105](../DECISIONS.md#d105-a-s
 - **Upside down counts too:** between 135 and 225 degrees the room in front of the pivot is on the other side, so the box needs the direction and not only which side is longer.
 - Lines align starts on Centre, which leaves a gap between a needle's pivot and its words. That is as it should be: Left or Right closes it.
 
+**Built:** as "How it is built" in D106 says. The two points above that were to settle are settled there. Scroll long goes along the Text inside its own box, not from edge to edge.
+
 **Depends on:** 12, 20.
 
-#### 46. Text direction: todo, one question for Alan
+#### 46. Text direction: **next**, blocked by one question for Alan
 
 *Asked for by Alan, 2026-12-29 ([the request](../decisions/Requests-2026-12-29.md#text-direction)). Its place, after 45, is **(ours)**: both need a Text's box along a direction other than the window's width.*
 

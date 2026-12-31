@@ -3,12 +3,16 @@
 //!
 //! egui cuts only at upright boxes, so what an area that is turned cuts off is cut off its triangles here.
 
+use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use eframe::egui::{
     Color32, Galley, Mesh, Painter, Pos2, Rect, Shape,
     emath::Rot2,
-    epaint::{TextShape, Vertex},
+    epaint::{
+        TextShape, Vertex,
+        text::{Glyph, PlacedRow, RowVisuals},
+    },
     lerp,
 };
 
@@ -176,18 +180,10 @@ impl Cut {
             let corner = std::mem::take(&mut placed.pos).to_vec2();
             let row = Arc::make_mut(&mut placed.row);
             let visuals = &mut row.visuals;
-            let vertices = &mut visuals.mesh.vertices;
-            for vertex in vertices.iter_mut() {
+            for vertex in &mut visuals.mesh.vertices {
                 vertex.pos = text.pos + turn * (corner + vertex.pos.to_vec2());
             }
-            // WHY: egui gives an emoji its own colours by the place of its vertices in the list, which the new
-            // ones at the edge do not have.
-            for glyph in row.glyphs.iter().filter(|glyph| glyph.is_color) {
-                let first = glyph.first_vertex as usize;
-                for vertex in vertices.iter_mut().skip(first).take(4) {
-                    vertex.color = Color32::from_white_alpha(vertex.color.a());
-                }
-            }
+            whiten_emojis(&row.glyphs, visuals);
             self.cut_mesh(&mut visuals.mesh);
             visuals.mesh_bounds = visuals.mesh.calc_bounds();
             galley.mesh_bounds |= visuals.mesh_bounds;
@@ -198,6 +194,43 @@ impl Cut {
             galley: Arc::new(galley),
             ..text.clone()
         }
+    }
+}
+
+/// egui gives an emoji its own colours by the place of its vertices in the list, which the new ones that a cut makes
+/// do not have. So its vertices are white here, which leaves it its colours.
+/// A gradient did so already, and says so with an empty range.
+fn whiten_emojis(glyphs: &[Glyph], visuals: &mut RowVisuals) {
+    for glyph in glyphs.iter().filter(|glyph| glyph.is_color) {
+        let first = glyph.first_vertex as usize;
+        if !visuals.glyph_vertex_range.contains(&first) {
+            continue;
+        }
+        for vertex in visuals.mesh.vertices.iter_mut().skip(first).take(4) {
+            vertex.color = Color32::from_white_alpha(vertex.color.a());
+        }
+    }
+}
+
+/// Takes what is left or right of `sides` off a line of a galley, in the galley's own coordinates.
+pub(crate) fn cut_row(placed: &mut PlacedRow, sides: RangeInclusive<f32>) {
+    let corner = placed.pos.x;
+    let row = Arc::make_mut(&mut placed.row);
+    let visuals = &mut row.visuals;
+    let drawn = visuals.mesh.calc_bounds();
+    if !drawn.is_positive() {
+        return;
+    }
+    let sides = sides.start() - corner..=sides.end() - corner;
+    // WHY: a line is cut at its sides only, so the cut is higher than it.
+    let cut = Cut::rect(Rect::from_x_y_ranges(sides, drawn.y_range().expand(1.0)));
+    whiten_emojis(&row.glyphs, visuals);
+    if cut.is_empty() {
+        visuals.mesh.indices.clear();
+        visuals.mesh_bounds = Rect::NOTHING;
+    } else {
+        cut.cut_mesh(&mut visuals.mesh);
+        visuals.mesh_bounds = drawn.intersect(cut.bounds());
     }
 }
 

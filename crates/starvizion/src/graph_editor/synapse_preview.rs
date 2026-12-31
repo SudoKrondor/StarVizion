@@ -759,7 +759,6 @@ mod tests {
                 scroll: Some(starvizion_render::LineScroll {
                     left: 0.0,
                     right: 20.0,
-                    room: 20.0,
                     distance: 10.0,
                 }),
                 ..Letters::default()

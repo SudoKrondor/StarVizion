@@ -90,8 +90,8 @@ it say which slice of the [refactor brief](build-plan/refactor.md) replaces them
   they work letter by letter, on a shape on the whole drawing. They play when the drawing appears and when its words change,
   and nothing redraws once they have arrived unless a Wave moves. *Refactor slice 12, 2026-12-27:* Slide in brings the whole
   drawing in from outside the Synapse; Leave the same way plays the arrival backwards when Visible goes off or a text runs out of
-  words, and the drawing stays until it has left; Shake makes it jump about; Scroll long lines lets a line too long for the Synapse
-  go by instead of wrapping. How they are built is in [D69](DECISIONS.md#d69-kinesis-placing-and-moving).
+  words, and the drawing stays until it has left; Shake makes it jump about; Scroll long lines lets a line too long for the text's box
+  go by inside it instead of wrapping. How they are built is in [D69](DECISIONS.md#d69-kinesis-placing-and-moving).
 - **A Cortex** folds nodes that come before the Vizlet node into one box, and can be saved and used again. It has no
   relation to CortexUnit, which stays dropped (D23). *Built so far: making one, its open frame and Ungroup (Refactor slice 34a, 2026-12-29), the closed box with a piece for each wire that passes its edge (34b, 2026-12-29), and copying one, also to another Vizlet (34c, 2026-12-29).*
 - **A Synapse can be smaller than its Vizlet** (*built 2026-12-30, Refactor slice 47, [D108](DECISIONS.md#d108-a-synapse-has-a-drawing-size-of-its-own)*), so a chat and a Super Chat each stay in a frame of their own. The frame itself is a Rectangle in the Vizlet.
@@ -272,7 +272,7 @@ Content (which can itself be a StarCalc expression producing a formatted string)
 
 *Krondor, 2026-12-21 ([D56](DECISIONS.md#d56-a-chat-history-field-texts-of-several-lines-and-events-that-last-up-to-ten-minutes)):* a Text draws a line for each line break, each line set by its alignment, and its **Lines grow** (up, both ways, down) says which way more lines go from its X and Y: up keeps the newest line of a chat history in place. A type-writer on a scrolling history types only the new line.
 
-*Krondor, 2026-12-21 ([D57](DECISIONS.md#d57-a-text-has-a-box-the-window-or-its-wrapwidth-its-lines-aligned-and-wrapped-inside-it-a-setting-a-shape-gains-loads-with-its-default)):* a Text has a box, as wide as its **WrapWidth** setting or the window when that is 0, placed by the position and Pivot X of its Kinesis (Pivot Y does nothing for a Text). Its lines are aligned left, centre or right inside the box and wrap at its edges.
+*Krondor, 2026-12-21 ([D57](DECISIONS.md#d57-a-text-has-a-box-the-window-or-its-wrapwidth-its-lines-aligned-and-wrapped-inside-it-a-setting-a-shape-gains-loads-with-its-default)):* a Text has a box, as wide as its **WrapWidth** setting or the window when that is 0, placed by the position and Pivot X of its Kinesis (Pivot Y does nothing for a Text). Its lines are aligned left, centre or right inside the box and wrap at its edges. *Since Refactor slice 45, 2026-12-30 ([D106](DECISIONS.md#d106-turned-text-has-its-room-along-its-own-direction)):* a Text turned by its Kinesis has its box along its own direction, so at 90 degrees it has the height; and held by its right end it ends at its position.
 
 ### Bitmap Asset Handling
 
