@@ -4065,11 +4065,23 @@ mod tests {
 
     #[test]
     fn no_two_nodes_of_a_template_overlap() {
+        // WHY: the user picks a device of their own, whose node is taller than the template's.
+        let mine = DeviceNode::new(stick().device, "Large Stick", 8, 100);
+        let templates = || crate::templates::all().into_iter();
+        let as_they_come = templates().map(|template| (template, false));
         let mut overlapping = Vec::new();
-        for template in crate::templates::all() {
+        for (template, with_mine) in as_they_come.chain(templates().map(|it| (it, true))) {
             let mut bench = Bench::new();
             let name = template.whole.vizlet.name.clone();
-            let vizlet = template.whole.vizlet.clone();
+            let mut vizlet = template.whole.vizlet.clone();
+            if with_mine {
+                device_match::tests::plug_in(&mut bench, 1, &mine);
+                let nodes = vizlet.graph.nodes().iter();
+                let device = nodes.filter(|node| matches!(node.kind, NodeKind::Device(_)));
+                for id in device.map(|node| node.id).collect::<Vec<_>>() {
+                    vizlet.graph.change_device(id, &mine);
+                }
+            }
             bench.library.load(template.whole);
             // WHY: at its own size, as the frames are measured on screen.
             let place = Place::full_size(vec2(525.0, 440.0));

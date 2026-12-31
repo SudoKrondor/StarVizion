@@ -111,11 +111,12 @@ impl Viewer<'_> {
         });
     }
 
-    /// AXES. Folded, its line shows every axis as a small bar.
+    /// AXES, left out with In use only while no axis has a wire, as it would open to nothing. Folded, its line shows
+    /// every axis as a small bar.
     fn axes(&mut self, ui: &mut Ui, snarl: &Snarl<GraphNode>, shown: &Shown, rows: &[Row]) {
         let count = shown.device.axes;
         let rows = of_kind(rows, SignalKind::Axis);
-        if rows.is_empty() && (count == 0 || shown.presence == Presence::Missing) {
+        if rows.is_empty() && (count == 0 || in_use_only(shown)) {
             return;
         }
         let note = self.count_note(shown, SignalKind::Axis, count);
@@ -129,12 +130,12 @@ impl Viewer<'_> {
         }
     }
 
-    /// BUTTONS, in groups of eight. Folded, its line has a lamp, lit while any button is pressed, and the wires of
+    /// BUTTONS, in groups of eight; left out as AXES is. Folded, its line has a lamp, lit while any button is pressed, and the wires of
     /// all of them.
     fn buttons(&mut self, ui: &mut Ui, snarl: &Snarl<GraphNode>, shown: &Shown, rows: &[Row]) {
         let count = shown.device.buttons;
         let rows = of_kind(rows, SignalKind::Button);
-        if rows.is_empty() && (count == 0 || shown.presence == Presence::Missing) {
+        if rows.is_empty() && (count == 0 || in_use_only(shown)) {
             return;
         }
         let note = self.count_note(shown, SignalKind::Button, count);
@@ -577,6 +578,34 @@ mod tests {
             wires, 3,
             "still drawn, beside the Engram's and the Kinesis's"
         );
+    }
+
+    #[test]
+    fn in_use_only_leaves_out_a_section_with_nothing_in_use() {
+        let (mut bench, node) = bench();
+        let vizlet = bench.document.vizlet.id();
+        let has = |bench: &Bench, section| {
+            let line = section_id(vizlet, node, section);
+            bench.context.read_response(line).is_some()
+        };
+        let sections = |bench: &Bench| [Section::Axes, Section::Buttons].map(|of| has(bench, of));
+        let only = |bench: &mut Bench, on| {
+            let graph = &mut bench.document.vizlet.graph;
+            graph.device_mut(node).unwrap().in_use_only = on;
+            for _ in 0..3 {
+                bench.frame(Vec::new());
+            }
+        };
+        only(&mut bench, true);
+        assert_eq!(sections(&bench), [false, false]);
+
+        bench.plug_on_row("PositionX", axis_of(node, 3), "Axis3");
+        only(&mut bench, true);
+        assert_eq!(sections(&bench), [true, false]);
+        assert_eq!(signals(&bench, node), [(SignalKind::Axis, 3)]);
+
+        only(&mut bench, false);
+        assert_eq!(sections(&bench), [true, true]);
     }
 
     #[test]

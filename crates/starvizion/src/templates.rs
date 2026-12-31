@@ -28,7 +28,7 @@ use crate::{synapse_rows, youtube_chat};
 
 /// Which set of templates this is. Raise it with every change to one of them: only then are those in a database
 /// that has an older set replaced.
-pub const NUMBER: u32 = 5;
+pub const NUMBER: u32 = 6;
 
 /// Makes the template with this name.
 type Make = fn(&str) -> Template;
@@ -196,14 +196,14 @@ fn throttle_gauge(name: &str) -> Template {
     let mut making = Making::new(name, (140.0, 300.0));
     let bar = making.engram(i_bar(), 0.0);
     let marker = making.engram(shape("Marker", "Triangle", ORANGE, (18.0, 18.0)), 760.0);
-    let throttle = making.device("Throttle", &["Throttle"], 0, 760.0);
+    let throttle = making.device("Throttle", &["Throttle"], 0, 1130.0);
     let turn = making.kinesis(driven("Turn I-Bar", &[FIELD_ROTATION]), 0.0);
     let mut moves = driven(
         "Move Marker",
         &[FIELD_POSITION_X, FIELD_POSITION_Y, FIELD_ROTATION],
     );
     (moves.x_units, moves.y_units) = (Units::Pixels, Units::Pixels);
-    let moves = making.kinesis(moves, 980.0);
+    let moves = making.kinesis(moves, 760.0);
 
     let mut fit = Synapse::new("Fit I-Bar");
     fit.locals = vec![local("Reach", "max(VizletWidth, VizletHeight) * 0.4")];
@@ -275,10 +275,10 @@ fn throttle_bar(name: &str) -> Template {
     let mut bar = shape("Bar", "Rectangle", ORANGE, (50.0, 150.0));
     bar.set_in_synapse("Height", true);
     let bar = making.engram(bar, 0.0);
-    let throttle = making.device("Throttle", &["Throttle"], 0, 0.0);
+    let throttle = making.device("Throttle", &["Throttle"], 0, 450.0);
     let mut stand = still("Stand on Bottom");
     (stand.position_y, stand.pivot_y) = (1.0, 1.0);
-    let stand = making.kinesis(stand, 260.0);
+    let stand = making.kinesis(stand, 0.0);
     let synapse = making.synapse(Synapse::new("Fill Bar"), 0.0);
     making.attach(&[bar, stand], synapse);
     making.axis((throttle, 1, "Throttle"), (synapse, "Height"));
@@ -294,9 +294,9 @@ fn stick_radar(name: &str) -> Template {
     let mut making = Making::new(name, (260.0, 260.0));
     let dot = making.engram(shape("Dot", "Circle", ORANGE, (18.0, 18.0)), 0.0);
     let rings = making.engram(grid("Rings", "Polar grid"), 600.0);
-    let stick = making.device("Stick", &["Roll", "Pitch"], 0, 0.0);
+    let stick = making.device("Stick", &["Roll", "Pitch"], 0, 370.0);
     let places = [FIELD_POSITION_X, FIELD_POSITION_Y];
-    let moves = making.kinesis(driven("Move Dot", &places), 300.0);
+    let moves = making.kinesis(driven("Move Dot", &places), 0.0);
     let synapse = making.synapse(Synapse::new("Follow Stick"), 0.0);
     making.attach(&[dot, moves], synapse);
     making.axis((stick, 1, "Roll"), (synapse, FIELD_POSITION_X));
@@ -463,7 +463,8 @@ impl Making {
         self.add(NodeKind::Plugin(node), SOURCES, y)
     }
 
-    /// A device nobody has, with these names for its axes, which shows as missing.
+    /// A device nobody has, with these names for its axes, which shows as missing. It goes under everything else in
+    /// its column, as the user's own may have a much taller node.
     fn device(&mut self, model: &str, axes: &[&str], buttons: u16, y: f32) -> NodeId {
         // WHY: two devices of one template would need products of their own; none has two.
         let identity = DeviceIdentity::new(NO_VENDOR, NO_VENDOR, None, "template");
@@ -809,7 +810,7 @@ mod tests {
         });
         assert_eq!(
             (NUMBER, format!("{fingerprint:x}")),
-            (5, "825fa70ca8935e75".to_owned()),
+            (6, "c137538f00f0325d".to_owned()),
             "The templates, or what they are made of, changed. Raise NUMBER so they are replaced, and put both here"
         );
     }

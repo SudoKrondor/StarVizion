@@ -252,7 +252,7 @@ What a device's Signals do now is on its node, and nowhere else.
 *Built 2026-12-25 (Refactor slice 3a, [D64](DECISIONS.md#d64-a-device-is-one-node)).*
 
 - **Title:** the user's name for the device, or its model. A double-click names it, and a blank name takes the name away. × takes the node and its wires off this graph.
-- **Under the title:** whether it is connected, its model, and **In use only**, which shows only the Signals with a wire.
+- **Under the title:** whether it is connected, its model, and **In use only**, which shows only the Signals with a wire, and leaves out AXES or BUTTONS while nothing in it has one. Only the user switches it on (*since 2026-12-30, [D110](DECISIONS.md#d110-what-a-first-time-user-sees-has-to-work-as-it-looks)*).
 - **AXES:** each axis with a bar that fills from the middle, its value and its piece. Folded, the line shows every axis as a small bar.
 - **BUTTONS:** each button with a lamp and its piece, in groups of eight that fold. A folded group has a lamp that is lit while a button in it is pressed. A hat's four directions are the last buttons. A new node has the first group open. *Refactor slice 40a, [D100](DECISIONS.md#d100-one-look-for-many-buttons):* at the right of BUTTONS and of each group is a piece that
   takes all of its buttons at once, to drag onto a Synapse. A single button and a missing device have none.

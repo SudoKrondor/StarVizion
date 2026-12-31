@@ -199,18 +199,8 @@ impl Viewer<'_> {
 
     /// Puts `device` on the node, and on every other node of the device it takes the place of.
     fn pick_device(&mut self, ui: &Ui, node: NodeId, device: &DeviceNode) {
-        let was_missing = self.is_missing(node);
-        let changed = self.graph.change_device(node, device);
-        if changed.is_empty() {
+        if self.graph.change_device(node, device).is_empty() {
             return;
-        }
-        for node in changed {
-            if let Some(device) = self.graph.device_mut(node)
-                && was_missing
-            {
-                // WHY: what the user has to look at is what the Vizlet uses (the mockup).
-                device.in_use_only = true;
-            }
         }
         tracing::info!(to = %device.model, "another device put on a node");
         self.device_ui.waiting = None;
@@ -810,6 +800,12 @@ pub(super) mod tests {
         let now: Vec<_> = matches(&bench, node).iter().map(|line| line.2).collect();
         assert_eq!(now, [Some(3), None], "it has no button 2");
         assert_eq!(mark_of(&bench, node), Some("1 to match"));
+        assert!(!graph.device(node).unwrap().in_use_only);
+        let axes = shown(&bench, node)
+            .outputs
+            .iter()
+            .filter(|pin| matches!(pin.role, PinRole::Port(Port::Signal(AXIS, _))));
+        assert_eq!(axes.count(), usize::from(mine.axes), "those not in use too");
 
         let edits = bench.drop_at(DraggedInput::Device(mine), at);
         assert!(!edits.graph_changed, "the same device changes nothing");

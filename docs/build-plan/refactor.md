@@ -407,6 +407,14 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 
 Hand-off notes, newest first:
 
+- 2026-12-30, a fix between slices, asked for by Krondor: the buttons of a stick picked on a template's node could not be seen. fmt, clippy and all tests pass, but for the 30 that are ignored.
+  **Nobody has seen it in the app yet.**
+  - Decided: "Decided for a stick's buttons" under [D110](../DECISIONS.md#d110-what-a-first-time-user-sees-has-to-work-as-it-looks), with a note at D65. No upgrade of the database. A node that has In use only on already keeps it, until the user unticks it.
+  - In code: `pick_device` in `graph_editor/device_match.rs`; `axes` and `buttons` in `graph_editor/device_node.rs`; the places in Throttle Gauge, Throttle Bar and Stick Radar, and `templates::NUMBER` 6.
+  - **Tests changed:** the one on overlapping nodes also puts a stick with 100 buttons on every template; the number of the templates. None were removed.
+  - **For Alan to know:** the automatic In use only was in his mockup.
+  - **To check by hand:** Stick Radar from the template, then your own stick on its node: BUTTONS shows its groups, with 1 to 8 open, and one button is dragged onto a Synapse.
+
 - 2026-12-30, slice 30 built. Krondor approved the sources and six picks. fmt, clippy and all tests pass, but for the 30 that are ignored, which need a graphics card or measure.
   **Nobody has seen or used it in the app yet, on Linux or Windows.**
   - Decided: "How + New Vizlet from template is built" under [D60](../DECISIONS.md#d60-the-start-screen), with a note at D80, whose four things that open over the window are five now. `ui-layout.md` follows.

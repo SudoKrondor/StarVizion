@@ -1713,6 +1713,7 @@ D43, which always used the id. Built in slice 3a.
   button. Two lines never share a Signal; they trade places. What the new device lacks says "to match".
 - ~~The change is for that node only.~~ *Changed by Alan, 2026-12-25: for the whole Vizlet, see below.* The list can be opened
   again, and picking the first device puts every wire back.
+- *Changed by Krondor, 2026-12-30, for Alan to know:* picking a device on a missing one's node no longer switches **In use only** on, which the mockup does. See [D110](#d110-what-a-first-time-user-sees-has-to-work-as-it-looks).
 - One Signal can be dropped on one line of a marked node. Signals still waiting count as 0 or off.
 - An unplugged device gets one quiet line in Problems ~~and no question mark~~ *(Alan, 2026-12-25: its node has one too, see
   below)*. Effects that run on time go on.
@@ -3916,6 +3917,13 @@ Krondor looked at the Synapse "as someone who has never seen it", and found too 
 - **Position X and Position Y say so in words,** and start folded on a Synapse with a plugin and no device.
 - **One click adds an item to the Canvas,** under a line that says so.
 - **A new Engram is named after its shape** until the user names it, so a Text canvas is not called "New Circle".
+
+**Decided for a stick's buttons** (*Krondor, 2026-12-30, after picking a stick with 83 buttons on a template's node*)
+
+- "When I expand the buttons section I get nothing. Unless I drag all the buttons over. After that I have to remove 80 buttons to keep the 3 I want." StarVizion had switched **In use only** on by itself, without saying so.
+- **Picking a device never switches In use only on.** Only the user does. This changes [D65](#d65-another-device-a-missing-device-an-unplugged-device).
+- **With In use only on, AXES or BUTTONS is left out while nothing in it is in use,** so there is no line that opens to nothing. "Filled only" does the same on a Synapse.
+- **In a template the device stands last in its column,** as the user's own can have a much taller node.
 
 **How slice 49 is built** (*2026-12-30; ours, for Krondor to change*)
 
