@@ -8,10 +8,13 @@ use super::words::{self, Word};
 use crate::graph::NodeId;
 use crate::{
     CaptureBackground, DeviceNode, Endpoint, Engram, FIELD_COLOUR, FIELD_TEXT, Glia, Graph,
-    GraphPosition, GraphSize, ItemId, Kinesis, ModeVisibility, Node, NodeKind, Part, PluginNode,
-    Port, RowsView, Saved, SavedCortex, SavedKind, SettingValue, Shape, Size, SizeLock, SoundFile,
-    Synapse, Template, Vizlet, VizletId, WholeVizlet,
+    GraphPosition, GraphSize, HoloFrame, ItemId, Kinesis, ModeVisibility, Node, NodeKind, Part,
+    PluginNode, Port, RowsView, Saved, SavedCortex, SavedKind, SettingValue, Shape, Size, SizeLock,
+    SoundFile, SwitchedOn, Synapse, Template, TurnedOnBy, Vizlet, WholeVizlet,
 };
+
+/// The kind of an item that is a HoloFrame.
+pub(super) const HOLOFRAME: &str = "holoframe";
 
 /// The number of the one node of a saved part.
 const SAVED_NODE: u32 = 0;
@@ -38,13 +41,39 @@ pub(super) fn park_name(transaction: &Transaction<'_>, id: ItemId) -> Written {
     Ok(())
 }
 
-/// Puts `shown` in place of the list of Vizlets that are on. One that is not saved is left out.
-pub(super) fn shown(transaction: &Transaction<'_>, shown: &[VizletId]) -> Written {
+/// Puts `on` in place of what was on. A Vizlet or HoloFrame that is not saved is left out.
+pub(super) fn switched_on(transaction: &Transaction<'_>, on: &SwitchedOn) -> Written {
     transaction.execute("DELETE FROM shown_vizlets", [])?;
-    for (position, id) in shown.iter().enumerate() {
+    for (position, &id) in on.vizlets().iter().enumerate() {
+        let by_user = on.turned_on_by(id) == Some(TurnedOnBy::User);
         transaction.execute(
-            "INSERT INTO shown_vizlets (item_id, position) SELECT id, ?2 FROM items WHERE id = ?1",
-            (id.to_string(), position),
+            "INSERT INTO shown_vizlets (item_id, position, by_user) \
+             SELECT id, ?2, ?3 FROM items WHERE id = ?1",
+            (id.to_string(), position, by_user),
+        )?;
+    }
+    transaction.execute("UPDATE holoframes SET is_on = 0", [])?;
+    for id in on.holoframes() {
+        let query = "UPDATE holoframes SET is_on = 1 WHERE item_id = ?1";
+        transaction.execute(query, [id.to_string()])?;
+    }
+    Ok(())
+}
+
+/// Puts `holoframe` in place of the HoloFrame as it was, but for whether it is on. A Vizlet in it that is not
+/// saved is left out.
+pub(super) fn holoframe(transaction: &Transaction<'_>, holoframe: &HoloFrame) -> Written {
+    let item = &holoframe.id().to_string();
+    let kind = (InSection::Mine, HOLOFRAME);
+    item_row(transaction, item, kind, &holoframe.name, &super::now())?;
+    let query = "INSERT OR IGNORE INTO holoframes (item_id) VALUES (?1)";
+    transaction.execute(query, [item])?;
+    transaction.execute("DELETE FROM holoframe_vizlets WHERE item_id = ?1", [item])?;
+    for (position, vizlet) in holoframe.vizlets().iter().enumerate() {
+        transaction.execute(
+            "INSERT INTO holoframe_vizlets (item_id, vizlet, position) \
+             SELECT ?1, id, ?3 FROM items WHERE id = ?2",
+            (item, vizlet.to_string(), position),
         )?;
     }
     Ok(())
@@ -62,7 +91,7 @@ pub(super) fn picture(transaction: &Transaction<'_>, id: ItemId, png: &[u8]) -> 
 /// Which section of the database an item is in.
 #[derive(Clone, Copy)]
 pub(super) enum InSection {
-    /// The user's Vizlets.
+    /// The user's Vizlets and HoloFrames.
     Mine,
     /// The User Library.
     Library,
@@ -108,7 +137,7 @@ fn saved_cortex(
     unread: Option<&HashSet<u32>>,
 ) -> Written {
     let (item, whole) = (&cortex.id.to_string(), &cortex.whole);
-    let kind = (InSection::Library, SavedKind::Cortex);
+    let kind = (InSection::Library, SavedKind::Cortex.word());
     item_row(transaction, item, kind, &whole.cortex().name, &super::now())?;
     let parts = whole.parts();
     graph_rows(
@@ -133,7 +162,7 @@ fn saved_part(transaction: &Transaction<'_>, part: &Part) -> Written {
     item_row(
         transaction,
         item,
-        (section, part.kind()),
+        (section, part.kind().word()),
         part.name(),
         &super::now(),
     )?;
@@ -165,7 +194,7 @@ pub(super) fn vizlet(
     let vizlet = &whole.vizlet;
     let item = &vizlet.id().to_string();
     let created = vizlet.created().to_string();
-    let kind = (section, SavedKind::Vizlet);
+    let kind = (section, SavedKind::Vizlet.word());
     item_row(transaction, item, kind, &vizlet.name, &created)?;
     vizlet_rows(transaction, item, vizlet)?;
     window_row(transaction, item, vizlet)?;
@@ -283,7 +312,7 @@ fn replacements(transaction: &Transaction<'_>, item: &str, graph: &Graph) -> Wri
 fn item_row(
     transaction: &Transaction<'_>,
     item: &str,
-    (section, kind): (InSection, SavedKind),
+    (section, kind): (InSection, &str),
     name: &str,
     created: &str,
 ) -> Written {
@@ -296,7 +325,7 @@ fn item_row(
         "INSERT INTO items (id, section, kind, name, created_at, changed_at) \
          VALUES (?1, ?2, ?3, ?4, ?5, ?6) \
          ON CONFLICT (id) DO UPDATE SET name = excluded.name, changed_at = excluded.changed_at",
-        params![item, section, kind.word(), name, created, super::now()],
+        params![item, section, kind, name, created, super::now()],
     )?;
     Ok(())
 }

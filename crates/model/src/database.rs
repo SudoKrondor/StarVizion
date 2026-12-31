@@ -1,4 +1,4 @@
-//! The database everything the user makes is in (D77): the Vizlets with all their parts, which of
+//! The database everything the user makes is in (D77): the Vizlets with all their parts, the HoloFrames, which of
 //! them are on, and the names of devices and Signals. One SQLite file, `starvizion.db`.
 //!
 //! One thread writes it: [`crate::Autosave`] owns it after the start. Only a backup reads it besides, through a
@@ -23,8 +23,8 @@ use jiff::Timestamp;
 use rusqlite::{Connection, ErrorCode, OpenFlags, Row, TransactionBehavior};
 
 use crate::{
-    DeviceNaming, ItemId, Saved, SavedSummary, SoundFile, Template, TemplateSummary, VizletId,
-    VizletSummary, WholeVizlet,
+    DeviceNaming, HoloFrame, HoloFrameId, ItemId, Saved, SavedSummary, SoundFile, SwitchedOn,
+    Template, TemplateSummary, VizletId, VizletSummary, WholeVizlet,
 };
 pub(crate) use for_backup::copy_of_the_users;
 use words::Word;
@@ -73,8 +73,9 @@ pub(crate) struct Changes {
     pub vizlets: HashMap<VizletId, WholeVizlet>,
     /// Things in the User Library.
     pub saved: HashMap<ItemId, Saved>,
+    pub holoframes: HashMap<HoloFrameId, HoloFrame>,
     pub deleted: HashSet<ItemId>,
-    pub shown: Option<Vec<VizletId>>,
+    pub switched_on: Option<SwitchedOn>,
     pub names: Option<Vec<DeviceNaming>>,
     /// The pictures on cards, as PNGs.
     pub pictures: HashMap<ItemId, Vec<u8>>,
@@ -185,13 +186,22 @@ impl Database {
         Ok(read::summaries(&self.connection)?)
     }
 
-    /// The Vizlets that are on, in the order they were switched on.
+    /// Every HoloFrame, by name.
     ///
     /// # Errors
     ///
     /// If the database cannot be read.
-    pub fn shown(&self) -> Result<Vec<VizletId>, DatabaseError> {
-        Ok(read::shown(&self.connection)?)
+    pub fn holoframes(&self) -> Result<Vec<HoloFrame>, DatabaseError> {
+        Ok(read::holoframes(&self.connection)?)
+    }
+
+    /// The Vizlets and HoloFrames that are on.
+    ///
+    /// # Errors
+    ///
+    /// If the database cannot be read.
+    pub fn switched_on(&self) -> Result<SwitchedOn, DatabaseError> {
+        Ok(read::switched_on(&self.connection)?)
     }
 
     /// The names of devices and their Signals, and a line for each device whose names could not be
@@ -389,6 +399,9 @@ impl Database {
         for id in changes.saved.keys() {
             write::park_name(&transaction, *id)?;
         }
+        for id in changes.holoframes.keys() {
+            write::park_name(&transaction, (*id).into())?;
+        }
         for (id, vizlet) in &changes.vizlets {
             let unread = self.unread.get(&(*id).into());
             write::vizlet(&transaction, InSection::Mine, vizlet, unread)?;
@@ -396,12 +409,16 @@ impl Database {
         for (id, saved) in &changes.saved {
             write::saved(&transaction, saved, self.unread.get(id))?;
         }
+        // WHY: after the Vizlets, so a new one is there to be in a HoloFrame.
+        for holoframe in changes.holoframes.values() {
+            write::holoframe(&transaction, holoframe)?;
+        }
         // WHY: after the items, so a new one is there to have a picture.
         for (id, png) in &changes.pictures {
             write::picture(&transaction, *id, png)?;
         }
-        if let Some(shown) = &changes.shown {
-            write::shown(&transaction, shown)?;
+        if let Some(on) = &changes.switched_on {
+            write::switched_on(&transaction, on)?;
         }
         if let Some(names) = &changes.names {
             devices::write(&transaction, names)?;
@@ -445,13 +462,16 @@ impl Database {
                 changes.saved.extend(one.saved);
             }
         }
+        failures.extend(self.save_holoframes_apart(changes));
         let one = Changes {
-            shown: changes.shown.take(),
+            switched_on: changes.switched_on.take(),
             ..Changes::default()
         };
         if let Err(error) = self.save_together(&one) {
-            failures.push(format!("could not save which Vizlets are on: {error}"));
-            changes.shown = one.shown;
+            failures.push(format!(
+                "could not save which Vizlets and HoloFrames are on: {error}"
+            ));
+            changes.switched_on = one.switched_on;
         }
         let one = Changes {
             names: changes.names.take(),
@@ -468,6 +488,29 @@ impl Database {
         if let Err(error) = self.save_together(&one) {
             failures.push(format!("could not save the pictures on cards: {error}"));
             changes.pictures = one.pictures;
+        }
+        failures
+    }
+
+    /// The part of [`Database::save_apart`] for HoloFrames, after its Vizlets.
+    fn save_holoframes_apart(&mut self, changes: &mut Changes) -> Vec<String> {
+        let mut failures = Vec::new();
+        for (id, holoframe) in std::mem::take(&mut changes.holoframes) {
+            let one = Changes {
+                holoframes: HashMap::from([(id, holoframe.clone())]),
+                ..Changes::default()
+            };
+            let saved = self.save_together(&one);
+            // WHY: a Vizlet that could not be saved was left out of it. Once that one is saved, it is put in.
+            let mut vizlets = holoframe.vizlets().iter();
+            let is_whole = vizlets.all(|vizlet| !changes.vizlets.contains_key(vizlet));
+            if let Err(error) = &saved {
+                let name = &holoframe.name;
+                failures.push(format!("could not save the HoloFrame \"{name}\": {error}"));
+            }
+            if saved.is_err() || !is_whole {
+                changes.holoframes.insert(id, holoframe);
+            }
         }
         failures
     }
@@ -515,7 +558,8 @@ impl Changes {
         self.vizlets.len()
             + self.saved.len()
             + self.deleted.len()
-            + usize::from(self.shown.is_some())
+            + self.holoframes.len()
+            + usize::from(self.switched_on.is_some())
             + usize::from(self.names.is_some())
             + self.pictures.len()
     }

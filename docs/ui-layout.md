@@ -183,7 +183,7 @@ The main window has two views, switched at the top left: **Library** (the landin
 
 ## Library View
 
-> **Changed for 0.5** by [D60](DECISIONS.md#d60-the-start-screen). The three columns and the Vizlets are built (slice 27 of the [refactor brief](build-plan/refactor.md)), and so is the Library (slice 28); HoloFrames is empty until slice 31. What is below about HoloFrames follows [D113](DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them) (2026-12-31).
+> **Changed for 0.5** by [D60](DECISIONS.md#d60-the-start-screen). The three columns and the Vizlets are built (slice 27 of the [refactor brief](build-plan/refactor.md)), and so are the Library (slice 28) and the HoloFrames (slice 31a). What is below about HoloFrames follows [D113](DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them) (2026-12-31).
 
 The landing page, in three equal columns: Vizlets, HoloFrames, Library.
 
@@ -195,19 +195,27 @@ The landing page, in three equal columns: Vizlets, HoloFrames, Library.
 
 - **Picture:** what the Vizlet last drew. It is a still, taken when the Vizlet is switched off, when LIBRARY is opened and when StarVizion closes. It has the Glia's glows, edge fade and blurs too (Refactor slice 18c, [D70](DECISIONS.md#d70-glia-effects)).
 - **Badge** (top left): **ON** or **OFF**.
-- **"···"** (top right): **Rename…**, **Duplicate**, **Save to Library**, **Export…** and **Delete…**, which asks first. Rename turns the name into a field with the name selected: Enter or a click elsewhere keeps the new name, Escape keeps the old one.
+- **"···"** (top right): **Rename…**, **Duplicate**, **Save to Library**, **Export…** and **Delete…**, which asks first and names the HoloFrames the Vizlet is in. Rename turns the name into a field with the name selected: Enter or a click elsewhere keeps the new name, Escape keeps the old one.
 - **Play** (bottom right): switches the Vizlet's window on, or off when it is on.
 - **Name** along the bottom, cut short when it does not fit.
 
-A click selects a card, and EDITOR then opens that Vizlet. A double-click opens it at once. The card has no pencil, no tags and no word about a missing device: a double-click opens it, and Problems lists devices.
+A click selects a card, and EDITOR then opens that Vizlet. A double-click opens it at once. Dragging a card onto a HoloFrame puts the Vizlet in it. The card has no pencil, no tags and no word about a missing device: a double-click opens it, and Problems lists devices.
 
 Which Vizlets are on is in the database, and they come back on at the next start. A Vizlet set to open when StarVizion starts (a switch on the Vizlet node) opens at every start (*D49*). A new Vizlet is switched on when it is made; a duplicate is not.
 
 ### HoloFrames (middle)
 
-*Not built yet (Refactor slice 31).*
+*Built 2026-12-31 (Refactor slice 31a, [D113](DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them)), but for what is under "Not built yet".*
 
-One card per [HoloFrame](holoframes-and-persistence.md#holoframes), as a Vizlet has: **ON** or **OFF**, a play button that turns the whole group on or off, and its members as chips (× takes a Vizlet out of the group and does not delete it). Its trigger is set in [the HoloFrame Editor](#the-holoframe-editor). Several can be on at once. A HoloFrame is in the Library too, as Vizlets are. **Membership is set by drag-and-drop:** drag a Vizlet card onto a HoloFrame card to add it, or onto "+ New HoloFrame" to start a group with it. Dropping a Vizlet that is already a member does nothing. A Vizlet can be in several HoloFrames. Deleting a Vizlet that is in one says so in its warning, and then deletes it from its HoloFrames too. Header buttons: **Import**, **Export**, **+ New HoloFrame**.
+**+ New HoloFrame (or drop a Vizlet here)** at the top makes an empty one, or one with the Vizlet whose card is dropped on it. Below it is one wide card per [HoloFrame](holoframes-and-persistence.md#holoframes), by name:
+
+- **ON** or **OFF,** and a **play** button that turns the whole group on or off. Several can be on at once.
+- **Name,** and **"···"** with **Rename…** and **Delete…**, which asks first and does not delete the Vizlets.
+- **A chip for each Vizlet in it,** with a **×** that takes it out and does not delete it. An empty HoloFrame says "Drag Vizlets here".
+
+**Dragging a Vizlet's card onto a HoloFrame puts it in.** While it is dragged, every place that takes it is outlined, with a thicker line under the pointer. A HoloFrame that has it already is not outlined, and dropping it there does nothing. A Vizlet can be in several HoloFrames. A card from the Library is refused, with a message: it goes to Vizlets first.
+
+**Not built yet:** [the HoloFrame Editor](#the-holoframe-editor), where its trigger is set (31b); **Import…** beside the button at the top, and **Save to Library** and **Export…** in the "···" menu, as Vizlets have, with HoloFrames in the Library (31c).
 
 ### Library (right)
 
@@ -647,7 +655,7 @@ are the Synapse's own five and the properties switched on:*
 
 ### Vizlet Window Panel
 
-*For 0.5 this tab stays, in the folded right pane, and was completed on 2026-12-25 (Refactor 26). The list of HoloFrames waits for slice 31, and "When to show" until a plugin reports game modes. File name goes with the files (slice 3).*
+*For 0.5 this tab stays, in the folded right pane, and was completed on 2026-12-25 (Refactor 26). The list of HoloFrames waits for slice 31b, and "When to show" until a plugin reports game modes. File name goes with the files (slice 3).*
 
 The window itself (the same panel as in the Library):
 

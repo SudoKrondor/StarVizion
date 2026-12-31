@@ -1,11 +1,11 @@
-//! How a card looks and what is on every one: the LIBRARY's Vizlets (`library_view.rs`) and what
-//! is in the Library (`library_panel.rs`). A picture with things laid over it, and a name under it
-//! that can be typed anew.
+//! How a card looks and what is on every one: the LIBRARY's Vizlets (`library_view.rs`), what is in the
+//! Library (`library_panel.rs`) and, for some of it, the HoloFrames (`holoframe_cards.rs`). A picture with
+//! things laid over it, and a name under it that can be typed anew.
 
 use eframe::egui::{
-    self, Align2, Color32, CornerRadius, FontId, Id, Key, Pos2, Rect, Response, Role, Sense,
-    StrokeKind, TextureHandle, TextureId, Ui, UiBuilder, Vec2, WidgetInfo, epaint::RectShape, pos2,
-    vec2,
+    self, Align2, Color32, CornerRadius, CursorIcon, FontId, Id, Key, Pos2, Rect, Response, Role,
+    Sense, Shape, StrokeKind, TextureHandle, TextureId, Ui, UiBuilder, Vec2, WidgetInfo,
+    epaint::RectShape, pos2, vec2,
 };
 
 use crate::still::LONGEST_SIDE;
@@ -97,6 +97,41 @@ pub fn paint_round_button(ui: &Ui, button: &Response) {
         let ring = (2.0, theme::palette(ui.ctx()).hot);
         painter.circle_stroke(centre, RADIUS, ring);
     }
+}
+
+/// The round button that turns something on or off, with a triangle or a square on it.
+pub fn paint_play_button(ui: &Ui, button: &Response, is_on: bool) {
+    paint_round_button(ui, button);
+    let (centre, painter) = (button.rect.center(), ui.painter());
+    if is_on {
+        let stop = Rect::from_center_size(centre, Vec2::splat(9.0));
+        painter.rect_filled(stop, 0.0, POSTER.play_sign);
+    } else {
+        // WHY: a little to the right, where a triangle looks centred.
+        let corners = [vec2(-3.5, -6.0), vec2(6.5, 0.0), vec2(-3.5, 6.0)];
+        let corners = corners.map(|corner| centre + corner).to_vec();
+        let none = egui::Stroke::NONE;
+        painter.add(Shape::convex_polygon(corners, POSTER.play_sign, none));
+    }
+}
+
+/// The name of the card being dragged, at the pointer.
+pub fn paint_dragged(context: &egui::Context, name: &str) {
+    let Some(at) = context.input(|input| input.pointer.hover_pos()) else {
+        return;
+    };
+    context.set_cursor_icon(CursorIcon::Grabbing);
+    let layer = egui::LayerId::new(egui::Order::Tooltip, Id::unique("dragged_card"));
+    let painter = context.layer_painter(layer);
+    let font = FontId::proportional(13.0);
+    let words = painter.layout_no_wrap(name.to_owned(), font, POSTER.kind_words);
+    let corner: Pos2 = at + vec2(12.0, 4.0);
+    let padding = vec2(8.0, 4.0);
+    let behind = Rect::from_min_size(corner, words.size() + 2.0 * padding);
+    painter.rect_filled(behind, 4.0, POSTER.back);
+    let edge = (1.0, theme::palette(context).hot);
+    painter.rect_stroke(behind, 4.0, edge, egui::StrokeKind::Outside);
+    painter.galley(corner + padding, words, POSTER.kind_words);
 }
 
 /// A button on a card's picture, which its caller paints.

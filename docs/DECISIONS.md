@@ -4106,7 +4106,7 @@ In code: `crates/starvizion/src/axis_receptor.rs` and `crates/starvizion/src/gra
 
 ## D113. A HoloFrame turns its Vizlets on and off, and shows and hides them
 
-*Krondor and Alan, 2026-12-31 ([the main points of their discussion](decisions/HoloFrames-2026-12-31.md)). Not built yet; HoloFrames are Refactor slice 31.*
+*Krondor and Alan, 2026-12-31 ([the main points of their discussion](decisions/HoloFrames-2026-12-31.md)). HoloFrames are Refactor slice 31, in four parts. The first, 31a, is built (2026-12-31): making, filling, turning on and off, and deleting them.*
 
 **Two pairs of words**
 
@@ -4156,13 +4156,25 @@ In code: `crates/starvizion/src/axis_receptor.rs` and `crates/starvizion/src/gra
 - **A Vizlet in two HoloFrames that are on stays on until the last one is off.** Hiding goes the same way: all of them have to signal "hide", and it remains shown while one says "show".
 - **A HoloFrame has an editor of its own, the HoloFrame Editor.** It is similar to the Vizlet Editor, but the only things in it are the Vizlets and the plugins that have game state triggers. So that is where its trigger is set.
 
+**How the first part is built** (slice 31a; Krondor approved the picks, 2026-12-31)
+
+- **StarVizion remembers who turned each Vizlet on,** the user or a HoloFrame. A HoloFrame turned off turns off the Vizlets that the user did not turn on and that are in no other HoloFrame that is on.
+- **A Vizlet can be turned off by hand while its HoloFrame is on,** and the HoloFrame stays ON. If the user then turns that Vizlet on again, it is theirs and stays on when the HoloFrame goes off.
+- **A Vizlet put into a HoloFrame that is on goes on at once.** One taken out goes off, by the same rule as when the HoloFrame is turned off.
+- **Deleting a HoloFrame that is on turns it off first.**
+- **After a restart, HoloFrames that were on come back on,** as Vizlets do. A Vizlet set to open when StarVizion starts counts as turned on by the user.
+- **Undo takes back** making, renaming and deleting a HoloFrame, and putting a Vizlet in or taking it out, but not turning on or off. A deleted HoloFrame comes back off. A deleted Vizlet comes back into its HoloFrames in the same Undo, on or off as it was.
+- **Only the user's own Vizlets go into a HoloFrame.** A card from the Library dropped on the HoloFrames is refused, and the message says where it goes.
+- **Names** are unique among HoloFrames. A Vizlet may have the same name.
+
 **Open, with our pick**
 
 1. **What the HoloFrame Editor looks like.** *Pick: a tab in EDITOR with a graph, opened by a double-click on the HoloFrame's card. A Vizlet dropped on it joins the group, and a plugin's state is plugged into the HoloFrame's node. While no plugin has such a state, only Vizlets are offered.*
 2. **A Vizlet with a "When to show" of its own, in a HoloFrame with a trigger.** *Pick: the HoloFrame's rule wins, as the docs said before.*
 3. **Sounds of an invisible Vizlet.** *Pick: they play, as it is running.*
 4. **Which motions there are, and how long they take.** *Pick: fade, and sliding out to one of the four sides, with one time for both ways.*
-5. **After a restart.** *Pick: HoloFrames that were on come back on, as Vizlets do.*
+
+The fifth, what is on after a restart, was settled by Krondor on 2026-12-31 as we had picked: see "How the first part is built".
 
 **What is there already:** the user's Vizlets cannot have the same name, a window's title is its Vizlet's name, and it follows a new name. On Windows, OBS and Desktop+ in SteamVR capture a click-through window (Alan's tests, 2026-12-15, [D47](#d47-vizlet-windows-are-drawn-outside-eframe-on-starvizions-own-event-loop)).
 Two gaps: names that differ only in capitals count as different, and a Vizlet can be called "StarVizion", the title of the main window.

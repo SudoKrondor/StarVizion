@@ -4,7 +4,8 @@
 //! is locked; right-click gives Edit, Lock/Unlock and Close (`docs/ui-layout.md`, Live Vizlet
 //! Context Menu). A window redraws only when what it shows changed.
 //!
-//! Which Vizlets are shown is saved in the database, apart from the Vizlets (D77). A Vizlet set
+//! Which Vizlets are shown, and who turned each on, the user or a HoloFrame, is saved in the database,
+//! apart from the Vizlets (D77, D113). A Vizlet set
 //! to open when StarVizion starts is switched on at start as well (D49, `storage.rs`).
 //!
 //! The windows are not eframe's (D47): `own_window.rs` draws them on StarVizion's own event loop
@@ -24,7 +25,9 @@ use eframe::egui::{
 };
 
 use crate::own_window::{OwnWindowsLink, Wanted};
-use starvizion_model::{BlendMode, Library, Vizlet, VizletId, WindowPosition};
+use starvizion_model::{
+    BlendMode, Library, SwitchedOn, TurnedOnBy, Vizlet, VizletId, WindowPosition,
+};
 use starvizion_render::{Cut, Face, Layer, Part, TextFont};
 
 use crate::fonts::{self, SystemFonts};
@@ -46,10 +49,10 @@ pub enum WindowAction {
 }
 
 pub struct VizletWindows {
-    /// The Vizlets switched on, in the order they were switched on.
-    shown: Vec<VizletId>,
-    /// `shown` changed since it was last handed over to be saved.
-    shown_changed: bool,
+    /// The Vizlets and HoloFrames switched on.
+    on: SwitchedOn,
+    /// `on` changed since it was last handed over to be saved.
+    on_changed: bool,
     open: HashMap<VizletId, OpenWindow>,
     /// The windows `own_window.rs` should have open, and what each draws.
     own: OwnWindowsLink,
@@ -171,44 +174,54 @@ impl VizletWindows {
     /// With no Vizlet switched on.
     pub fn new(own: OwnWindowsLink, fonts: Arc<SystemFonts>) -> VizletWindows {
         VizletWindows {
-            shown: Vec::new(),
-            shown_changed: false,
+            on: SwitchedOn::default(),
+            on_changed: false,
             open: HashMap::new(),
             own,
             fonts,
         }
     }
 
-    /// Switches on the Vizlets that are on at start.
-    pub fn start_with(&mut self, shown: Vec<VizletId>) {
-        self.shown = shown;
+    /// Switches on what is on at start.
+    pub fn start_with(&mut self, on: SwitchedOn) {
+        self.on = on;
     }
 
     pub fn is_shown(&self, id: VizletId) -> bool {
-        self.shown.contains(&id)
+        self.on.vizlets().contains(&id)
     }
 
     /// The Vizlets switched on.
     pub fn shown(&self) -> &[VizletId] {
-        &self.shown
+        self.on.vizlets()
     }
 
-    /// The Vizlets switched on, if that changed since the last call: to be saved.
-    pub fn take_shown_changed(&mut self) -> Option<Vec<VizletId>> {
-        std::mem::take(&mut self.shown_changed).then(|| self.shown.clone())
+    /// The Vizlets and HoloFrames switched on.
+    pub fn on(&self) -> &SwitchedOn {
+        &self.on
     }
 
-    /// Switches a Vizlet's window on or off.
+    /// The Vizlets and HoloFrames switched on, if that changed since the last call: to be saved.
+    pub fn take_on_changed(&mut self) -> Option<SwitchedOn> {
+        std::mem::take(&mut self.on_changed).then(|| self.on.clone())
+    }
+
+    /// Switches a Vizlet's window on or off for the user.
     pub fn set_shown(&mut self, id: VizletId, shown: bool) {
-        if shown == self.is_shown(id) {
-            return;
-        }
-        if shown {
-            self.shown.push(id);
-        } else {
-            self.shown.retain(|&other| other != id);
-        }
-        self.shown_changed = true;
+        self.change_on(|on| {
+            if shown {
+                on.turn_on(id, TurnedOnBy::User);
+            } else {
+                on.turn_off(id);
+            }
+        });
+    }
+
+    /// Changes what is switched on.
+    pub fn change_on(&mut self, change: impl FnOnce(&mut SwitchedOn)) {
+        let before = self.on.clone();
+        change(&mut self.on);
+        self.on_changed |= self.on != before;
     }
 
     /// Hands each shown window what it should draw now, and asks it to redraw only if that
@@ -216,7 +229,7 @@ impl VizletWindows {
     /// were asked to redraw.
     pub fn update(&mut self, context: &egui::Context, library: &Library, runtime: &Runtime) -> u32 {
         let mut redrawn = 0;
-        let shown = &self.shown;
+        let shown = self.on.vizlets();
         self.open
             .retain(|id, _| shown.contains(id) && library.vizlet(*id).is_some());
         let mut own = HashMap::new();

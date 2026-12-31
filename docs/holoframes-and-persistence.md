@@ -2,7 +2,7 @@
 
 ## HoloFrames
 
-*Written anew 2026-12-31 after Krondor and Alan's discussion ([D113](DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them)), which also lists what is open and what is our reading. Not built yet: Refactor slice 31.*
+*Written anew 2026-12-31 after Krondor and Alan's discussion ([D113](DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them)), which also lists what is open and what is our reading. **Built so far** (Refactor slice 31a, 2026-12-31): making, filling, renaming, deleting and turning on and off. Not built yet: the HoloFrame Editor (31b), HoloFrames in the Library (31c), and visible and invisible (31d).*
 
 A **HoloFrame** is a named group of Vizlets that become visible and invisible together. Two pairs of words are used throughout:
 
@@ -16,6 +16,10 @@ A **HoloFrame** is a named group of Vizlets that become visible and invisible to
 
 **On and off:** the user starts a HoloFrame much as a Vizlet. That turns on every Vizlet in it, whatever each one's own settings say. Turning the HoloFrame off turns the Vizlets it started OFF, not invisible. One that was on before stays on, and one that is in another HoloFrame that is on stays on until the last of them is off.
 
+- A Vizlet can be turned off by hand while its HoloFrame is on. Turned on by hand again, it is the user's, and stays on when the HoloFrame goes off.
+- A Vizlet put into a HoloFrame that is on goes on at once. One taken out goes off, unless the user turned it on or another HoloFrame that is on has it.
+- HoloFrames that were on when StarVizion closed are on at the next start.
+
 **Visible and invisible:** while a HoloFrame is on, a state from a plugin can hide its Vizlets and show them again, for example hide them while the user is on the star map. How a Vizlet does that is its own affair: see [Showing and hiding](ui-layout.md#showing-and-hiding-never-closes-a-window). The HoloFrame only sets the state. Without a signal its Vizlets are visible **(ours)**.
 
 **Several at once:** any number of HoloFrames can be on, and none depends on another. Each follows its own trigger.
@@ -26,9 +30,9 @@ A **HoloFrame** is a named group of Vizlets that become visible and invisible to
 
 **In the Library:** a HoloFrame is there as Vizlets are ([UI Layout](ui-layout.md#library-view)).
 
-**Deleting a Vizlet** that is in a HoloFrame gives a warning. If the user agrees, it is deleted from its HoloFrames and from StarVizion.
+**Deleting a Vizlet** that is in a HoloFrame gives a warning. If the user agrees, it is deleted from its HoloFrames and from StarVizion. One Undo brings back both.
 
-**Deleting a HoloFrame** asks first and deletes only the group. Its Vizlets stay.
+**Deleting a HoloFrame** asks first and deletes only the group. Its Vizlets stay. One that is on is turned off first, and Undo brings it back off.
 
 **Storage:** in [the database](#the-database-05), not in files.
 

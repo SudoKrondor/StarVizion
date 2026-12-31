@@ -196,7 +196,7 @@ impl StarVizionApp {
             return;
         }
         let goes = match card.kind {
-            SavedKind::Vizlet => "Drop it on Vizlets.",
+            SavedKind::Vizlet => "Drop it on Vizlets. From there it can go into a HoloFrame.",
             _ => "It goes inside a Vizlet, in the EDITOR.",
         };
         let what = library_panel::what_it_is(card);

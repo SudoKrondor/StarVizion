@@ -358,6 +358,8 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/effects.rs` | `past_last_line`: what is new in a text whose beginning changed | 50a |
 | `crates/starvizion/src/graph_editor/canvas_row.rs`, `plugins.rs`, `synapse_rows.rs` | Items added by a click, `button_label`, the space before an item | 50a |
 | `crates/starvizion/src/graph_editor.rs` | `name_of_new_shape`: the name of a new Engram follows its shape | 50a |
+| `crates/model/src/holoframe.rs`, `switched_on.rs` | `HoloFrame`: a name and its Vizlets in order; `SwitchedOn`: which Vizlets and HoloFrames are on, who turned each Vizlet on (`TurnedOnBy`), and what goes off with a HoloFrame. `Library` has all HoloFrames | 31a |
+| `crates/starvizion/src/holoframe_cards.rs`, `app/holoframes.rs` | `HoloFrameCards`: the HoloFrames column, its cards and chips, and where a `DraggedVizlet` can be dropped; `HoloFrameAction` and what each does, with Undo. Its tests are in `app/tests/holoframes.rs` | 31a |
 
 ## Open questions
 
@@ -405,7 +407,7 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 | 13a | 38 Duplicate a node, then 39a Released and Pressed, then 39b When pressed, then 40a One look for many buttons, then 40b Each button its own place and shape, then 41 One drop zone, and Copies that fold, then 17d Gradient over the Vizlet, then 42a Save to Library in the node's menu, then 43a Triggers, then 43b A trigger only for some Super Chats, then 44a The Audio Engram, then 44b An event plays it, then 42b Copy to another Vizlet | | |
 | 14 | 34a Making a Cortex, then 34b The closed box, then 34c Copying a Cortex | 29 Templates | 37a Making backups, then 37b Putting back |
 | 15 | 35 Cortexes in the Library | 48 No NeuroNodes, then 47 A Synapse with a size and place of its own, then 49 A size that is one, then 50 A chat that shows at once, then 30 New from template, then 45 Turned text and 46 Text direction | 32a The Twitch plugin, then 32b Twitch live, then 32c Twitch Chat and Streaming Chat |
-| 16 | 31 HoloFrames | 36 Export and import | |
+| 16 | 31a HoloFrames: made, filled, on and off, then 31b The HoloFrame Editor, then 31c HoloFrames in the Library, then 31d Visible and invisible | 36 Export and import | |
 
 **Only when running a row side by side:**
 
@@ -423,6 +425,15 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-31, slice 31 split into 31a to 31d (Krondor), and 31a built. Krondor approved the sources, five picks and our pick for after a restart, all in [D113](../DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them) under "How the first part is built". fmt, clippy and all tests pass, but for those that are ignored, which need a graphics card, the internet or measure.
+  - **To check by hand** (Krondor on Linux, Alan on Windows): how the cards and chips look in every theme and with long names; dragging a card with the mouse, also while the Vizlets are scrolled; that the windows open where they were and close.
+  - "Done when", by tests: the rules in `crates/model/src/switched_on.rs`, the database in `crates/model/tests/database.rs`, and the whole app with clicks and drags in `app/tests/holoframes.rs`.
+  - **An older build cannot open this database** (layout 40). A Vizlet that was on in an older one counts as turned on by the user.
+  - **What is on is one thing now,** `SwitchedOn`, in place of a list of Vizlets. `VizletWindows::set_shown` is the user's; anything else that turns something on or off goes through `VizletWindows::change_on`.
+  - **For 31b:** a click on a HoloFrame's card does nothing yet, and nothing says it is selected. Four points in D113 are still open: the first two, what the editor looks like and which rule wins, belong to 31b, and the last two, sounds and motions, to 31d.
+  - **For 31c:** putting everything back from a backup brings the HoloFrames too, but they are not in the list of single things to put back. A Vizlet put back by itself is in no HoloFrame.
+  - **Next is 31b.**
 
 - 2026-12-31, slice 46 built. Krondor approved the sources and five picks, all in [D107](../DECISIONS.md#d107-text-has-a-direction-of-its-own) under "How it is built". fmt, clippy and all tests pass, but for those that are ignored, which need a graphics card, the internet or measure.
   - **To check by hand:** Direction and Pivot Y together on a vertical Text, which is what Krondor and Alan decide the pivot on; how sharp turned and upright letters are on Linux (Krondor) and on Windows (Alan); the five pictures in every theme.
@@ -3722,11 +3733,13 @@ How it works is under "How an event plays it" in [D105](../DECISIONS.md#d105-a-s
 **Done when:** picking a template opens the user's own copy in the editor.
 **Depends on:** 29.
 
-#### 31. HoloFrames: **next** (in 0.5 since 2026-12-26, D84; talked through 2026-12-31, D113)
+#### 31. HoloFrames: split into 31a to 31d (in 0.5 since 2026-12-26, D84; talked through 2026-12-31, D113)
 
 *Krondor and Alan had the talk this slice waited for ([D113](../DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them), [its main points](../decisions/HoloFrames-2026-12-31.md)). ON and OFF mean running or not. Visible and invisible are about a Vizlet that is running.*
 
-**Today:** not built (Model 3). The HoloFrames column is there and empty. A Vizlet is ON or OFF only; "When to show" is saved with a Vizlet, but nothing reads it.
+*Split by Krondor, 2026-12-31, as too big for one session. "Must keep working" holds for all four parts.*
+
+**Before 31a:** not built (Model 3). The HoloFrames column was there and empty. A Vizlet is ON or OFF only; "When to show" is saved with a Vizlet, but nothing reads it.
 **Produces:**
 - **HoloFrames:** making one, also by dragging its card from the Library onto the HoloFrames column; dragging Vizlets into it; turning it on and off, which turns its Vizlets on and off; its card in the Library, as Vizlets have; one or two HoloFrame templates; its export and import.
 - **The HoloFrame Editor** (Krondor, 2026-12-31): similar to the Vizlet Editor, with only the Vizlets and the plugins that have game state triggers in it. The trigger is set there.
@@ -3741,13 +3754,37 @@ How it works is under "How an event plays it" in [D105](../DECISIONS.md#d105-a-s
 **Depends on:** 27, 29. No other slice waits for it. In round 16 **(ours)**.
 
 **For the plan of this slice:**
-- **Settle first** the five open points in D113, each with our pick. The first, what the HoloFrame Editor looks like, changes what is built the most.
-- **What started a Vizlet has to be known:** the user, or which HoloFrames. It goes off with the last HoloFrame only if the user did not start it.
-- **It is large. Our idea is four parts:** 31a the card, on and off, members, the delete warning and Undo; 31b the HoloFrame Editor with its Vizlets; 31c the Library, templates, export and putting back; 31d invisible Vizlets, their animation, and a plugin's state in the HoloFrame Editor.
+- **Settle first** the open points in D113 that belong to the part, each with our pick.
 - **No plugin sends a state yet,** so 31d needs a way to try it, such as a Try button **(ours)**. `starvizion-provider-api` is public and is changed only by adding to it.
 - **Window titles:** names that differ only in capitals count as different (`checked_name` in `crates/model/src/name.rs`), and a Vizlet can be called "StarVizion" as the main window is.
 - **Export** needs a file with several Vizlets. `check_about` and `read_only_item` in `exported.rs` refuse more than one item today.
 - **To check by hand:** an invisible Vizlet in OBS and Desktop+ on Windows (Alan), and in OBS on Linux (Krondor).
+
+##### 31a. HoloFrames made, filled, turned on and off: **built** 2026-12-31, to be checked by hand
+
+**Produces:** the HoloFrames column: + New HoloFrame, a card for each with its Vizlets as chips, dragging Vizlets in, renaming and deleting, on and off; the names of its HoloFrames in the question before a Vizlet is deleted; Undo; and what was on is on again after a restart.
+**Done when:** as in 31, for what is in this part.
+**Depends on:** 27.
+
+##### 31b. The HoloFrame Editor: **next**
+
+**Produces:** an editor for a HoloFrame, with its Vizlets in it, and "Member of" with the list of HoloFrames in the Vizlet Window tab. No plugin has a game state yet, so there is no trigger to set until 31d.
+**Settle first:** points 1 and 2 in D113.
+**Done when:** a double-click on a HoloFrame's card opens its editor, a Vizlet put in or taken out there is so on the card too, and the same in the Vizlet Window tab; each is one Undo.
+**Depends on:** 31a.
+
+##### 31c. HoloFrames in the Library
+
+**Produces:** a HoloFrame saved to the Library and used from there, one or two templates, export and import, and one put back by itself from a backup.
+**Done when:** a template makes the HoloFrame and its Vizlets, and an exported one is the same on another computer.
+**Depends on:** 31a, 29, 36.
+
+##### 31d. Visible and invisible
+
+**Produces:** a Vizlet that is invisible while it runs, its fade or motion, a state from a plugin with a way to try it, and window titles that cannot be the same.
+**Settle first:** points 3 and 4 in D113.
+**Done when:** as in 31, for a state that shows and hides.
+**Depends on:** 31b.
 
 #### 32. Twitch, and combined streaming chat: split in three (in 0.5 since 2026-12-26, D84; round 15)
 
@@ -3905,9 +3942,10 @@ the first release the database may also be thrown away, and the hand-off note th
 | Table | One row is |
 |---|---|
 | `about`, `upgrades` | The StarVizion that wrote it and its layout number; one script that has run |
-| `items` | One Vizlet, or one thing in the Library: a Vizlet, a Cortex with its nodes, or a node by itself, which is an item with one node; or one template, with its description. `about` has the number of the set of templates |
+| `items` | One Vizlet, one HoloFrame, or one thing in the Library: a Vizlet, a Cortex with its nodes, or a node by itself, which is an item with one node; or one template, with its description. `about` has the number of the set of templates |
 | `vizlets`, `vizlet_tags`, `vizlet_modes`, `windows` | What a Vizlet has besides its graph |
-| `shown_vizlets` | One Vizlet that is on |
+| `shown_vizlets` | One Vizlet that is on, and whether the user turned it on |
+| `holoframes`, `holoframe_vizlets` | One HoloFrame and whether it is on; one Vizlet in it |
 | `pictures` | The still picture on the card of one Vizlet, or of one thing in the Library, a PNG |
 | `nodes` | One node: its kind, name and place, its place among the layers, its Cortex |
 | `folded_sections` | One folded section of a node |
@@ -3927,7 +3965,6 @@ the first release the database may also be thrown away, and the hand-off note th
 - **A new kind of node** gets its own table, a word in `nodes.kind`, and a branch in `database/read.rs` and
   `database/write.rs`. A new setting is a new column. A new section that folds is a word. The compiler points out an enum value without a word
   (`database/words.rs`).
-- **Not there yet,** each added by the slice that needs it: HoloFrames (31).
 
 #### How export uses this later (slice 36)
 

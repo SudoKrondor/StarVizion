@@ -7,7 +7,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-// WHY: seven ids with the same shape but different meanings; a macro keeps them identical without
+// WHY: several ids with the same shape but different meanings; a macro keeps them identical without
 // letting one be passed where another is expected.
 macro_rules! item_id {
     ($(#[$doc:meta])* $name:ident) => {
@@ -52,13 +52,23 @@ item_id!(
     VizletId
 );
 item_id!(
-    /// The id of an item in the database: a Vizlet, or something in the User Library. A Vizlet's
-    /// is its [`VizletId`].
+    /// A HoloFrame's id.
+    HoloFrameId
+);
+item_id!(
+    /// The id of an item in the database: a Vizlet, a HoloFrame, or something in the User Library.
+    /// A Vizlet's is its [`VizletId`], and a HoloFrame's its [`HoloFrameId`].
     ItemId
 );
 
 impl From<VizletId> for ItemId {
     fn from(id: VizletId) -> ItemId {
+        ItemId(id.0)
+    }
+}
+
+impl From<HoloFrameId> for ItemId {
+    fn from(id: HoloFrameId) -> ItemId {
         ItemId(id.0)
     }
 }

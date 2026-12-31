@@ -9,6 +9,7 @@
 //! [`eframe::App::logic`], which runs even while the main window is minimised; a window is
 //! redrawn only when what it shows changed.
 
+mod holoframes;
 mod put_back;
 mod share;
 mod user_library;
@@ -26,7 +27,7 @@ use egui_winit::winit::window::Window;
 use starvizion_input::InputThread;
 use starvizion_model::{
     Autosave, Database, DatabaseError, DeviceIdentity, Item, ItemId, Library, Loaded, SaveStatus,
-    UserLibrary, Vizlet, VizletId, WholeVizlet, WindowPosition,
+    TurnedOnBy, UserLibrary, Vizlet, VizletId, WholeVizlet, WindowPosition,
 };
 use tracing::Level;
 
@@ -109,8 +110,8 @@ pub struct StarVizionApp {
     gestures: Gestures,
     /// The revision of the names the history has.
     names_in_history: u64,
-    /// The deleted Vizlets that were on: one brought back is on again.
-    on_when_deleted: HashSet<VizletId>,
+    /// The deleted Vizlets that were on, and who had turned them on: one brought back is on again.
+    on_when_deleted: HashMap<VizletId, TurnedOnBy>,
     /// What could not be read of the Vizlets in use.
     load_problems: HashMap<VizletId, Vec<Problem>>,
     name_problems: Vec<Problem>,
@@ -266,7 +267,7 @@ impl StarVizionApp {
             history: History::default(),
             gestures: Gestures::default(),
             names_in_history: 0,
-            on_when_deleted: HashSet::new(),
+            on_when_deleted: HashMap::new(),
             load_problems: HashMap::new(),
             name_problems: Vec::new(),
             graph_editor: GraphEditor::default(),
@@ -319,7 +320,7 @@ impl StarVizionApp {
                     saved,
                     templates,
                     autosave,
-                    shown,
+                    on,
                     names,
                     problems,
                     name_problems,
@@ -329,7 +330,7 @@ impl StarVizionApp {
                 self.library_panel.set_template_vizlets(templates);
                 self.autosave = Ok(autosave);
                 self.backups.started(self.settings.settings().backups_kept);
-                self.windows.start_with(shown);
+                self.windows.start_with(on);
                 self.names = DeviceNames::new(names);
                 self.load_problems = problems;
                 self.name_problems = name_problems;
@@ -351,10 +352,12 @@ impl StarVizionApp {
         }
     }
 
-    /// Whether there is anything for a backup: a Vizlet, something in the User Library or a name for a device.
+    /// Whether there is anything for a backup: a Vizlet, a HoloFrame, something in the User Library or a name for
+    /// a device.
     fn has_something_of_the_users(&self) -> bool {
         let mut devices = self.names.all().iter();
         self.library.vizlet_names().next().is_some()
+            || self.library.holoframes().next().is_some()
             || !self.user_library.saved().is_empty()
             || devices.any(|device| !device.name.is_empty() || !device.signals.is_empty())
     }
@@ -532,15 +535,15 @@ impl StarVizionApp {
         }
     }
 
-    /// Hands which Vizlets are on, and the names of devices, over to be saved if they changed.
+    /// Hands which Vizlets and HoloFrames are on, and the names of devices, over to be saved if they changed.
     fn save_shown_and_names(&mut self) {
-        let shown = self.windows.take_shown_changed();
+        let on = self.windows.take_on_changed();
         let names = self.names.take_changed();
         let Ok(autosave) = &self.autosave else {
             return;
         };
-        if let Some(shown) = shown {
-            autosave.shown_changed(shown);
+        if let Some(on) = on {
+            autosave.switched_on_changed(on);
         }
         if let Some(names) = names {
             autosave.names_changed(names);
@@ -613,8 +616,8 @@ impl StarVizionApp {
         }
     }
 
-    /// Deletes a Vizlet, now or as soon as it is loaded. One that cannot be read is deleted too,
-    /// and Undo cannot bring that one back.
+    /// Deletes a Vizlet, also out of its HoloFrames, now or as soon as it is loaded. One that cannot be read is
+    /// deleted too, and Undo cannot bring that one back.
     fn delete_vizlet(&mut self, id: VizletId) {
         let loaded = self.library.vizlet(id).is_some();
         let can_load = self.autosave.is_ok()
@@ -625,6 +628,7 @@ impl StarVizionApp {
             return;
         }
         self.remove_vizlet(id);
+        self.leave_holoframes(id, loaded);
         tracing::info!("Vizlet deleted");
         if loaded {
             self.history.changed(id, None, self.gestures.now());
@@ -634,8 +638,8 @@ impl StarVizionApp {
     /// Takes a Vizlet away: its window closes, its tab closes, and it goes from the database with
     /// everything in it.
     fn remove_vizlet(&mut self, id: VizletId) {
-        if self.windows.is_shown(id) {
-            self.on_when_deleted.insert(id);
+        if let Some(by) = self.windows.on().turned_on_by(id) {
+            self.on_when_deleted.insert(id, by);
         }
         self.switch(id, false);
         let autosave = self.autosave.as_ref().ok();
@@ -666,12 +670,22 @@ impl StarVizionApp {
         for (id, saved) in restored.saved {
             self.put_back_saved(id, saved);
         }
+        let mut brought_back = HashSet::new();
         for (id, vizlet) in restored.vizlets {
+            if !self.library.has_vizlet(id) {
+                brought_back.insert(id);
+            }
             match vizlet {
                 Some(vizlet) => self.put_back(vizlet),
                 None => self.remove_vizlet(id),
             }
         }
+        // WHY: after the Vizlets, so one brought back is there to be in them.
+        for (id, holoframe) in restored.holoframes {
+            self.put_back_holoframe(id, holoframe, &brought_back);
+        }
+        // WHY: the HoloFrame that had turned on a Vizlet now brought back may be off by now.
+        self.turn_off_what_nothing_keeps_on();
     }
 
     /// Puts a Vizlet back as it was, or brings back a deleted one: on, if it was on. Its tab comes
@@ -691,8 +705,8 @@ impl StarVizionApp {
         if was_deleted {
             self.card_pictures.restored(id, self.autosave.as_ref().ok());
             self.library_view.select(id);
-            if self.on_when_deleted.remove(&id) {
-                self.windows.set_shown(id, true);
+            if let Some(by) = self.on_when_deleted.remove(&id) {
+                self.windows.change_on(|on| on.turn_on(id, by));
             }
         }
     }
@@ -836,6 +850,7 @@ impl StarVizionApp {
             Some(LibraryAction::Import) => self.exchange.choose_files(exchange::Place::Vizlets),
             Some(LibraryAction::Panel(action)) => self.panel_action(action),
             Some(LibraryAction::Dropped(card, column)) => self.dropped_on(&card, column),
+            Some(LibraryAction::HoloFrame(action)) => self.holoframe_action(action),
             None => {}
         }
     }
@@ -1646,6 +1661,8 @@ fn level_colour(ui: &Ui, level: Level) -> Color32 {
 
 #[cfg(test)]
 mod tests {
+    mod holoframes;
+
     use eframe::App as _;
     use eframe::egui::{Event, Id, PointerButton, Pos2, RawInput, Rect, Shape, pos2, vec2};
     use starvizion_model::{
@@ -1659,6 +1676,7 @@ mod tests {
     use crate::engram_rows::{self, Place};
     use crate::graph_editor::{engram_editor, grip_id, place_synapse, synapse_editor};
     use crate::graph_view::Source;
+    use crate::holoframe_cards::HoloFrameAction;
     use crate::library_panel::PanelAction;
     use crate::settings_file::tests::Folder;
     use crate::synapse_rows;
@@ -3284,8 +3302,16 @@ mod tests {
         let mut bench = Bench::new("app-put-back-all");
         let id = bench.vizlet();
         bench.rename(id, "Before");
+        let make = HoloFrameAction::New(Some(id));
+        bench.app.holoframe_action(make);
+        let racing = bench.app.library.holoframes().next().unwrap().clone();
+        let turn_on = HoloFrameAction::Switch(racing.id(), true);
+        bench.app.holoframe_action(turn_on);
+        bench.frame(Vec::new());
         bench.look_into_a_new_backup();
         bench.click("Close");
+        let delete = HoloFrameAction::Delete(racing.id());
+        bench.app.holoframe_action(delete);
         let since = bench.vizlet();
         bench.rename(id, "After");
 
@@ -3303,6 +3329,8 @@ mod tests {
             assert_eq!(bench.name(id).as_deref(), Some("Before"));
             assert!(!bench.app.library.has_vizlet(since));
             assert_eq!(bench.app.windows.shown(), [id], "as it was on then");
+            assert_eq!(bench.app.library.holoframe(racing.id()), Some(&racing));
+            assert!(bench.app.windows.on().has_holoframe(racing.id()));
             let open: Vec<VizletId> = bench.app.graph_editor.open_vizlets().collect();
             assert_eq!(open, [id]);
         };

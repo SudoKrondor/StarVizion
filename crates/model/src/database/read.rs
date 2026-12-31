@@ -1,4 +1,4 @@
-//! Reading what is saved: the list of Vizlets, which are on, and one Vizlet with every part of
+//! Reading what is saved: the list of Vizlets, the HoloFrames, which of them are on, and one Vizlet with every part of
 //! it.
 
 use std::collections::{BTreeSet, HashSet};
@@ -9,7 +9,7 @@ use rusqlite::{Connection, OptionalExtension as _, Params, Row, params};
 use uuid::Uuid;
 
 use super::words::{self, Word};
-use super::write::{FIXED, GLIA, KINESIS, OLD_SIGNAL, PIN, PLUGIN, TRIGGER};
+use super::write::{FIXED, GLIA, HOLOFRAME, KINESIS, OLD_SIGNAL, PIN, PLUGIN, TRIGGER};
 use super::{DatabaseError, ReadSaved, ReadVizlet, RowError, unknown_word, word};
 use crate::engram::StoredEngram;
 use crate::graph::{Cortex, CortexId, NodeId};
@@ -19,12 +19,13 @@ use crate::synapse::{Copies, PinId};
 use crate::{
     Anchor, Area, Audio, CUSTOM_PRESET, CaptureBackground, Coordinate, Custom, DeviceIdentity,
     DeviceNode, Endpoint, Engram, EngramId, GameModeId, Glia, GliaId, Gradient, GradientStop,
-    Graph, GraphPosition, GraphSize, Grid, ItemId, Join, Kinesis, KinesisId, Length, Library, Line,
-    Local, Look, ModeVisibility, Node, NodeKind, Part, PartCounts, Path, PluginNode, Point, Port,
-    Rgba, RowInput, Saved, SavedCortex, SavedKind, SavedPlugin, SavedSummary, Setting,
-    SettingValue, Shape, SignalKind, SignalNaming, Size, SizeLock, Slots, SoundFile, Synapse,
-    SynapseId, TemplateSummary, Text, ValueInput, Vizlet, VizletId, VizletSummary, WholeCortex,
-    WholeVizlet, WindowPosition, WindowSettings, WindowSize, Wire,
+    Graph, GraphPosition, GraphSize, Grid, HoloFrame, HoloFrameId, ItemId, Join, Kinesis,
+    KinesisId, Length, Library, Line, Local, Look, ModeVisibility, Node, NodeKind, Part,
+    PartCounts, Path, PluginNode, Point, Port, Rgba, RowInput, Saved, SavedCortex, SavedKind,
+    SavedPlugin, SavedSummary, Setting, SettingValue, Shape, SignalKind, SignalNaming, Size,
+    SizeLock, Slots, SoundFile, SwitchedOn, Synapse, SynapseId, TemplateSummary, Text, TurnedOnBy,
+    ValueInput, Vizlet, VizletId, VizletSummary, WholeCortex, WholeVizlet, WindowPosition,
+    WindowSettings, WindowSize, Wire,
 };
 
 pub(super) fn summaries(connection: &Connection) -> Result<Vec<VizletSummary>, RowError> {
@@ -39,9 +40,44 @@ pub(super) fn summaries(connection: &Connection) -> Result<Vec<VizletSummary>, R
     })
 }
 
-pub(super) fn shown(connection: &Connection) -> Result<Vec<VizletId>, RowError> {
-    let query = "SELECT item_id FROM shown_vizlets ORDER BY position";
-    list(connection, query, [], |row| Ok(VizletId(uuid(row, 0)?)))
+/// Every HoloFrame, by name.
+pub(super) fn holoframes(connection: &Connection) -> Result<Vec<HoloFrame>, RowError> {
+    let query = "SELECT id, name FROM items WHERE section = 'mine' AND kind = ?1 ORDER BY name";
+    let mut holoframes = list(connection, query, [HOLOFRAME], |row| {
+        let name: String = row.get(1)?;
+        let mut holoframe = HoloFrame::new(&name);
+        holoframe.id = HoloFrameId(uuid(row, 0)?);
+        Ok(holoframe)
+    })?;
+    let query = "SELECT vizlet FROM holoframe_vizlets WHERE item_id = ?1 ORDER BY position";
+    for holoframe in &mut holoframes {
+        let id = holoframe.id.to_string();
+        for vizlet in list(connection, query, [id], |row| uuid(row, 0))? {
+            holoframe.put_in(VizletId(vizlet));
+        }
+    }
+    Ok(holoframes)
+}
+
+pub(super) fn switched_on(connection: &Connection) -> Result<SwitchedOn, RowError> {
+    let mut on = SwitchedOn::default();
+    let query = "SELECT item_id, by_user FROM shown_vizlets ORDER BY position";
+    let vizlets = list(connection, query, [], |row| {
+        let by = if row.get(1)? {
+            TurnedOnBy::User
+        } else {
+            TurnedOnBy::HoloFrame
+        };
+        Ok((VizletId(uuid(row, 0)?), by))
+    })?;
+    for (vizlet, by) in vizlets {
+        on.turn_on(vizlet, by);
+    }
+    let query = "SELECT item_id FROM holoframes WHERE is_on = 1";
+    for id in list(connection, query, [], |row| uuid(row, 0))? {
+        on.mark_holoframe_on(HoloFrameId(id));
+    }
+    Ok(on)
 }
 
 /// Everything in the User Library, by name.

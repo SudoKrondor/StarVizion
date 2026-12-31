@@ -3,16 +3,16 @@
 //! (`card_pictures.rs`): its play button switches its window on or off, a click selects it, a
 //! double-click opens it in the Editor, and its "···" menu renames, duplicates, saves, exports or
 //! deletes it. A Vizlet card dragged from the Library (`library_panel.rs`) onto the Vizlets makes one
-//! there. HoloFrames is empty until it is built (Refactor slice 31).
+//! there. The HoloFrames in the middle are in `holoframe_cards.rs`; a Vizlet's card dragged there goes into one.
 
 use eframe::egui::{
-    self, Id, Rect, Response, Role, Sense, Shape, StrokeKind, TextureHandle, Ui, Vec2, WidgetInfo,
-    vec2,
+    self, Id, Rect, Response, Role, Sense, StrokeKind, TextureHandle, Ui, Vec2, WidgetInfo, vec2,
 };
 use starvizion_model::{Library, SavedKind, SavedSummary, UserLibrary, VizletId};
 
 use crate::card::{self, CARD, GAP, NAME, Renaming};
 use crate::card_pictures::{PictureOf, Shown};
+use crate::holoframe_cards::{DraggedVizlet, HoloFrameAction, HoloFrameCards};
 use crate::library_panel::{LibraryPanel, PanelAction};
 use crate::theme::{self, POSTER};
 use crate::vizlet_windows::VizletWindows;
@@ -42,6 +42,8 @@ pub enum LibraryAction {
     Panel(PanelAction),
     /// A card from the Library was dropped on this column.
     Dropped(SavedSummary, Column),
+    /// Something in the HoloFrames column.
+    HoloFrame(HoloFrameAction),
 }
 
 /// A column that a card from the Library can be dropped on.
@@ -77,6 +79,7 @@ pub struct LibraryView {
     done: Option<String>,
     /// The Vizlet the user is asked about deleting.
     deleting: Option<VizletId>,
+    pub holoframes: HoloFrameCards,
 }
 
 impl LibraryView {
@@ -139,8 +142,11 @@ impl LibraryView {
         let frame = egui::Frame::side_top_panel(ui.style());
         let holoframes = egui::CentralPanel::default().frame(frame).show(ui, |ui| {
             heading(ui, "HoloFrames");
-            ui.weak("No HoloFrames yet.");
+            self.holoframes.show(ui, library, windows.on())
         });
+        if let Some(dragged) = egui::DragAndDrop::payload::<DraggedVizlet>(ui.ctx()) {
+            card::paint_dragged(ui.ctx(), &dragged.name);
+        }
         let columns = [
             (Column::Vizlets, vizlets.response.rect),
             (Column::HoloFrames, holoframes.response.rect),
@@ -148,6 +154,7 @@ impl LibraryView {
         self.ask_about_deleting(ui, library)
             .or(vizlets.inner)
             .or(in_panel.map(LibraryAction::Panel))
+            .or(holoframes.inner.map(LibraryAction::HoloFrame))
             .or_else(|| dropped(ui, columns))
     }
 
@@ -207,7 +214,10 @@ impl LibraryView {
     }
 
     fn card(&mut self, ui: &mut Ui, library: &Library, card: &Card<'_>) -> Option<LibraryAction> {
-        let (rect, response) = ui.allocate_exact_size(vec2(CARD, CARD + NAME), Sense::click());
+        let (rect, _) = ui.allocate_exact_size(vec2(CARD, CARD + NAME), Sense::hover());
+        // WHY: an id of its own, so a card scrolled out of view while it is dragged stays dragged.
+        let id_of_card = Id::unique(("vizlet_card", card.id));
+        let response = ui.interact(rect, id_of_card, Sense::click_and_drag());
         response.widget_info(|| WidgetInfo::selected(Role::Button, true, card.selected, card.name));
         let poster = Rect::from_min_size(rect.min, Vec2::splat(CARD));
         card::paint(ui, rect, poster, card.picture.as_ref(), card.selected);
@@ -218,10 +228,16 @@ impl LibraryView {
         };
         card::paint_badge(ui, poster, word, colour, POSTER.badge);
         let mut action = self.name(ui, library, card, rect.with_min_y(poster.bottom()));
+        if response.drag_started() {
+            let (id, name) = (card.id, card.name.to_owned());
+            egui::DragAndDrop::set_payload(ui.ctx(), DraggedVizlet { id, name });
+        }
         let clicked = response.clicked();
         let opened = response.double_clicked();
         // WHY: before the buttons on the card, whose own hints are then the ones to show.
-        response.on_hover_text("Double-click to open it in the Editor");
+        response.on_hover_text(
+            "Double-click to open it in the Editor. Drag it onto a HoloFrame to put it in.",
+        );
         if opened {
             self.selected = Some(card.id);
             action = Some(LibraryAction::Open(card.id));
@@ -279,20 +295,38 @@ impl LibraryView {
     /// The question before a Vizlet is deleted, while it is open.
     fn ask_about_deleting(&mut self, ui: &mut Ui, library: &Library) -> Option<LibraryAction> {
         let id = self.deleting?;
-        let name = library.vizlet_names().find(|&(other, _)| other == id);
-        let Some((_, name)) = name else {
+        let Some(name) = library.vizlet_name(id) else {
             self.deleting = None;
             return None;
         };
         let text = format!(
             "Are you sure? \"{name}\" is deleted, with everything in it, and its window closes. \
-             Undo brings it back until StarVizion closes."
+             {}Undo brings it back until StarVizion closes.",
+            in_holoframes(library, id)
         );
         let title = "Delete this Vizlet?";
         let confirmed = card::confirm_delete(ui, "library_delete_vizlet_modal", title, &text)?;
         self.deleting = None;
         confirmed.then_some(LibraryAction::Delete(id))
     }
+}
+
+/// Which HoloFrames a Vizlet that is to be deleted is in, for the question before that; nothing if it is in none.
+fn in_holoframes(library: &Library, vizlet: VizletId) -> String {
+    let with_it = library.holoframes().filter(|it| it.has(vizlet));
+    let mut names: Vec<&str> = with_it.map(|it| it.name.as_str()).collect();
+    names.sort_unstable();
+    let mut names: Vec<String> = names.iter().map(|name| format!("\"{name}\"")).collect();
+    let Some(last) = names.pop() else {
+        return String::new();
+    };
+    if names.is_empty() {
+        return format!("It is also taken out of the HoloFrame {last}. ");
+    }
+    format!(
+        "It is also taken out of the HoloFrames {} and {last}. ",
+        names.join(", ")
+    )
 }
 
 fn heading(ui: &mut Ui, title: &str) {
@@ -334,18 +368,7 @@ fn play_button(ui: &Ui, poster: Rect, card: &Card<'_>) -> Response {
     };
     let id = Id::unique(("vizlet_play", card.id));
     let button = card::button_over(ui, card::round_button_rect(poster), id, hint);
-    card::paint_round_button(ui, &button);
-    let (centre, painter) = (button.rect.center(), ui.painter());
-    if card.on {
-        let stop = Rect::from_center_size(centre, Vec2::splat(9.0));
-        painter.rect_filled(stop, 0.0, POSTER.play_sign);
-    } else {
-        // WHY: a little to the right, where a triangle looks centred.
-        let corners = [vec2(-3.5, -6.0), vec2(6.5, 0.0), vec2(-3.5, 6.0)];
-        let corners = corners.map(|corner| centre + corner).to_vec();
-        let none = egui::Stroke::NONE;
-        painter.add(Shape::convex_polygon(corners, POSTER.play_sign, none));
-    }
+    card::paint_play_button(ui, &button, card.on);
     button
 }
 

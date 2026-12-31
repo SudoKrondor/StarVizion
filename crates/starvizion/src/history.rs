@@ -13,7 +13,9 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use eframe::egui::Id;
-use starvizion_model::{DeviceNaming, ItemId, Saved, VizletId, WholeVizlet};
+use starvizion_model::{
+    DeviceNaming, HoloFrame, HoloFrameId, ItemId, Saved, VizletId, WholeVizlet,
+};
 
 /// How many steps are kept. The oldest go first.
 const KEPT: usize = 500;
@@ -35,23 +37,18 @@ pub struct History {
 /// One thing the user did.
 #[derive(Default)]
 struct Step {
-    vizlets: Vec<VizletChange>,
-    saved: Vec<SavedChange>,
+    vizlets: Vec<Change<VizletId, WholeVizlet>>,
+    saved: Vec<Change<ItemId, Saved>>,
+    holoframes: Vec<Change<HoloFrameId, HoloFrame>>,
     names: Option<NamesChange>,
 }
 
-/// A Vizlet before and after a step; `None` where there was none.
-struct VizletChange {
-    id: VizletId,
-    before: Option<Arc<WholeVizlet>>,
-    after: Option<Arc<WholeVizlet>>,
-}
-
-/// Something in the User Library before and after a step; `None` where there was none.
-struct SavedChange {
-    id: ItemId,
-    before: Option<Arc<Saved>>,
-    after: Option<Arc<Saved>>,
+/// A Vizlet, a HoloFrame or something in the User Library before and after a step; `None` where there was
+/// none.
+struct Change<I, T> {
+    id: I,
+    before: Option<Arc<T>>,
+    after: Option<Arc<T>>,
 }
 
 struct NamesChange {
@@ -66,6 +63,8 @@ pub struct Restored {
     pub vizlets: Vec<(VizletId, Option<WholeVizlet>)>,
     /// The same of each thing in the User Library.
     pub saved: Vec<(ItemId, Option<Saved>)>,
+    /// The same of each HoloFrame. A Vizlet in one that is to come back is among `vizlets`.
+    pub holoframes: Vec<(HoloFrameId, Option<HoloFrame>)>,
     pub names: Option<Vec<DeviceNaming>>,
 }
 
@@ -97,15 +96,7 @@ impl History {
         if same(before.as_deref(), now.as_deref()) {
             return;
         }
-        let step = self.step(gesture);
-        match step.vizlets.iter_mut().find(|change| change.id == id) {
-            Some(change) => change.after = now,
-            None => step.vizlets.push(VizletChange {
-                id,
-                before,
-                after: now,
-            }),
-        }
+        take_in(&mut self.step(gesture).vizlets, id, before, now);
         self.drop_empty_step();
     }
 
@@ -116,11 +107,23 @@ impl History {
             return;
         };
         let (before, after) = (before.map(Arc::new), after.map(Arc::new));
-        let step = self.step(gesture);
-        match step.saved.iter_mut().find(|change| change.id == id) {
-            Some(change) => change.after = after,
-            None => step.saved.push(SavedChange { id, before, after }),
-        }
+        take_in(&mut self.step(gesture).saved, id, before, after);
+        self.drop_empty_step();
+    }
+
+    /// The user made, changed or deleted a HoloFrame: `before` and `after` are the same one, one of them `None` if
+    /// it was not there.
+    pub fn holoframe_changed(
+        &mut self,
+        before: Option<HoloFrame>,
+        after: Option<HoloFrame>,
+        gesture: Gesture,
+    ) {
+        let Some(id) = before.as_ref().or(after.as_ref()).map(HoloFrame::id) else {
+            return;
+        };
+        let (before, after) = (before.map(Arc::new), after.map(Arc::new));
+        take_in(&mut self.step(gesture).holoframes, id, before, after);
         self.drop_empty_step();
     }
 
@@ -167,8 +170,14 @@ impl History {
         step.vizlets
             .retain(|change| !same(change.before.as_deref(), change.after.as_deref()));
         step.saved.retain(|change| change.before != change.after);
+        step.holoframes
+            .retain(|change| change.before != change.after);
         step.names.take_if(|change| change.before == change.after);
-        if step.vizlets.is_empty() && step.saved.is_empty() && step.names.is_none() {
+        let is_empty = step.vizlets.is_empty()
+            && step.saved.is_empty()
+            && step.holoframes.is_empty()
+            && step.names.is_none();
+        if is_empty {
             self.undo.pop_back();
             self.growing = None;
         }
@@ -180,18 +189,15 @@ impl History {
             Way::Undo => self.undo.back(),
             Way::Redo => self.redo.last(),
         }?;
-        let whole = step
-            .vizlets
-            .first()
-            .and_then(|change| change.after.as_ref().or(change.before.as_ref()));
-        let saved = step
-            .saved
-            .first()
-            .and_then(|change| change.after.as_ref().or(change.before.as_ref()));
-        Some(match (whole, saved) {
-            (Some(whole), _) => format!("\"{}\"", whole.vizlet.name),
-            (None, Some(saved)) => format!("\"{}\" in the Library", saved.name()),
-            (None, None) => "the names of devices".to_owned(),
+        // WHY: a Vizlet first, as deleting one also takes it out of its HoloFrames.
+        Some(if let Some(whole) = named(&step.vizlets) {
+            format!("\"{}\"", whole.vizlet.name)
+        } else if let Some(saved) = named(&step.saved) {
+            format!("\"{}\" in the Library", saved.name())
+        } else if let Some(holoframe) = named(&step.holoframes) {
+            format!("the HoloFrame \"{}\"", holoframe.name)
+        } else {
+            "the names of devices".to_owned()
         })
     }
 
@@ -213,14 +219,9 @@ impl History {
             }
             restored.vizlets.push((change.id, vizlet));
         }
-        for change in &step.saved {
-            let saved = match way {
-                Way::Undo => &change.before,
-                Way::Redo => &change.after,
-            };
-            let saved = saved.as_deref().cloned();
-            restored.saved.push((change.id, saved));
-        }
+        restored.saved = step.saved.iter().map(|change| change.to(way)).collect();
+        let holoframes = step.holoframes.iter();
+        restored.holoframes = holoframes.map(|change| change.to(way)).collect();
         if let Some(change) = &step.names {
             let names = match way {
                 Way::Undo => &change.before,
@@ -237,7 +238,37 @@ impl History {
     }
 }
 
-impl VizletChange {
+/// Adds that something went from `before` to `after` to the `changes` of a step.
+fn take_in<I: PartialEq, T>(
+    changes: &mut Vec<Change<I, T>>,
+    id: I,
+    before: Option<Arc<T>>,
+    after: Option<Arc<T>>,
+) {
+    match changes.iter_mut().find(|change| change.id == id) {
+        Some(change) => change.after = after,
+        None => changes.push(Change { id, before, after }),
+    }
+}
+
+/// The first thing `changes` are about, for its name: as it was left, or as it was if it went.
+fn named<I, T>(changes: &[Change<I, T>]) -> Option<&T> {
+    let change = changes.first()?;
+    change.after.as_deref().or(change.before.as_deref())
+}
+
+impl<I: Copy, T: Clone> Change<I, T> {
+    /// The thing as `way` leaves it.
+    fn to(&self, way: Way) -> (I, Option<T>) {
+        let to = match way {
+            Way::Undo => &self.before,
+            Way::Redo => &self.after,
+        };
+        (self.id, to.as_deref().cloned())
+    }
+}
+
+impl Change<VizletId, WholeVizlet> {
     /// The Vizlet as `way` leaves it, `now` being how it is: folded as it is, and its window where
     /// it is unless this step moved it.
     fn towards(&self, way: Way, now: Option<&WholeVizlet>) -> Option<WholeVizlet> {
@@ -495,6 +526,39 @@ mod tests {
         assert_eq!(history.go(Way::Undo).unwrap().vizlets, [(id, None)]);
         let again = history.go(Way::Redo).unwrap();
         assert_eq!(again.vizlets, [(id, Some(whole))]);
+    }
+
+    #[test]
+    fn a_deleted_vizlet_and_its_place_in_a_holoframe_are_one_step() {
+        let mut bench = Bench::new();
+        let id = bench.id();
+        let empty = HoloFrame::new("Racing");
+        let mut full = empty.clone();
+        full.put_in(id);
+        let mut in_one = |before: Option<&HoloFrame>, after: Option<&HoloFrame>| {
+            let gesture = bench.gestures.single();
+            let (before, after) = (before.cloned(), after.cloned());
+            bench.history.holoframe_changed(before, after, gesture);
+            gesture
+        };
+        in_one(None, Some(&empty));
+        in_one(Some(&empty), Some(&full));
+        in_one(Some(&full), Some(&full));
+        let gesture = in_one(Some(&full), Some(&empty));
+        bench.history.changed(id, None, gesture);
+
+        let name = format!("\"{}\"", bench.whole.vizlet.name);
+        assert_eq!(bench.history.next(Way::Undo), Some(name));
+        let restored = bench.history.go(Way::Undo).unwrap();
+        assert_eq!(restored.vizlets, [(id, Some(bench.whole.clone()))]);
+        assert_eq!(restored.holoframes, [(full.id(), Some(full.clone()))]);
+        let next = bench.history.next(Way::Undo);
+        assert_eq!(next.as_deref(), Some("the HoloFrame \"Racing\""));
+        let restored = bench.history.go(Way::Undo).unwrap();
+        assert_eq!(restored.holoframes, [(full.id(), Some(empty))]);
+        let restored = bench.history.go(Way::Undo).unwrap();
+        assert_eq!(restored.holoframes, [(full.id(), None)]);
+        assert!(bench.is_over(Way::Undo), "nothing changed is no step");
     }
 
     #[test]

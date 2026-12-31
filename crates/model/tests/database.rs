@@ -14,11 +14,12 @@ use rusqlite::Connection;
 use starvizion_model::{
     Anchor, Area, Autosave, BlendMode, Copies, Database, DatabaseError, Delays, DeviceIcon,
     DeviceIdentity, DeviceNaming, DeviceNode, Endpoint, Engram, GameModeId, Glia, Gradient,
-    GradientKind, GradientOver, Graph, GraphPosition, GraphSize, Join, KINESIS_PROPERTIES, Kinesis,
-    LIST_PROPERTIES, Length, Library, Local, Look, ModeVisibility, NodeId, NodeKind, OutlineAlign,
-    OutlineStyle, PRESETS, Part, PartCounts, PinId, PluginNode, Port, Preset, Rgba, RowInput,
-    Saved, SavedCortex, SavedKind, SavedPlugin, Section, SignalKind, SignalNaming, Size, Slots,
-    SoundFile, StopAt, Synapse, Template, Units, ValueType, WholeVizlet, list_options,
+    GradientKind, GradientOver, Graph, GraphPosition, GraphSize, HoloFrame, Join,
+    KINESIS_PROPERTIES, Kinesis, LIST_PROPERTIES, Length, Library, Local, Look, ModeVisibility,
+    NodeId, NodeKind, OutlineAlign, OutlineStyle, PRESETS, Part, PartCounts, PinId, PluginNode,
+    Port, Preset, Rgba, RowInput, Saved, SavedCortex, SavedKind, SavedPlugin, Section, SignalKind,
+    SignalNaming, Size, Slots, SoundFile, StopAt, SwitchedOn, Synapse, Template, TurnedOnBy, Units,
+    ValueType, VizletId, WholeVizlet, list_options,
 };
 
 /// Saved only when the Autosave stops.
@@ -46,6 +47,12 @@ fn read(path: &Path, vizlet: &WholeVizlet) -> WholeVizlet {
     let read = database.read_vizlet(vizlet.vizlet.id()).unwrap();
     assert!(read.problems.is_empty(), "{:?}", read.problems);
     read.vizlet
+}
+
+fn on_by_the_user(vizlet: VizletId) -> SwitchedOn {
+    let mut on = SwitchedOn::default();
+    on.turn_on(vizlet, TurnedOnBy::User);
+    on
 }
 
 /// A Vizlet with everything a Vizlet can hold: every shape, two plugins, and each value that
@@ -432,9 +439,12 @@ fn a_deleted_vizlet_stays_deleted_and_leaves_no_part_behind() {
     let folder = TempFolder::new();
     let whole = everything();
     let id = whole.vizlet.id();
+    let mut racing = HoloFrame::new("Racing");
+    racing.put_in(id);
     change(&folder.database(), |autosave| {
         autosave.vizlet_changed(whole.clone());
-        autosave.shown_changed(vec![id]);
+        autosave.holoframe_changed(racing.clone());
+        autosave.switched_on_changed(on_by_the_user(id));
         autosave.picture_changed(id, vec![1]);
     });
     let filled = rows_of_vizlets(&folder.database());
@@ -443,10 +453,83 @@ fn a_deleted_vizlet_stays_deleted_and_leaves_no_part_behind() {
     change(&folder.database(), |autosave| {
         autosave.vizlet_changed(whole.clone());
         autosave.delete(id);
+        autosave.delete(racing.id());
     });
 
     let left = rows_of_vizlets(&folder.database());
     assert!(left.iter().all(|(_, rows)| *rows == 0), "{left:?}");
+}
+
+#[test]
+fn holoframes_read_back_with_their_vizlets_in_order_and_what_is_on() {
+    let folder = TempFolder::new();
+    let path = &folder.database();
+    let [stick, throttle] = [(); 2].map(|()| StickDot::new());
+    let (first, second) = (throttle.vizlet.id(), stick.vizlet.id());
+    let mut throttle = throttle.whole();
+    throttle.vizlet.name = "Throttle".to_owned();
+    let mut racing = HoloFrame::new("Racing");
+    racing.put_in(first);
+    racing.put_in(second);
+    let flight = HoloFrame::new("Flight");
+    let mut on = on_by_the_user(second);
+    on.turn_holoframe_on(&racing);
+    change(path, |autosave| {
+        autosave.holoframe_changed(racing.clone());
+        autosave.holoframe_changed(flight.clone());
+        autosave.vizlet_changed(stick.whole());
+        autosave.vizlet_changed(throttle.clone());
+        autosave.switched_on_changed(on.clone());
+    });
+
+    let database = Database::open(path).unwrap();
+    let there = database.holoframes().unwrap();
+    assert_eq!(there, [flight.clone(), racing.clone()], "by name");
+    assert_eq!(database.switched_on().unwrap(), on);
+    drop(database);
+
+    // Two take each other's names, a Vizlet is saved again, and one goes.
+    let (mut racing, mut flight) = (racing, flight);
+    std::mem::swap(&mut racing.name, &mut flight.name);
+    change(path, |autosave| {
+        autosave.holoframe_changed(racing.clone());
+        autosave.holoframe_changed(flight.clone());
+        autosave.vizlet_changed(stick.whole());
+        autosave.delete(first);
+    });
+
+    let database = Database::open(path).unwrap();
+    racing.take_out(first);
+    let there = database.holoframes().unwrap();
+    assert_eq!(there, [racing.clone(), flight.clone()]);
+    let on = database.switched_on().unwrap();
+    assert_eq!(on.vizlets(), [second]);
+    assert!(on.has_holoframe(racing.id()), "saving it leaves it on");
+    drop(database);
+
+    change(path, |autosave| autosave.delete(racing.id()));
+    let database = Database::open(path).unwrap();
+    assert_eq!(database.holoframes().unwrap(), [flight]);
+    assert_eq!(database.summaries().unwrap().len(), 1, "its Vizlet stays");
+}
+
+#[test]
+fn a_vizlet_that_was_on_before_there_were_holoframes_is_the_users() {
+    let folder = TempFolder::new();
+    let path = &folder.database();
+    let stick = StickDot::new();
+    let id = stick.vizlet.id();
+    change(path, |autosave| {
+        autosave.vizlet_changed(stick.whole());
+        autosave.switched_on_changed(on_by_the_user(id));
+    });
+    let connection = Connection::open(path).unwrap();
+    connection.execute_batch(BEFORE_NO_NEURONODES).unwrap();
+    drop(connection);
+
+    let database = Database::open(path).unwrap();
+    assert_eq!(database.switched_on().unwrap(), on_by_the_user(id));
+    assert_eq!(database.holoframes().unwrap(), []);
 }
 
 #[test]
@@ -534,9 +617,13 @@ fn a_database_from_a_newer_starvizion_is_refused_and_left_as_it_is() {
     assert_eq!(refused, DatabaseError::NewerVersion { app_version });
 }
 
-/// Takes back what the scripts that gave Text its direction and a Synapse its size and place, and that took the
-/// NeuroNodes away, did to the tables.
+/// Takes back what the scripts that brought HoloFrames, gave Text its direction and a Synapse its size and place,
+/// and that took the NeuroNodes away, did to the tables.
 const BEFORE_NO_NEURONODES: &str = "
+    DROP TABLE holoframe_vizlets;
+    DROP TABLE holoframes;
+    ALTER TABLE shown_vizlets DROP COLUMN by_user;
+    DELETE FROM upgrades WHERE name = '0040__holoframes';
     ALTER TABLE engrams DROP COLUMN direction;
     DELETE FROM upgrades WHERE name = '0039__text_direction';
     ALTER TABLE synapses DROP COLUMN width;
@@ -2244,7 +2331,7 @@ fn replacing_the_templates_changes_nothing_of_the_users() {
         for saved in &library {
             autosave.saved_changed(saved.clone());
         }
-        autosave.shown_changed(vec![id]);
+        autosave.switched_on_changed(on_by_the_user(id));
         autosave.picture_changed(id, vec![1, 2, 3]);
     });
     // WHY: with the name of the user's own, which a template may also have.
@@ -2271,7 +2358,7 @@ fn replacing_the_templates_changes_nothing_of_the_users() {
     assert!(database.read_saved(gone.into()).is_err());
     assert_eq!(database.summaries().unwrap().len(), 1);
     assert_eq!(database.saved().unwrap().len(), library.len());
-    assert_eq!(database.shown().unwrap(), [id]);
+    assert_eq!(database.switched_on().unwrap(), on_by_the_user(id));
     assert_eq!(database.picture(id).unwrap(), Some(vec![1, 2, 3]));
     drop(database);
     assert_eq!(read(path, &vizlet), vizlet);

@@ -9,7 +9,9 @@ use std::time::Duration;
 
 use common::{StickDot, TempFolder};
 use rusqlite::Connection;
-use starvizion_model::{Autosave, Database, Delays, Kinesis, Part, SaveStatus, Saved};
+use starvizion_model::{
+    Autosave, Database, Delays, HoloFrame, Kinesis, Part, SaveStatus, Saved, SwitchedOn, TurnedOnBy,
+};
 
 /// Long enough that nothing is written before the test drops the Autosave.
 const NEVER: Delays = Delays {
@@ -36,14 +38,16 @@ fn the_latest_change_is_written_when_it_stops_and_nothing_before_its_time() {
     autosave.vizlet_changed(stick.whole());
     stick.synapse.name = "XY Pos".to_owned();
     autosave.vizlet_changed(stick.whole());
-    autosave.shown_changed(vec![id]);
+    let mut on = SwitchedOn::default();
+    on.turn_on(id, TurnedOnBy::User);
+    autosave.switched_on_changed(on.clone());
     let other = Database::open(&folder.database()).unwrap();
     assert!(other.summaries().unwrap().is_empty());
     drop(autosave);
 
     let mut reopened = Database::open(&folder.database()).unwrap();
     assert_eq!(reopened.read_vizlet(id).unwrap().vizlet, stick.whole());
-    assert_eq!(reopened.shown().unwrap(), [id]);
+    assert_eq!(reopened.switched_on().unwrap(), on);
 }
 
 #[test]
@@ -164,6 +168,38 @@ fn one_vizlet_the_database_refuses_does_not_keep_another_from_being_saved() {
     assert_eq!(names, ["Stick"]);
     let read = reopened.read_vizlet(good.vizlet.id()).unwrap();
     assert_eq!(read.vizlet, good.whole());
+}
+
+#[test]
+fn a_holoframe_saved_without_a_vizlet_that_was_refused_gets_it_once_that_is_saved() {
+    let folder = TempFolder::new();
+    let stick = StickDot::new();
+    let id = stick.vizlet.id();
+    let database = Database::open(&folder.database()).unwrap();
+    let other = Connection::open(folder.database()).unwrap();
+    other
+        .execute_batch(
+            "CREATE TRIGGER refuse BEFORE INSERT ON items WHEN NEW.kind = 'vizlet' \
+             BEGIN SELECT RAISE(ABORT, 'refused by the test'); END",
+        )
+        .unwrap();
+    let (reported, statuses) = mpsc::channel();
+    let report = move |status: &SaveStatus| reported.send(status.clone()).unwrap_or_default();
+    let autosave = Autosave::start(database, SOON, report).unwrap();
+    let mut racing = HoloFrame::new("Racing");
+    racing.put_in(id);
+
+    autosave.vizlet_changed(stick.whole());
+    autosave.holoframe_changed(racing.clone());
+    while !matches!(
+        statuses.recv_timeout(PATIENCE).unwrap(),
+        SaveStatus::Failed(_)
+    ) {}
+    other.execute_batch("DROP TRIGGER refuse").unwrap();
+    drop(autosave);
+
+    let reopened = Database::open(&folder.database()).unwrap();
+    assert_eq!(reopened.holoframes().unwrap(), [racing]);
 }
 
 #[test]

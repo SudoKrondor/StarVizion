@@ -1,17 +1,17 @@
 //! What the user made, in memory, by id. Only the Vizlets in use are here in full, with the
 //! Synapses, Engrams, Kineses and Glias their graphs refer to; of the others there is only a
-//! [`VizletSummary`] (D77).
+//! [`VizletSummary`] (D77). The HoloFrames are all here.
 
 use std::collections::HashMap;
 
 use jiff::Timestamp;
 
 use crate::{
-    Engram, EngramId, Glia, GliaId, Kinesis, KinesisId, NameError, Node, NodeKind, Part,
-    SavedPlugin, Synapse, SynapseId, Vizlet, VizletId, checked_name, free_name,
+    Engram, EngramId, Glia, GliaId, HoloFrame, HoloFrameId, Kinesis, KinesisId, NameError, Node,
+    NodeKind, Part, SavedPlugin, Synapse, SynapseId, Vizlet, VizletId, checked_name, free_name,
 };
 
-/// Every Vizlet there is, and everything the graphs of the loaded ones can refer to. Nothing here
+/// Every Vizlet and HoloFrame there is, and everything the graphs of the loaded ones can refer to. Nothing here
 /// touches the database.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Library {
@@ -23,6 +23,7 @@ pub struct Library {
     vizlets: HashMap<VizletId, Vizlet>,
     /// The ones that are only in the database.
     not_loaded: HashMap<VizletId, VizletSummary>,
+    holoframes: HashMap<HoloFrameId, HoloFrame>,
 }
 
 /// One thing the user builds.
@@ -352,6 +353,13 @@ impl Library {
         loaded.chain(not_loaded)
     }
 
+    /// A Vizlet's name, loaded or not.
+    pub fn vizlet_name(&self, id: VizletId) -> Option<&str> {
+        let loaded = self.vizlets.get(&id).map(|vizlet| &vizlet.name);
+        let not_loaded = || self.not_loaded.get(&id).map(|summary| &summary.name);
+        loaded.or_else(not_loaded).map(String::as_str)
+    }
+
     /// Whether there is such a Vizlet, loaded or not.
     pub fn has_vizlet(&self, id: VizletId) -> bool {
         self.vizlets.contains_key(&id) || self.not_loaded.contains_key(&id)
@@ -378,6 +386,48 @@ impl Library {
             .filter(|&(other, _)| other != id)
             .map(|(_, name)| name);
         checked_name(typed, others).map(Some)
+    }
+
+    /// Every HoloFrame, in no particular order.
+    pub fn holoframes(&self) -> impl Iterator<Item = &HoloFrame> {
+        self.holoframes.values()
+    }
+
+    pub fn holoframe(&self, id: HoloFrameId) -> Option<&HoloFrame> {
+        self.holoframes.get(&id)
+    }
+
+    /// Adds a HoloFrame, replacing one with the same id.
+    pub fn insert_holoframe(&mut self, holoframe: HoloFrame) {
+        self.holoframes.insert(holoframe.id(), holoframe);
+    }
+
+    /// Deletes a HoloFrame. Its Vizlets stay.
+    pub fn remove_holoframe(&mut self, id: HoloFrameId) {
+        self.holoframes.remove(&id);
+    }
+
+    /// An empty HoloFrame that is not here yet, called `base` or with the next number that is free.
+    pub fn new_holoframe(&self, base: &str) -> HoloFrame {
+        let taken: Vec<String> = self.holoframes().map(|other| other.name.clone()).collect();
+        HoloFrame::new(&free_name(base, &taken))
+    }
+
+    /// The name `typed` gives `holoframe`, or `None` if that is its name already.
+    ///
+    /// # Errors
+    ///
+    /// A name that is blank, or that another HoloFrame has.
+    pub fn new_name_of_holoframe(
+        &self,
+        holoframe: &HoloFrame,
+        typed: &str,
+    ) -> Result<Option<String>, NameError> {
+        if typed.trim() == holoframe.name {
+            return Ok(None);
+        }
+        let others = self.holoframes().filter(|other| other.id != holoframe.id);
+        checked_name(typed, others.map(|other| other.name.as_str())).map(Some)
     }
 }
 
@@ -428,6 +478,25 @@ mod tests {
     }
 
     #[test]
+    fn a_holoframe_takes_a_name_that_no_other_holoframe_has() {
+        let mut library = Library::default();
+        library.insert_vizlet(vizlet("Stick"));
+        let racing = library.new_holoframe("Racing");
+        library.insert_holoframe(racing.clone());
+        let second = library.new_holoframe("Racing");
+        assert_eq!(second.name, "Racing 2");
+        library.insert_holoframe(second);
+
+        let named = |typed| library.new_name_of_holoframe(&racing, typed);
+
+        assert_eq!(named(" Stick "), Ok(Some("Stick".to_owned())), "a Vizlet's");
+        assert_eq!(named(" Racing "), Ok(None), "its own");
+        assert_eq!(named(" "), Err(NameError::Blank));
+        let taken = NameError::Taken("Racing 2".to_owned());
+        assert_eq!(named("Racing 2"), Err(taken));
+    }
+
+    #[test]
     fn an_unloaded_vizlet_is_known_by_its_name_only() {
         let mut library = Library::default();
         let stick = vizlet("Stick");
@@ -439,6 +508,7 @@ mod tests {
         assert_eq!(library.vizlet(id), None);
         assert!(library.has_vizlet(id));
         assert_eq!(library.vizlet_names().collect::<Vec<_>>(), [(id, "Stick")]);
+        assert_eq!(library.vizlet_name(id), Some("Stick"));
         assert!(library.remove_vizlet(id));
         assert!(!library.has_vizlet(id));
     }

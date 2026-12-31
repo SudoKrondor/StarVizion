@@ -9,8 +9,8 @@
 //! can be used for depends on where the panel is, so the app decides that.
 
 use eframe::egui::{
-    self, Align2, CursorIcon, FontId, Id, Pos2, Rect, Role, Sense, Stroke, TextureHandle, Ui, Vec2,
-    WidgetInfo, vec2,
+    self, Align2, FontId, Id, Pos2, Rect, Role, Sense, Stroke, TextureHandle, Ui, Vec2, WidgetInfo,
+    vec2,
 };
 use starvizion_model::{
     ItemId, PRESETS, Part, PartCounts, SavedKind, SavedPlugin, SavedSummary, TemplateSummary,
@@ -23,7 +23,7 @@ use crate::card_pictures::{PictureOf, Shown};
 use crate::graph_editor::{NewNode, new_engram, new_part, parts_counted};
 use crate::pieces;
 use crate::plugins;
-use crate::theme::{self, POSTER};
+use crate::theme::POSTER;
 
 /// The room for one kind of part on a Cortex's card, and how many go beside each other, clear of the round button.
 const PART: Vec2 = vec2(23.0, 14.0);
@@ -547,19 +547,5 @@ fn paint_dragged(ui: &Ui) {
     let Some(card) = egui::DragAndDrop::payload::<SavedSummary>(context) else {
         return;
     };
-    let Some(at) = ui.input(|input| input.pointer.hover_pos()) else {
-        return;
-    };
-    context.set_cursor_icon(CursorIcon::Grabbing);
-    let layer = egui::LayerId::new(egui::Order::Tooltip, Id::unique("dragged_card"));
-    let painter = context.layer_painter(layer);
-    let font = FontId::proportional(13.0);
-    let words = painter.layout_no_wrap(card.name.clone(), font, POSTER.kind_words);
-    let corner: Pos2 = at + vec2(12.0, 4.0);
-    let padding = vec2(8.0, 4.0);
-    let behind = Rect::from_min_size(corner, words.size() + 2.0 * padding);
-    painter.rect_filled(behind, 4.0, POSTER.back);
-    let edge = (1.0, theme::palette(context).hot);
-    painter.rect_stroke(behind, 4.0, edge, egui::StrokeKind::Outside);
-    painter.galley(corner + padding, words, POSTER.kind_words);
+    card::paint_dragged(context, &card.name);
 }

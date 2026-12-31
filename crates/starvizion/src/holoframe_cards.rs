@@ -1,0 +1,280 @@
+//! The HoloFrames in the middle of the LIBRARY (`docs/ui-layout.md`, HoloFrames; D113): a button that makes one,
+//! and a wide card for each, with the Vizlets in it as chips. A Vizlet card (`library_view.rs`) dropped on a
+//! card goes into that HoloFrame, and one dropped on the button into a new one.
+
+use eframe::egui::{
+    self, Align, FontId, Id, Rect, Sense, StrokeKind, TextStyle, Ui, UiBuilder, Vec2,
+    text::{LayoutJob, TextWrapping},
+    vec2,
+};
+use starvizion_model::{HoloFrame, HoloFrameId, Library, SwitchedOn, VizletId};
+
+use crate::card::{self, GAP, INSET, RADIUS, Renaming};
+use crate::theme::{self, POSTER};
+
+/// What the user asked for in the HoloFrames column.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HoloFrameAction {
+    /// Make a new one, with this Vizlet in it if there is one.
+    New(Option<VizletId>),
+    /// Turn it on (`true`) or off.
+    Switch(HoloFrameId, bool),
+    /// Give it this name, already checked and not its name now.
+    Rename(HoloFrameId, String),
+    /// Delete it; the user has confirmed.
+    Delete(HoloFrameId),
+    PutIn(HoloFrameId, VizletId),
+    TakeOut(HoloFrameId, VizletId),
+}
+
+/// One of the user's Vizlets while its card is dragged.
+#[derive(Debug, Clone)]
+pub struct DraggedVizlet {
+    pub id: VizletId,
+    pub name: String,
+}
+
+/// The row with the play button, the name and the menu.
+const HEADER: f32 = 36.0;
+/// The dark part of it, with ON or OFF and the play button.
+const SWITCH: f32 = 78.0;
+const MENU: f32 = 40.0;
+const NEW_BUTTON: f32 = 40.0;
+const CHIP: f32 = 22.0;
+/// The longest name on a chip; what is longer is cut.
+const CHIP_NAME: f32 = 160.0;
+const CHIP_PADDING: f32 = 8.0;
+
+/// What the column remembers while StarVizion runs.
+#[derive(Default)]
+pub struct HoloFrameCards {
+    renaming: Option<Renaming<HoloFrameId>>,
+    /// Why a name was refused, until dismissed or the next "Rename…".
+    refused: Option<String>,
+    /// The HoloFrame the user is asked about deleting.
+    deleting: Option<HoloFrameId>,
+    /// One just made, to be scrolled into view.
+    just_made: Option<HoloFrameId>,
+}
+
+impl HoloFrameCards {
+    /// Brings the card of a new HoloFrame into view.
+    pub fn made(&mut self, id: HoloFrameId) {
+        self.just_made = Some(id);
+    }
+
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        library: &Library,
+        on: &SwitchedOn,
+    ) -> Option<HoloFrameAction> {
+        let mut action = self.ask_about_deleting(ui, library, on);
+        let size = vec2(ui.available_width(), NEW_BUTTON);
+        let new = egui::Button::new("+ New HoloFrame (or drop a Vizlet here)");
+        let button = ui.add_sized(size, new);
+        if button.clicked() {
+            action = Some(HoloFrameAction::New(None));
+        }
+        if let Some(vizlet) = dropped_on(ui, button.rect, |_| true) {
+            action = Some(HoloFrameAction::New(Some(vizlet)));
+        }
+        card::refusal(ui, &mut self.refused);
+        ui.add_space(4.0);
+        let mut holoframes: Vec<&HoloFrame> = library.holoframes().collect();
+        if holoframes.is_empty() {
+            ui.weak("No HoloFrames yet. A HoloFrame turns a group of Vizlets on and off together.");
+            return action;
+        }
+        holoframes.sort_unstable_by_key(|holoframe| &holoframe.name);
+        ui.spacing_mut().item_spacing.y = GAP;
+        egui::ScrollArea::vertical()
+            .id_salt("holoframe_cards")
+            .auto_shrink(false)
+            .show(ui, |ui| {
+                for holoframe in holoframes {
+                    let is_on = on.has_holoframe(holoframe.id());
+                    let done = self.card(ui, library, holoframe, is_on);
+                    action = done.or(action.take());
+                }
+            });
+        action
+    }
+
+    fn card(
+        &mut self,
+        ui: &mut Ui,
+        library: &Library,
+        holoframe: &HoloFrame,
+        is_on: bool,
+    ) -> Option<HoloFrameAction> {
+        let id = holoframe.id();
+        let shown = egui::Frame::new()
+            .fill(ui.visuals().widgets.inactive.weak_bg_fill)
+            .corner_radius(6)
+            .inner_margin(INSET)
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.spacing_mut().item_spacing = Vec2::splat(INSET);
+                let asked = self.header(ui, library, holoframe, is_on);
+                let taken_out = chips(ui, library, holoframe);
+                asked.or(taken_out.map(|vizlet| HoloFrameAction::TakeOut(id, vizlet)))
+            });
+        if self.just_made.take_if(|made| *made == id).is_some() {
+            shown.response.scroll_to_me(None);
+        }
+        let rect = shown.response.rect;
+        let dropped = dropped_on(ui, rect, |vizlet| !holoframe.has(vizlet));
+        dropped
+            .map(|vizlet| HoloFrameAction::PutIn(id, vizlet))
+            .or(shown.inner)
+    }
+
+    /// The play button, the name and the "···" menu.
+    fn header(
+        &mut self,
+        ui: &mut Ui,
+        library: &Library,
+        holoframe: &HoloFrame,
+        is_on: bool,
+    ) -> Option<HoloFrameAction> {
+        let id = holoframe.id();
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEADER), Sense::hover());
+        let (switch, rest) = rect.split_left_right_at_x(rect.left() + SWITCH);
+        let (strip, menu) = rest.split_left_right_at_x(rest.right() - MENU);
+        let mut action = None;
+        if switch_button(ui, switch, id, is_on) {
+            action = Some(HoloFrameAction::Switch(id, !is_on));
+        }
+        let typed = card::name(ui, strip, (id, &holoframe.name), &mut self.renaming);
+        match typed.map(|typed| library.new_name_of_holoframe(holoframe, &typed)) {
+            Some(Ok(new)) => action = new.map(|new| HoloFrameAction::Rename(id, new)).or(action),
+            Some(Err(error)) => self.refused = Some(error.to_string()),
+            None => {}
+        }
+        let layout = egui::Layout::right_to_left(Align::Center);
+        let place = UiBuilder::new().max_rect(menu).layout(layout);
+        let mut ui = ui.new_child(place.id_salt(("holoframe_menu", id)));
+        ui.menu_button("···", |ui| {
+            if ui.button("Rename…").clicked() {
+                self.refused = None;
+                self.renaming = Some(Renaming::new(id, &holoframe.name));
+            }
+            if ui.button("Delete…").clicked() {
+                self.deleting = Some(id);
+            }
+        });
+        action
+    }
+
+    /// The question before a HoloFrame is deleted, while it is open.
+    fn ask_about_deleting(
+        &mut self,
+        ui: &mut Ui,
+        library: &Library,
+        on: &SwitchedOn,
+    ) -> Option<HoloFrameAction> {
+        let id = self.deleting?;
+        let Some(holoframe) = library.holoframe(id) else {
+            self.deleting = None;
+            return None;
+        };
+        let go_off = if on.has_holoframe(id) {
+            "The Vizlets it turned on go off. "
+        } else {
+            ""
+        };
+        let text = format!(
+            "Are you sure? Only the HoloFrame \"{}\" is deleted, and not the Vizlets in it. \
+             {go_off}Undo brings it back until StarVizion closes.",
+            holoframe.name
+        );
+        let title = "Delete this HoloFrame?";
+        let confirmed = card::confirm_delete(ui, "library_delete_holoframe_modal", title, &text)?;
+        self.deleting = None;
+        confirmed.then_some(HoloFrameAction::Delete(id))
+    }
+}
+
+/// ON or OFF, and the round button that turns the HoloFrame on or off. Returns whether it was clicked.
+fn switch_button(ui: &Ui, rect: Rect, id: HoloFrameId, is_on: bool) -> bool {
+    // WHY: dark in every theme, as the pictures on the Vizlets' cards are, for the same colours on it.
+    ui.painter().rect_filled(rect, 4.0, POSTER.back);
+    let (word, colour, hint) = if is_on {
+        ("ON", POSTER.on, "Turn off the Vizlets it turned on")
+    } else {
+        ("OFF", POSTER.off, "Turn on all the Vizlets in it")
+    };
+    // WHY: a badge goes into the top left corner, and this one is to be level with the button.
+    let level = Rect::from_center_size(rect.center(), vec2(rect.width(), 2.0 * RADIUS));
+    card::paint_badge(ui, level, word, colour, POSTER.badge);
+    let button = card::round_button_rect(rect.translate(vec2(0.0, INSET + RADIUS - HEADER / 2.0)));
+    let button = card::button_over(ui, button, Id::unique(("holoframe_play", id)), hint);
+    card::paint_play_button(ui, &button, is_on);
+    button.clicked()
+}
+
+/// The Vizlets in it, each with a × that takes it out. Returns the one to take out.
+fn chips(ui: &mut Ui, library: &Library, holoframe: &HoloFrame) -> Option<VizletId> {
+    if holoframe.vizlets().is_empty() {
+        ui.weak("Drag Vizlets here");
+        return None;
+    }
+    let mut taken_out = None;
+    ui.horizontal_wrapped(|ui| {
+        for &vizlet in holoframe.vizlets() {
+            let Some(name) = library.vizlet_name(vizlet) else {
+                continue;
+            };
+            if chip(ui, name, Id::unique(("chip", holoframe.id(), vizlet))) {
+                taken_out = Some(vizlet);
+            }
+        }
+    });
+    taken_out
+}
+
+/// One Vizlet's name and its ×. Returns whether the × was clicked.
+fn chip(ui: &mut Ui, name: &str, id: Id) -> bool {
+    let visuals = ui.visuals().clone();
+    let font = TextStyle::Body.resolve(ui.style());
+    let mut job = LayoutJob::simple_singleline(name.to_owned(), font, visuals.text_color());
+    job.wrap = TextWrapping::truncate_at_width(CHIP_NAME);
+    let words = ui.painter().layout_job(job);
+    let size = vec2(CHIP_PADDING + words.size().x + CHIP, CHIP);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+    ui.painter()
+        .rect_filled(rect, CHIP / 2.0, visuals.extreme_bg_color);
+    let at = rect.left_center() + vec2(CHIP_PADDING, -words.size().y / 2.0);
+    ui.painter().galley(at, words, visuals.text_color());
+    response.on_hover_text(name);
+    let cross = rect.with_min_x(rect.right() - CHIP);
+    let button = card::button_over(ui, cross, id, &format!("Take {name} out"));
+    let colour = if button.hovered() || button.has_focus() {
+        visuals.strong_text_color()
+    } else {
+        visuals.weak_text_color()
+    };
+    let (at, middle) = (cross.center(), egui::Align2::CENTER_CENTER);
+    ui.painter()
+        .text(at, middle, "×", FontId::proportional(14.0), colour);
+    button.clicked()
+}
+
+/// Outlines `rect` while a Vizlet it `takes` is dragged, thicker under the pointer. Returns the Vizlet once it is
+/// dropped there.
+fn dropped_on(ui: &Ui, rect: Rect, takes: impl Fn(VizletId) -> bool) -> Option<VizletId> {
+    let dragged = egui::DragAndDrop::payload::<DraggedVizlet>(ui.ctx())?;
+    if !takes(dragged.id) {
+        return None;
+    }
+    let (pointer, released) =
+        ui.input(|input| (input.pointer.interact_pos(), input.pointer.any_released()));
+    // WHY: a card can be partly scrolled out of view.
+    let in_view = rect.intersect(ui.clip_rect());
+    let over = pointer.is_some_and(|pos| in_view.contains(pos));
+    let line = (if over { 3.0 } else { 1.0 }, theme::palette(ui.ctx()).hot);
+    ui.painter()
+        .rect_stroke(rect, 6.0, line, StrokeKind::Inside);
+    (over && released).then_some(dragged.id)
+}

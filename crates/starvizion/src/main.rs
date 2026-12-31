@@ -42,6 +42,7 @@ mod gradient_bar;
 mod graph_editor;
 mod graph_view;
 mod history;
+mod holoframe_cards;
 mod input_sources;
 mod kinesis_rows;
 mod library_panel;

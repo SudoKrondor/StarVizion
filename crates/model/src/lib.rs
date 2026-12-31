@@ -9,6 +9,8 @@
 //! - A [`Vizlet`] is one window: its settings, and the [`Graph`] holding every node, wire
 //!   and Cortex, and the list of the Synapses and Engrams the Vizlet shows, its layers (D109). [`Graph::analyse`]
 //!   works out the evaluation order.
+//! - A [`HoloFrame`] is a group of Vizlets turned on and off together, and [`SwitchedOn`] says which of them all
+//!   are on (D113).
 //!
 //! - The [`Database`] holds all of it, and the user's names for devices and Signals; after the
 //!   start [`Autosave`] owns it and reads and writes on its own thread. The [`Library`] is what is
@@ -36,6 +38,7 @@ mod exported;
 mod glia;
 mod gradient;
 mod graph;
+mod holoframe;
 mod id;
 mod kinesis;
 mod library;
@@ -49,6 +52,7 @@ mod signal;
 mod size_lock;
 mod sound_file;
 mod sound_folder;
+mod switched_on;
 mod synapse;
 mod user_library;
 mod vizlet;
@@ -92,7 +96,8 @@ pub use graph::{
     Cortex, CortexId, Endpoint, Graph, GraphError, GraphPosition, GraphSize, Node, NodeId,
     NodeKind, PinType, Port, RowsView, Section, Wire,
 };
-pub use id::{EngramId, GliaId, ItemId, KinesisId, SynapseId, VizletId};
+pub use holoframe::HoloFrame;
+pub use id::{EngramId, GliaId, HoloFrameId, ItemId, KinesisId, SynapseId, VizletId};
 pub use kinesis::{
     FIELD_FADE_IN, FIELD_PIVOT_X, FIELD_PIVOT_Y, FIELD_POSITION_X, FIELD_POSITION_Y,
     FIELD_ROTATION, FIELD_SCALE_X, FIELD_SCALE_Y, FIELD_SCROLL_LONG, FIELD_SHAKE, FIELD_SLIDE_FROM,
@@ -110,6 +115,7 @@ pub use signal::{Signal, SignalKind};
 pub use size_lock::{Size, SizeLock};
 pub use sound_file::{NotAFileName, SoundFile};
 pub use sound_folder::{add_sound, remove_unused_sounds};
+pub use switched_on::{SwitchedOn, TurnedOnBy};
 pub use synapse::{
     Copies, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_DIRECTION, FIELD_END_CAPS,
     FIELD_FILL, FIELD_FILL_ALPHA, FIELD_GRID_SIZE, FIELD_GRID_STYLE, FIELD_LINES_ALIGN,

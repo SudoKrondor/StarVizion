@@ -549,7 +549,7 @@ Alan sketched a table for Vizlets, one for each kind of node, the Library, the t
 | `cortexes` | One Cortex in a graph | Id, which item, name, open or closed, place in the graph |
 | `devices` | One device the user has had plugged in | Id, VID, PID, serial number, model, the user's name for it, its icon |
 | `signal_names` | One Signal the user has named | Which device, axis or button, its number, the name |
-| `holoframes`, `holoframe_members` | Later, with slice 31 | A HoloFrame, and which Vizlets are in it |
+| `holoframes`, `holoframe_members` | Slice 31a, 2026-12-31; the second one is called `holoframe_vizlets` | A HoloFrame, and which Vizlets are in it |
 
 **Why it looks like this:**
 

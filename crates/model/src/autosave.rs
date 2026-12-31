@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 
 use crate::database::Changes;
 use crate::{
-    Database, DatabaseError, DeviceNaming, ItemId, ReadSaved, ReadVizlet, Saved, VizletId,
-    WholeVizlet,
+    Database, DatabaseError, DeviceNaming, HoloFrame, HoloFrameId, ItemId, ReadSaved, ReadVizlet,
+    Saved, SwitchedOn, VizletId, WholeVizlet,
 };
 
 /// The thread that owns the database. Dropping it writes whatever is still unsaved, then stops
@@ -75,7 +75,8 @@ enum Message {
     Changed(Box<WholeVizlet>),
     Saved(Box<Saved>),
     Deleted(ItemId),
-    Shown(Vec<VizletId>),
+    HoloFrame(HoloFrame),
+    SwitchedOn(SwitchedOn),
     Names(Vec<DeviceNaming>),
     Picture(ItemId, Vec<u8>),
     Load(VizletId),
@@ -153,15 +154,20 @@ impl Autosave {
         self.send(Message::Saved(Box::new(saved)));
     }
 
-    /// Deletes a Vizlet or something in the User Library for good, with everything in it, and
+    /// Hands over a HoloFrame as it is now, like [`Autosave::vizlet_changed`]. Never blocks.
+    pub fn holoframe_changed(&self, holoframe: HoloFrame) {
+        self.send(Message::HoloFrame(holoframe));
+    }
+
+    /// Deletes a Vizlet, a HoloFrame or something in the User Library for good, with everything in it, and
     /// drops any change to it still waiting. Never blocks.
     pub fn delete(&self, id: impl Into<ItemId>) {
         self.send(Message::Deleted(id.into()));
     }
 
-    /// Hands over which Vizlets are on now. Never blocks.
-    pub fn shown_changed(&self, shown: Vec<VizletId>) {
-        self.send(Message::Shown(shown));
+    /// Hands over which Vizlets and HoloFrames are on now. Never blocks.
+    pub fn switched_on_changed(&self, on: SwitchedOn) {
+        self.send(Message::SwitchedOn(on));
     }
 
     /// Hands over all the names of devices and Signals as they are now. Never blocks.
@@ -294,13 +300,18 @@ impl<R: Fn(&SaveStatus)> Saver<R> {
                 self.pending.deleted.remove(&saved.id());
                 self.pending.saved.insert(saved.id(), *saved);
             }
+            Message::HoloFrame(holoframe) => {
+                self.pending.deleted.remove(&holoframe.id().into());
+                self.pending.holoframes.insert(holoframe.id(), holoframe);
+            }
             Message::Deleted(id) => {
                 self.pending.vizlets.remove(&VizletId(id.0));
+                self.pending.holoframes.remove(&HoloFrameId(id.0));
                 self.pending.saved.remove(&id);
                 self.pending.pictures.remove(&id);
                 self.pending.deleted.insert(id);
             }
-            Message::Shown(shown) => self.pending.shown = Some(shown),
+            Message::SwitchedOn(on) => self.pending.switched_on = Some(on),
             Message::Names(names) => self.pending.names = Some(names),
             Message::Picture(id, png) => {
                 self.pending.pictures.insert(id, png);

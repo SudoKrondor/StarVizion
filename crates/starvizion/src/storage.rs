@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use eframe::egui;
 use starvizion_model::{
-    Autosave, Database, DatabaseError, Delays, DeviceNaming, Library, SaveStatus, TemplateSummary,
-    UserLibrary, VizletId, VizletSummary, remove_unused_sounds,
+    Autosave, Database, DatabaseError, Delays, DeviceNaming, Library, SaveStatus, SwitchedOn,
+    TemplateSummary, TurnedOnBy, UserLibrary, VizletId, VizletSummary, remove_unused_sounds,
 };
 
 use crate::problems::InGraph;
@@ -30,8 +30,8 @@ pub struct Opened {
     /// The Vizlets that come with StarVizion, by name.
     pub templates: Vec<TemplateSummary>,
     pub autosave: Autosave,
-    /// The Vizlets to switch on.
-    pub shown: Vec<VizletId>,
+    /// The Vizlets and HoloFrames to switch on.
+    pub on: SwitchedOn,
     pub names: Vec<DeviceNaming>,
     /// What could not be read of each loaded Vizlet.
     pub problems: HashMap<VizletId, Vec<Problem>>,
@@ -53,10 +53,13 @@ pub fn open(
 ) -> Result<Opened, DatabaseError> {
     let mut database = Database::open(path)?;
     let summaries = database.summaries()?;
-    let shown = shown_at_start(database.shown()?, &summaries);
+    let on = on_at_start(database.switched_on()?, &summaries);
     let mut library = Library::of(summaries);
+    for holoframe in database.holoframes()? {
+        library.insert_holoframe(holoframe);
+    }
     let mut problems = HashMap::new();
-    for &id in shown.iter().chain(tabs) {
+    for &id in on.vizlets().iter().chain(tabs) {
         // WHY: the tab layout is kept apart from the database and can name a Vizlet it lacks.
         if library.vizlet(id).is_some() || !library.has_vizlet(id) {
             continue;
@@ -99,7 +102,7 @@ pub fn open(
         saved,
         templates,
         autosave,
-        shown,
+        on,
         names,
         problems,
         name_problems: problems_of("Device names", None, name_problems),
@@ -133,23 +136,19 @@ fn up_to_date_templates(database: &mut Database) -> Result<Vec<TemplateSummary>,
     database.templates()
 }
 
-/// The Vizlets to switch on at start: those that were on at the last quit, then those set to open
-/// when StarVizion starts.
-fn shown_at_start(mut shown: Vec<VizletId>, vizlets: &[VizletSummary]) -> Vec<VizletId> {
-    for vizlet in vizlets {
-        if vizlet.open_at_start && !shown.contains(&vizlet.id) {
-            shown.push(vizlet.id);
-        }
+/// What to switch on at start: what was on at the last quit, then the Vizlets set to open when StarVizion
+/// starts, which are then on for the user and not for a HoloFrame.
+fn on_at_start(mut on: SwitchedOn, vizlets: &[VizletSummary]) -> SwitchedOn {
+    for vizlet in vizlets.iter().filter(|vizlet| vizlet.open_at_start) {
+        on.turn_on(vizlet.id, TurnedOnBy::User);
     }
-    shown
+    on
 }
 
 /// The Vizlet's name, for a message about it.
 pub fn name_of(library: &Library, id: VizletId) -> String {
-    library
-        .vizlet_names()
-        .find(|&(other, _)| other == id)
-        .map_or_else(|| id.to_string(), |(_, name)| name.to_owned())
+    let name = library.vizlet_name(id);
+    name.map_or_else(|| id.to_string(), str::to_owned)
 }
 
 /// What is said of a Vizlet that could not be read at all.
@@ -194,9 +193,14 @@ mod tests {
         let vizlets = [vizlet(true), vizlet(false), vizlet(true), vizlet(false)];
         let [both, was_on, opens, off] = vizlets.each_ref().map(|vizlet| vizlet.id);
 
-        let shown = shown_at_start(vec![was_on, both], &vizlets);
+        let mut before = SwitchedOn::default();
+        before.turn_on(was_on, TurnedOnBy::HoloFrame);
+        before.turn_on(both, TurnedOnBy::HoloFrame);
+        let on = on_at_start(before, &vizlets);
 
-        assert_eq!(shown, [was_on, both, opens]);
-        assert!(!shown.contains(&off));
+        assert_eq!(on.vizlets(), [was_on, both, opens]);
+        let by = [was_on, both, opens, off].map(|id| on.turned_on_by(id));
+        let (user, holoframe) = (Some(TurnedOnBy::User), Some(TurnedOnBy::HoloFrame));
+        assert_eq!(by, [holoframe, user, user, None]);
     }
 }
