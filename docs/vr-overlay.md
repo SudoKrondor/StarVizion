@@ -40,13 +40,17 @@ second monitor, where they keep moving.
 | **Capture window** | VR through Desktop+, and OBS | Frameless. Transparent background, or a solid colour for keying. Captured by other software as a window of its own. |
 
 A Vizlet can show as an overlay, as a capture window, or as both at once. Each is a per-Vizlet switch on the
-[Vizlet Window panel](ui-layout.md#vizlet-window-panel). A [HoloFrame can set them for all its members at once](holoframes-and-persistence.md#window-kind-override).
+[Vizlet Window panel](ui-layout.md#vizlet-window-panel). A HoloFrame does not
+set them for its members (Krondor and Alan, 2026-12-31, [D113](DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them)).
 
 *One window per Vizlet, 2026-12-05 ([D32](DECISIONS.md#d32-opengl-on-windows-one-window-per-vizlet)):* the same
 transparent window is captured by Desktop+, SteamVR and OBS with its transparency, so a Vizlet has one window, and
 its settings (always on top, click-through, background) decide how it behaves. Only Capture
-window has a switch; there is none for Overlay (Alan, 2026-12-24, [D81](DECISIONS.md#d81-alans-answers-on-the-05-plan)). Whether a **click-through** window can
-still be captured is not tested yet.
+window has a switch; there is none for Overlay (Alan, 2026-12-24, [D81](DECISIONS.md#d81-alans-answers-on-the-05-plan)). On Windows, OBS and
+Desktop+ capture a **click-through** window too (Alan's tests, 2026-12-15, [D47](DECISIONS.md#d47-vizlet-windows-are-drawn-outside-eframe-on-starvizions-own-event-loop)).
+
+*Hiding a Vizlet by a state (Krondor and Alan, 2026-12-31, D113):* its window stays open with the same size and place, and becomes completely
+transparent and click-through, so OBS and Desktop+ keep it ([UI Layout](ui-layout.md#showing-and-hiding-never-closes-a-window)).
 
 Overlays draw over a game in borderless windowed mode, not exclusive fullscreen, on every OS. Pilots already expect
 that.

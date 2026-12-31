@@ -68,6 +68,7 @@ Actions.
 StarVizion is not specific to Elite Dangerous. It is hardware visual feedback for any game. StarVizion itself knows
 no game: game data, and the game modes that drive mode-based visibility and HoloFrame switching, come only from
 providers and plugins. The first release ships Elite Dangerous mode detection through the bundled Elite Intel plugin.
+*Changed by [D113](#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them) (Krondor and Alan, 2026-12-31): the plugins that send it come after the refactoring, a small one for Elite Dangerous among them.*
 Other developers can write Vizlets and providers for other games against `starvizion-provider-api`.
 
 **Why:** the problem StarVizion solves (seeing your controls when you cannot see your hands) is the same in every
@@ -3866,7 +3867,8 @@ is a picture, is question 3 in [Questions-for-Alan-2026-12-30.md](decisions/Ques
 
 **An idea of Alan's for later, not for slice 46:** the two parts as two settings, with the buttons as ready-made mixes. Slice 46 has to leave room for it.
 
-**Open:** whether Pivot Y still says which part of a vertical Text sits at its Position, as Pivot X does for a horizontal one. It is question 1 in [Questions-for-Alan-2026-12-30.md](decisions/Questions-for-Alan-2026-12-30.md).
+**Open until it is tried:** whether Pivot Y still says which part of a vertical Text sits at its Position, as Pivot X does for a horizontal one. It is question 1 in [Questions-for-Alan-2026-12-30.md](decisions/Questions-for-Alan-2026-12-30.md).
+Krondor and Alan did not settle it: "we need to see it in action having both direction and pivot available" (Krondor, 2026-12-31). So slice 46 is built with both, the pivot working as in answer A **(our pick)**, and they decide after using it.
 
 ## D108. A Synapse has a drawing size of its own
 
@@ -4086,3 +4088,66 @@ if this is up/down, left/right or yaw (rotation)." That a Kinesis has to be ther
 - An axis let go beside the rows, not on the drop zone, is still told where to go.
 
 In code: `crates/starvizion/src/axis_receptor.rs` and `crates/starvizion/src/graph_editor/axis_box.rs`.
+
+## D113. A HoloFrame turns its Vizlets on and off, and shows and hides them
+
+*Krondor and Alan, 2026-12-31 ([the main points of their discussion](decisions/HoloFrames-2026-12-31.md)). Not built yet; HoloFrames are Refactor slice 31.*
+
+**Two pairs of words**
+
+- **ON and OFF:** the Vizlet is running, or it is not. OFF has no window.
+- **Visible and invisible:** the Vizlet is running either way. Invisible, its window is there but completely transparent, and the mouse goes through it.
+
+**Decided: HoloFrames**
+
+- **A HoloFrame is a group of Vizlets that become visible and invisible together.** That is all it controls. It does not control where they are: each Vizlet remembers its own position.
+- **Starting a HoloFrame turns its Vizlets on,** whatever each one's own settings say.
+- **Turning it off turns the Vizlets it started OFF,** not invisible.
+- **What triggers it** is the user, who starts it in StarVizion much as a Vizlet, or a state sent by a plugin. With a plugin for Elite Dangerous, a HoloFrame can hide its Vizlets while the user is on the star map.
+- **Any number of HoloFrames run at the same time,** and none depends on another. Each follows its own trigger.
+- **A Vizlet in several HoloFrames stays visible until all of them signal it to hide.**
+- **A HoloFrame is in the Library as Vizlets are.**
+- **Deleting a Vizlet that is in a HoloFrame** gives a warning. If the user agrees, it is deleted everywhere: from its HoloFrames and from StarVizion.
+
+**Decided: showing and hiding a Vizlet.** This is for a state that shows or hides it, not for the user turning it on or off.
+
+- **The window is not closed and does not change its size or place,** as that causes problems in OBS. It becomes fully transparent, and click-through is on while it is invisible, also when it is off in the Vizlet's settings. OBS and Desktop+ still see the window.
+- **It can be animated,** with a fade in and out or with motion. The animation is a property of the Vizlet, the last node in the chain. A HoloFrame only changes the Vizlet's state and runs no animation.
+- **Every Vizlet window has a title of its own,** as OBS and Desktop+ find a window by its title.
+
+**After the refactoring, in the near future:** the plugins that send the state. Elite Intel and FrameShift Command will have it, and there is to be a small Elite Dangerous plugin that sends only that, so that nobody needs either of them for it.
+
+**Replaces**
+
+- The **window kind override** of a HoloFrame ([D18](#d18-vizlets-are-windows-an-overlay-for-the-desktop-a-capture-window-for-vr-and-obs)): it controls nothing but visible and invisible.
+- That turning a HoloFrame off only hides its Vizlets and leaves their windows open. That now holds for hiding by a state.
+- That one HoloFrame is switched off and another on when the game mode changes. A state makes each one visible or invisible.
+- That the first release has the game modes of Elite Dangerous through Elite Intel ([D7](#d7-game-agnostic-anything-game-specific-comes-from-a-provider)): the plugins come after the refactoring.
+- For this one thing, that the Vizlet node gets nothing new ([D109](#d109-no-neuronodes-drawings-go-straight-into-the-vizlet)): the show and hide animation is the Vizlet's.
+
+**Our reading, for Krondor and Alan to change**
+
+- **"The HoloFrame turns off its children" on the star map means invisible,** as it is a state that does it.
+- **Motion moves the drawing inside the window,** as the window keeps its place.
+- **The Vizlet's own click-through setting is not changed** by hiding, and holds again once it is visible.
+- **A solid background and the outline become transparent too,** as the window is completely transparent.
+- **Only HoloFrames that are on count** for whether a Vizlet is visible.
+- **Without a signal a running HoloFrame's Vizlets are visible,** such as while the plugin is not running.
+- **Deleting a HoloFrame** still deletes only the group, and asks first.
+
+**Answered by Krondor, 2026-12-31**
+
+- **A Vizlet that was on before its HoloFrame was started stays on** when that HoloFrame is turned off.
+- **A Vizlet in two HoloFrames that are on stays on until the last one is off.** Hiding goes the same way: all of them have to signal "hide", and it remains shown while one says "show".
+- **A HoloFrame has an editor of its own, the HoloFrame Editor.** It is similar to the Vizlet Editor, but the only things in it are the Vizlets and the plugins that have game state triggers. So that is where its trigger is set.
+
+**Open, with our pick**
+
+1. **What the HoloFrame Editor looks like.** *Pick: a tab in EDITOR with a graph, opened by a double-click on the HoloFrame's card. A Vizlet dropped on it joins the group, and a plugin's state is plugged into the HoloFrame's node. While no plugin has such a state, only Vizlets are offered.*
+2. **A Vizlet with a "When to show" of its own, in a HoloFrame with a trigger.** *Pick: the HoloFrame's rule wins, as the docs said before.*
+3. **Sounds of an invisible Vizlet.** *Pick: they play, as it is running.*
+4. **Which motions there are, and how long they take.** *Pick: fade, and sliding out to one of the four sides, with one time for both ways.*
+5. **After a restart.** *Pick: HoloFrames that were on come back on, as Vizlets do.*
+
+**What is there already:** the user's Vizlets cannot have the same name, a window's title is its Vizlet's name, and it follows a new name. On Windows, OBS and Desktop+ in SteamVR capture a click-through window (Alan's tests, 2026-12-15, [D47](#d47-vizlet-windows-are-drawn-outside-eframe-on-starvizions-own-event-loop)).
+Two gaps: names that differ only in capitals count as different, and a Vizlet can be called "StarVizion", the title of the main window.

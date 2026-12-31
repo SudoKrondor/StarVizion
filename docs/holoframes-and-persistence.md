@@ -2,35 +2,37 @@
 
 ## HoloFrames
 
-*HoloFrames come after 0.5 (slice 31), saved in the database and not as files. Alan wants to talk them through first; where their settings go is open.* *In 0.5 since 2026-12-26 (Krondor and Alan, D84).*
+*Written anew 2026-12-31 after Krondor and Alan's discussion ([D113](DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them)), which also lists what is open and what is our reading. Not built yet: Refactor slice 31.*
 
-*(Named VizLoadout in earlier design generations — renamed for clarity; same underlying concept.)*
+A **HoloFrame** is a named group of Vizlets that become visible and invisible together. Two pairs of words are used throughout:
 
-A **HoloFrame** is a named group of Vizlets that can be activated together as a set with a single action — the equivalent of switching a control loadout in a game, but for the player's visual overlay configuration.
+| | Running | Its window |
+|---|---|---|
+| **OFF** | No | None |
+| **ON, visible** | Yes | Shows the Vizlet |
+| **ON, invisible** | Yes | There, but completely transparent, and the mouse goes through it |
 
-**What it contains:** a list of Vizlet IDs. It records which Vizlets belong to the group and does not store those Vizlets' content — each Vizlet owns its own definition. A HoloFrame is a grouping mechanism only, not a container.
+**What it holds:** which Vizlets are in it, and what triggers it. The Vizlets stay on their own: a HoloFrame does not control their position, size, kind of window or anything else in them. Each remembers its own position.
 
-**Activating/deactivating:** activating a HoloFrame shows all member Vizlets in their saved screen positions. Deactivating it hides them all. Neither ever closes a member Vizlet's window — see [UI Layout — Hiding Never Closes a Window](ui-layout.md#hiding-never-closes-a-window). Individual Vizlets can be added to or removed from a HoloFrame at any time: by dragging a Vizlet card onto a HoloFrame card in the Library, with × on a member chip, or from the "Member of" list on the Vizlet Window panel. Because a HoloFrame only lists Vizlet IDs, one Vizlet can be in several HoloFrames ([UI Layout — Library View](ui-layout.md#library-view)).
+**On and off:** the user starts a HoloFrame much as a Vizlet. That turns on every Vizlet in it, whatever each one's own settings say. Turning the HoloFrame off turns the Vizlets it started OFF, not invisible. One that was on before stays on, and one that is in another HoloFrame that is on stays on until the last of them is off.
 
-**Multiple HoloFrames:** a user may have several — one for ship flight, one for on-foot, one for SRV. **Automatic HoloFrame switching, based on the same provider-detected game mode used for per-Vizlet Mode-Based Visibility, is a v1 requirement** — earlier drafts of this documentation called this a future direction; it's since been confirmed as needed for v1. Manual activation remains available regardless of whether a HoloFrame has a mode assignment.
+**Visible and invisible:** while a HoloFrame is on, a state from a plugin can hide its Vizlets and show them again, for example hide them while the user is on the star map. How a Vizlet does that is its own affair: see [Showing and hiding](ui-layout.md#showing-and-hiding-never-closes-a-window). The HoloFrame only sets the state. Without a signal its Vizlets are visible **(ours)**.
 
-### Mode-Based HoloFrame Switching
+**Several at once:** any number of HoloFrames can be on, and none depends on another. Each follows its own trigger.
 
-A HoloFrame can optionally be assigned to one or more game modes, using the same mode list as [per-Vizlet Mode-Based Visibility](ui-layout.md#mode-based-visibility) (Ship — Normal Flight, Ship — FSS Scanner, Ship — Detailed Surface Scanner, SRV, On Foot, Docked / Station, Supercruise). When the detected game mode changes, StarVizion automatically deactivates whichever mode-assigned HoloFrame no longer matches and activates whichever one now does. Motivation: the information relevant on foot is genuinely different from the information relevant in a ship, so switching the whole visible set together is worth doing automatically rather than leaving the player to manage each Vizlet's own visibility individually.
+**A Vizlet in several HoloFrames** stays visible until all of them signal it to hide. While one says "show", it is shown. Only those that are on count **(ours)**.
 
-**Precedence over a member Vizlet's own individual mode setting:** while a Vizlet belongs to a mode-assigned HoloFrame, the HoloFrame's own mode assignment governs that Vizlet's visibility — the Vizlet's individual Mode-Based Visibility setting is not consulted while it's a member of one. A Vizlet not currently in any mode-assigned HoloFrame continues to use its own individual setting exactly as before. This keeps the mental model simple: the group's rule wins whenever one applies.
+**The HoloFrame Editor:** a HoloFrame has an editor of its own, similar to the Vizlet Editor. The only things in it are the Vizlets and the plugins that have game state triggers. That is where its trigger is set ([UI Layout](ui-layout.md#the-holoframe-editor)).
 
-A HoloFrame with no mode assignment behaves exactly as it always has — manual activate/deactivate only, no automatic switching.
+**In the Library:** a HoloFrame is there as Vizlets are ([UI Layout](ui-layout.md#library-view)).
 
-### Window Kind Override
+**Deleting a Vizlet** that is in a HoloFrame gives a warning. If the user agrees, it is deleted from its HoloFrames and from StarVizion.
 
-A HoloFrame can optionally set which [kinds of window](vr-overlay.md#two-kinds-of-vizlet-window) its members show as — overlay, capture window, or both — for every member Vizlet uniformly (D18, 2026-11-27). This follows the same precedence pattern as Mode-Based HoloFrame Switching above: while a Vizlet belongs to a HoloFrame with a window kind override set, that override governs which windows the Vizlet shows, and its own individual setting is not consulted. A HoloFrame with no override leaves each member's own setting untouched. A typical use: one HoloFrame of capture windows for a VR session through Desktop+, another of overlays for flying on a monitor.
+**Deleting a HoloFrame** asks first and deletes only the group. Its Vizlets stay.
 
-This is deliberately whole-group, not per-member — a HoloFrame is the grouping of Vizlets, so its settings apply to the group as a set. A player who wants some Vizlets in what they think of as one set to show differently than others splits that into two HoloFrames rather than expecting mixed behaviour inside one; the same answer already applies to visibility.
+**Storage:** in [the database](#the-database-05), not in files.
 
-**Deleting a HoloFrame:** removes the grouping only, with confirmation. Since a HoloFrame never owns Vizlet content — it only references Vizlet IDs — deleting one never deletes the member Vizlets themselves; they remain in the Vizlet library, untouched, just no longer grouped under the deleted HoloFrame.
-
-**Storage:** HoloFrames are stored as individual document files in a user-configurable folder, defaulting to StarVizion's per-user application data folder, named the same way Vizlets are — see the filename convention below.
+**The state comes from a plugin,** as StarVizion knows no game (D7). Elite Intel and FrameShift Command will have it, and a small Elite Dangerous plugin will send only that, so that neither is needed for it. These plugins come soon after the refactoring and are not part of it.
 
 ## The Database (0.5)
 

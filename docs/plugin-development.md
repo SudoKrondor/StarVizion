@@ -36,8 +36,8 @@ plugin:
   Until then it is only added to. In a formula an item's name is the plugin's name, then the item's id, as one word:
   `YouTubeChatAuthor`.
 - **Game modes:** the modes the plugin can detect for its game (on foot, in a ship, docked) and the current one.
-  They drive [Mode-Based Visibility](ui-layout.md#mode-based-visibility) and automatic
-  [HoloFrame switching](holoframes-and-persistence.md#mode-based-holoframe-switching).
+  They make Vizlets and [HoloFrames](holoframes-and-persistence.md#holoframes) visible or invisible
+  ([Mode-Based Visibility](ui-layout.md#mode-based-visibility), [D113](DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them)). *Not in the API yet.*
 - **Cards:** declarative content (text, gauges, lists, images) that StarVizion draws inside a Vizlet. Use a card
   when the content does not fit a handful of fields, such as a route list or a mission board.
 - **Vizlet templates:** ready-made Vizlets that appear in the Template Library ([D23](DECISIONS.md#d23-template-library-and-user-library-ship-in-the-first-release-cortexunit-is-dropped)), so a pilot gets something useful from

@@ -421,6 +421,11 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 
 Hand-off notes, newest first:
 
+- 2026-12-31, docs only: Krondor and Alan talked HoloFrames through ([D113](../DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them)), so slice 31 no longer waits for Alan. Its entry below is written anew.
+  - `holoframes-and-persistence.md`, `ui-layout.md`, `vr-overlay.md` and `plugin-development.md` follow it. `StarVizion-Data-Flow.md` and the mockups are records of their time and were not changed.
+  - Krondor answered three more questions the same day: which Vizlets go off with a HoloFrame, and that a HoloFrame has an editor of its own. Five points are open in D113, each with our pick, to settle at the start of slice 31.
+  - **Next is 46.** It waits for nothing any more: Krondor and Alan want to see Direction and Pivot together before they decide on the pivot of vertical text ([D107](../DECISIONS.md#d107-text-has-a-direction-of-its-own)).
+
 - 2026-12-30, a small change between slices: DRAWING SIZE AND PLACE on a Synapse folds again (asked for by Alan, agreed by Krondor), open on every new Synapse ([D110](../DECISIONS.md#d110-what-a-first-time-user-sees-has-to-work-as-it-looks)).
   - The word `area` is back in `folded_sections`, without an upgrade of the database. **An older build cannot read a Synapse with it folded,** so update before opening the same database or importing a file from this build.
   - Slice 31 waits for Alan's answers on HoloFrames, and 46 for the one on the pivot of vertical text.
@@ -3531,7 +3536,7 @@ How it works is under "How an event plays it" in [D105](../DECISIONS.md#d105-a-s
 
 **Depends on:** 12, 20.
 
-#### 46. Text direction: **next**, blocked by one question for Alan
+#### 46. Text direction: **next**
 
 *Asked for by Alan, 2026-12-29 ([the request](../decisions/Requests-2026-12-29.md#text-direction)). Its place, after 45, is **(ours)**: both need a Text's box along a direction other than the window's width.*
 
@@ -3543,7 +3548,7 @@ How it works is under "How an event plays it" in [D105](../DECISIONS.md#d105-a-s
 - Position X moves it only sideways, and Position Y only up and down.
 - It is turned in its own place: the Kinesis's pivot does not matter for that (Alan, 2026-12-30). It stops at the window's edge (Alan, 1A of 45).
 
-**Filled in (ours). Alan is fine with it, but for the pivot, which is open, and what is said of upside down, which is new:**
+**Filled in (ours). Alan is fine with it, but for the pivot, which is decided once it can be tried, and what is said of upside down, which is new:**
 - Lines grow says which line stays put, as now; its options keep their names, and the arrows on its buttons turn with the direction.
 - Pivot Y places the box of a vertical Text along its length and Pivot X does nothing; for a horizontal one it stays the other way round (D69). *Open, see below.*
 - Upside down: the line runs to the left and the next one is above. Left is the right side, and a line that goes by comes in at the left.
@@ -3555,7 +3560,7 @@ How it works is under "How an event plays it" in [D105](../DECISIONS.md#d105-a-s
 **Removes or replaces:** Nothing. "Pivot Y does nothing" for a Text (D69) holds only for a horizontal one.
 **Must keep working:** Every Text there is, to the pixel. Typewriter, Fade in, Slide in, gradients, glows, faked bold and italic, on all five. Copies, each with its own direction in the Multiplier box. The Engram editor's preview and the Library's cards. Changing between Text box and Text canvas keeps the direction.
 **Done when:** in a 30 x 200 Vizlet "Pitch: 0%" is on one line in each of the three vertical directions, with no Kinesis; upside down it is the horizontal text turned half round, in the same place; a long text wraps at 200 and its next line is on the right side; Left, Centre and Right are at the right end; `Direction = VizletHeight > VizletWidth ? Up : Horizontal` turns it when the window is resized; and it is there after a restart and in a duplicate.
-**Waits for:** Alan's answer to question 1 in [Questions-for-Alan-2026-12-30.md](../decisions/Questions-for-Alan-2026-12-30.md): whether Pivot Y still picks which part of a vertical Text sits at its position *(our pick)*, or the pivot does nothing there.
+**To decide after it is built:** what the pivot does for a vertical Text, question 1 in [Questions-for-Alan-2026-12-30.md](../decisions/Questions-for-Alan-2026-12-30.md). Krondor and Alan want to see it with both Direction and Pivot there (Krondor, 2026-12-31). It is built as A *(our pick)*: Pivot Y picks which part of a vertical Text sits at its Position. The other answer, B, is that the pivot does nothing there, so keep it easy to change to that.
 **Leave room for** two settings later, an idea of Alan's: which way the line runs, and how each letter is turned. The buttons are then mixes of the two. So the drawing code takes those two and not the name of a button; the table is in D107.
 **For the plan of this slice:** up and down can be laid out as now and turned by a quarter, and upside down by a half. Upright cannot: egui lays out rows only, so the letters of a laid-out line have to be put under each other, about where `lettered` in `crates/render/src/layer.rs` moves them. `scroll_lines` and `Letters::drop` move along X and Y of the row. `reach` in `vizlet_picture.rs` has to know the direction, or previews and cards cut a vertical Text off. The database needs a column, Horizontal on every Text there is.
 **Depends on:** 7b, 10, 12, 45.
@@ -3706,15 +3711,32 @@ How it works is under "How an event plays it" in [D105](../DECISIONS.md#d105-a-s
 **Done when:** picking a template opens the user's own copy in the editor.
 **Depends on:** 29.
 
-#### 31. HoloFrames: todo (in 0.5 since 2026-12-26, D84; starts with the talk below)
+#### 31. HoloFrames: todo (in 0.5 since 2026-12-26, D84; talked through 2026-12-31, D113)
 
-**Today:** not built (Model 3).
-**Produces:** making a HoloFrame, also by dragging its card from the Library onto the HoloFrames column, dragging Vizlets into it, turning it on and off, and one or two HoloFrame templates.
-**Removes or replaces:** Nothing.
-**Must keep working:** A Vizlet that is in no HoloFrame works as before.
-**Done when:** a Vizlet in two HoloFrames behaves as the HoloFrame doc says, and a template makes the HoloFrame and its Vizlets.
-**Depends on:** 27, 29, and that talk, which also settles where the settings go. No other slice waits for it. *In 0.5 (Krondor
-and Alan, 2026-12-26, D84), in round 16 **(ours)**: the talk with Alan comes first.*
+*Krondor and Alan had the talk this slice waited for ([D113](../DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them), [its main points](../decisions/HoloFrames-2026-12-31.md)). ON and OFF mean running or not. Visible and invisible are about a Vizlet that is running.*
+
+**Today:** not built (Model 3). The HoloFrames column is there and empty. A Vizlet is ON or OFF only; "When to show" is saved with a Vizlet, but nothing reads it.
+**Produces:**
+- **HoloFrames:** making one, also by dragging its card from the Library onto the HoloFrames column; dragging Vizlets into it; turning it on and off, which turns its Vizlets on and off; its card in the Library, as Vizlets have; one or two HoloFrame templates; its export and import.
+- **The HoloFrame Editor** (Krondor, 2026-12-31): similar to the Vizlet Editor, with only the Vizlets and the plugins that have game state triggers in it. The trigger is set there.
+- **A Vizlet that can be invisible while it runs:** completely transparent and click-through, its window open with the same size and place; with a fade or motion, set on the Vizlet.
+- **What a state does:** each HoloFrame passes visible or invisible on to its Vizlets, and one in several stays visible until all of them hide it.
+- **The warning** when a Vizlet that is in a HoloFrame is deleted, which then deletes it from there too.
+
+**Not in it:** the plugins that send the state. They come soon after the refactoring: Elite Intel, FrameShift Command, and a small one for Elite Dangerous.
+**Removes or replaces:** the window kind override and the switching from one HoloFrame to another, which were only in the docs.
+**Must keep working:** A Vizlet that is in no HoloFrame works as before. The user's own click-through setting. An idle Vizlet still redraws nothing, also an invisible one. Backups, and putting a Vizlet back.
+**Done when:** starting a HoloFrame turns on its Vizlets, where each was last, and turning it off closes their windows, but not that of one that was on before or is in another HoloFrame that is on; two are on at once; a Vizlet in both goes invisible only when both say so, shown by a test that sends the state; OBS keeps an invisible Vizlet as a source and has its picture again when it is visible; deleting a Vizlet in a HoloFrame warns and takes it out of there, and Undo brings back both; and a template makes the HoloFrame and its Vizlets.
+**Depends on:** 27, 29. No other slice waits for it. In round 16 **(ours)**.
+
+**For the plan of this slice:**
+- **Settle first** the five open points in D113, each with our pick. The first, what the HoloFrame Editor looks like, changes what is built the most.
+- **What started a Vizlet has to be known:** the user, or which HoloFrames. It goes off with the last HoloFrame only if the user did not start it.
+- **It is large. Our idea is four parts:** 31a the card, on and off, members, the delete warning and Undo; 31b the HoloFrame Editor with its Vizlets; 31c the Library, templates, export and putting back; 31d invisible Vizlets, their animation, and a plugin's state in the HoloFrame Editor.
+- **No plugin sends a state yet,** so 31d needs a way to try it, such as a Try button **(ours)**. `starvizion-provider-api` is public and is changed only by adding to it.
+- **Window titles:** names that differ only in capitals count as different (`checked_name` in `crates/model/src/name.rs`), and a Vizlet can be called "StarVizion" as the main window is.
+- **Export** needs a file with several Vizlets. `check_about` and `read_only_item` in `exported.rs` refuse more than one item today.
+- **To check by hand:** an invisible Vizlet in OBS and Desktop+ on Windows (Alan), and in OBS on Linux (Krondor).
 
 #### 32. Twitch, and combined streaming chat: split in three (in 0.5 since 2026-12-26, D84; round 15)
 

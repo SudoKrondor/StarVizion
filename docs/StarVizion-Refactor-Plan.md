@@ -766,7 +766,7 @@ These wait on purpose. Version 0.5 does not wait for HoloFrames or Twitch, nor f
 
 | | What | When it comes back |
 |---|---|---|
-| HoloFrames | The settings of a HoloFrame were in the start screen's Properties column, which is gone, so they need a new place. Its card also does not show yet whether it is on or off. The Vizlet Window tab also has to list the HoloFrames a Vizlet belongs to (Alan, 2026-12-23: later). | When there is a good set of Vizlets to build them from, and Alan wants to talk them through. Slice 31 |
+| HoloFrames | The settings of a HoloFrame were in the start screen's Properties column, which is gone, so they need a new place. Its card also does not show yet whether it is on or off. The Vizlet Window tab also has to list the HoloFrames a Vizlet belongs to (Alan, 2026-12-23: later). *Talked through by Krondor and Alan, 2026-12-31 ([D113](DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them)): it has ON or OFF, and an editor of its own, where its trigger is set.* | When there is a good set of Vizlets to build them from, and Alan wants to talk them through. Slice 31 |
 | Export and import, and backups | Section 1.6a | Slices 36 and 37, once 0.5 is built and tested (Alan, 2026-12-23) |
 | Twitch | There is no Twitch code in the app, nobody has checked what Twitch offers now, and it is not settled whether it is built in, as YouTube is, or a separate plugin. | Krondor's to build, as most plugins will be (Alan). Slice 32. *In 0.5, built in like YouTube (Krondor and Alan, 2026-12-26, D84)* |
 

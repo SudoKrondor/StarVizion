@@ -278,7 +278,7 @@ and a Library item copied into a Vizlet without changing the Library's file.
 
 ### 3. HoloFrames: **moved** to [Refactor 31](refactor.md), in 0.5 since D84
 
-*Saved in the database, not as files.*
+*Saved in the database, not as files, and without the window kind override ([D113](../DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them)).*
 
 Produces: HoloFrame data and `{Name}-{ID}.svholoframe` files, membership by Vizlet id (a Vizlet in several),
 mode assignment and window kind override as plain data. Not needed for 0.01.
