@@ -495,7 +495,7 @@ The text below describes what slice 3 built; where it differs, the list above ho
   is grey. Changed there, it counts in this Synapse only, and the × after Released puts the node's value back. The round button of Position X and Y
   swaps the two. Rotation, angles, bends and offsets keep their one box for how far the button goes.
 - **DRAWING SIZE AND PLACE** (*Refactor slice 47, 2026-12-30, [D108](DECISIONS.md#d108-a-synapse-has-a-drawing-size-of-its-own)*) comes first under WHEN PRESSED, also without an Engram: Synapse Width, Synapse Height, Synapse X and Synapse Y, each with
-  Fit or Pixels, and nine dots for the Anchor. *Since slice 49 ([D110](DECISIONS.md#d110-what-a-first-time-user-sees-has-to-work-as-it-looks))* it does not fold, and shows also with "Filled only" on. Selected Node has it too.
+  Fit or Pixels, and nine dots for the Anchor. *Since slice 49 ([D110](DECISIONS.md#d110-what-a-first-time-user-sees-has-to-work-as-it-looks))* it is open on a new Synapse, and shows also with "Filled only" on. A click on its title folds it (*2026-12-30, Alan and Krondor*). Selected Node has it too.
 - **The Vizlet's size** (*Refactor slice 6; words since slice 49*) is under it, also with "Filled only" on: "The Vizlet is 600 x 300 pixels". What reads a number is in its tip. The number can be dragged onto an empty row, or its
   name typed in a formula. Nothing plugs into it. Selected Node has them under VIZLET SIZE.
 - **Several Signals:** each further one has a line of its own under the row, with its hole and its ×.

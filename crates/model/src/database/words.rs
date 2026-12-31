@@ -126,6 +126,7 @@ words!(Section {
     Section::DeviceInfo => "device_info",
     Section::MatchSignals => "match_signals",
     Section::WhenPressed => "when_pressed",
+    Section::Area => "area",
     Section::Copies => "copies",
     Section::EngramRows => "engram_rows",
     Section::KinesisRows => "kinesis_rows",

@@ -434,8 +434,8 @@ impl Viewer<'_> {
         }
     }
 
-    /// DRAWING SIZE AND PLACE (D108): the rows of the Synapse's own size and place and its Anchor. They always show,
-    /// also with "Filled only", so that nobody has to know of them to find them (Krondor, D110).
+    /// DRAWING SIZE AND PLACE (D108): the rows of the Synapse's own size and place and its Anchor. It is open until the
+    /// user folds it, so that nobody has to know of it to find it (Krondor, D110), and "Filled only" never hides it.
     fn area_group(
         &mut self,
         ui: &mut Ui,
@@ -444,9 +444,13 @@ impl Viewer<'_> {
         view: &SynapseView,
         errors: &FormulaErrors,
     ) {
-        ui.separator();
-        let title = RichText::new("DRAWING SIZE AND PLACE").small().strong();
-        ui.add(egui::Label::new(title).truncate());
+        let section = Section::Area;
+        let title = self.section(ui, model, section, self.area_note(model, view, errors));
+        if !title.open {
+            self.wires_end_at(title.line, snarl, (node, view), PropertyRow::is_area);
+            let name = engram_node::title(section);
+            return self.open_for_a_drop(ui, (model, section, name), title.line);
+        }
         for (at, row) in view.rows.iter().enumerate() {
             if row.row.is_area() {
                 self.row_and_formula(ui, snarl, (node, model), (at, row), errors);
@@ -455,6 +459,25 @@ impl Viewer<'_> {
         let id = self.row_id("synapse_anchor", model, "Anchor");
         if let Some(anchor) = area_rows::anchor(ui, id, view.anchor) {
             self.edit_synapse(model, |synapse| synapse.area.anchor = anchor);
+        }
+    }
+
+    /// What the title of DRAWING SIZE AND PLACE says while it is folded.
+    fn area_note(&self, model: NodeId, view: &SynapseView, errors: &FormulaErrors) -> &'static str {
+        let node = self.graph.node(model);
+        if !node.is_some_and(|node| node.folded.contains(&Section::Area)) {
+            return "";
+        }
+        let rows = view.rows.iter().map(|view| &view.row);
+        let rows: Vec<&PropertyRow> = rows.filter(|row| row.is_area()).collect();
+        let synapse = node.and_then(|node| match node.kind {
+            starvizion_model::NodeKind::Synapse(id) => self.library.synapse(id),
+            _ => None,
+        });
+        match state_of(&rows, errors) {
+            "" if synapse.is_some_and(area_rows::is_whole_vizlet) => " (whole Vizlet)",
+            "" => " (changed)",
+            state => state,
         }
     }
 
@@ -1754,6 +1777,22 @@ mod tests {
             Id::unique((what, vizlet, self.synapse, field))
         }
 
+        fn title(&self) -> Id {
+            section_id(self.bench.document.vizlet.id(), self.synapse, Section::Area)
+        }
+
+        fn is_folded(&self) -> bool {
+            let graph = &self.bench.document.vizlet.graph;
+            let node = graph.node(self.synapse).unwrap();
+            node.folded.contains(&Section::Area)
+        }
+
+        /// Whether the folded title says `note`.
+        fn says(&mut self, note: &str) -> bool {
+            let words = format!("DRAWING SIZE AND PLACE ({note})");
+            words_at(&mut self.bench, &words).is_some()
+        }
+
         fn now(&self) -> &Synapse {
             synapse(&self.bench, self.synapse)
         }
@@ -1790,6 +1829,43 @@ mod tests {
             }
         }
         assert_eq!(alone.now().area, starvizion_model::Area::default());
+    }
+
+    #[test]
+    fn size_and_place_fold_with_a_click_and_the_title_says_what_is_set() {
+        let mut alone = Alone::new();
+        assert!(!alone.is_folded(), "open on a new Synapse");
+        alone.click(alone.title());
+        assert!(alone.is_folded() && alone.says("whole Vizlet"));
+        assert!(words_at(&mut alone.bench, "Synapse Width").is_none());
+        alone.click(alone.title());
+        assert!(!alone.is_folded());
+
+        alone.type_at(alone.on_row("row_number", "SynapseWidth"), "50");
+        alone.click(alone.title());
+        assert!(alone.says("changed"));
+    }
+
+    #[test]
+    fn a_signal_let_go_on_the_folded_size_opens_it() {
+        let mut alone = Alone::new();
+        alone.click(alone.title());
+        let (axis, title) = (alone.bench.axis(1), alone.at(alone.title()));
+        let said = alone.bench.drop_at(axis, title).refused;
+        let said = said.expect("it says where to drop it");
+        assert!(
+            said.starts_with("DRAWING SIZE AND PLACE is open now"),
+            "{said}"
+        );
+        assert!(!alone.is_folded() && alone.now().inputs().is_empty());
+        alone.settle();
+
+        let on = row(&alone.bench, alone.synapse, "SynapseX");
+        let (axis, at) = (alone.bench.axis(1), alone.bench.row_rect(on).center());
+        assert_eq!(alone.bench.drop_at(axis, at).refused, None);
+        alone.settle();
+        alone.click(alone.title());
+        assert!(alone.says("in use"));
     }
 
     #[test]

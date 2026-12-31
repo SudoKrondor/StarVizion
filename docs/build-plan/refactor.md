@@ -421,6 +421,10 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 
 Hand-off notes, newest first:
 
+- 2026-12-30, a small change between slices: DRAWING SIZE AND PLACE on a Synapse folds again (asked for by Alan, agreed by Krondor), open on every new Synapse ([D110](../DECISIONS.md#d110-what-a-first-time-user-sees-has-to-work-as-it-looks)).
+  - The word `area` is back in `folded_sections`, without an upgrade of the database. **An older build cannot read a Synapse with it folded,** so update before opening the same database or importing a file from this build.
+  - Slice 31 waits for Alan's answers on HoloFrames, and 46 for the one on the pivot of vertical text.
+
 - 2026-12-30, slice 36 built. Krondor approved the sources and seven picks, chose a zip with an ending of our own over JSON, and added that what 1.0 exports has to be imported by 2.0. fmt, clippy and all tests pass, but for those that are ignored, which need a graphics card, the internet or measure.
   **Krondor has tried it in the app** (Linux): export, import, and dragging a file into the Library work.
   - Decided: "What 1.0 exports, every later version imports" and "How export and import work" under [D78](../DECISIONS.md#d78-after-05-export-import-and-backups). `holoframes-and-persistence.md` and `ui-layout.md` follow it. No new library, no upgrade of the database, and `starvizion-provider-api` is not changed.

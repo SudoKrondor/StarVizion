@@ -206,6 +206,7 @@ pub fn title(section: Section) -> &'static str {
         Section::Buttons => "BUTTONS",
         Section::DeviceInfo => "DEVICE INFO",
         Section::WhenPressed => "WHEN PRESSED",
+        Section::Area => "DRAWING SIZE AND PLACE",
         Section::Copies => "COPIES",
         Section::MatchSignals => "MATCH SIGNALS",
         // WHY: these are called by the names of their nodes (`row_groups.rs`).

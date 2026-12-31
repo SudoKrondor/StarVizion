@@ -131,6 +131,8 @@ pub enum Section {
     MatchSignals,
     /// A Synapse's WHEN PRESSED: its button, and what that does (D99).
     WhenPressed,
+    /// A Synapse's DRAWING SIZE AND PLACE, open at the start (D110).
+    Area,
     /// A Synapse's COPIES: the Multiplier box and its buttons (D102).
     Copies,
     /// A Synapse's group of the rows of its Engrams (D110).

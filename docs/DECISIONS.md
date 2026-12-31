@@ -3866,7 +3866,7 @@ is a picture, is question 3 in [Questions-for-Alan-2026-12-30.md](decisions/Ques
 
 - **A Synapse has a width, a height, an X and a Y** inside the Vizlet. It is as large as the Vizlet until that is changed, never larger, and never less than 1 pixel each way (Krondor). Several can be side by side or on top of each other.
 - **An anchor says which point of the Synapse X and Y place** (Krondor, 2026-12-30): its middle, a corner or the middle of a side. That point stays in place when the size changes.
-- **They are on the Synapse, in a section that folds** (Alan). *Since slice 49 it does not fold and always shows (Krondor, 2026-12-30, [D110](#d110-what-a-first-time-user-sees-has-to-work-as-it-looks)).* Everything comes together there, so it knows its own drawing size and does not look for it elsewhere. (The NeuroNode is gone since, [D109](#d109-no-neuronodes-drawings-go-straight-into-the-vizlet).)
+- **They are on the Synapse, in a section that folds** (Alan). *Since slice 49 it is open at the start, and since 2026-12-30 it folds again (Krondor and Alan, [D110](#d110-what-a-first-time-user-sees-has-to-work-as-it-looks)).* Everything comes together there, so it knows its own drawing size and does not look for it elsewhere. (The NeuroNode is gone since, [D109](#d109-no-neuronodes-drawings-go-straight-into-the-vizlet).)
 - **A Synapse is always wholly inside its Vizlet** (Krondor, 2026-12-30). Whatever its size, X, Y or anchor say, it is moved in until all of it is there. The Vizlet's size is the limit: "the edge of the universe in which things are being displayed".
 - **Nothing the Synapse draws goes past its area** (Alan): shapes too, and effects that move things over the edge, such as Wave, Shake and Typewriter.
 - **A size with an X and a Y, not a margin** (Krondor, 2026-12-30, on Alan's question about one). A margin implies that everything is centred in the Vizlet's window. An X, a Y and a size let the user put things anywhere in it.
@@ -3942,6 +3942,8 @@ Krondor looked at the Synapse "as someone who has never seen it", and found too 
 - **What looks like a size is the size.** W, H, X and Y at PREVIEW in the Synapse's editor are the Synapse's own, and change it at once, in the preview and in the Vizlet's window. This ends trying another size of the Vizlet there (plan 1.6, the mockup): the real Vizlet can be resized, and the result is live.
 - **It is moved and resized with the mouse** in the preview: dragged to its place, and by a corner to its size. It stops at the Vizlet's edge.
 - **The four rows and the anchor always show on the node,** also with "Filled only". This changes "in a section that folds" in [D108](#d108-a-synapse-has-a-drawing-size-of-its-own), which was Alan's.
+  *Asked for by Alan and agreed by Krondor, 2026-12-30:* the section folds again, but is open on every new Synapse, "as long as user can see it first, and collapse later". Folding it is saved with the Vizlet.
+  Folded, its title says "(whole Vizlet)", "(changed)", "(in use)" or that a formula has an error, and a Signal let go on it opens it.
 - **The Vizlet's size is plain words** on the Synapse, "The Vizlet is 600 x 300 pixels", and no boxes. Formulas read it as before.
 
 **Decided for the first chat** (Refactor slices 50a and 50b)

@@ -215,6 +215,7 @@ fn with_a_glia(graph: &mut Graph, library: &Library) -> Glia {
     graph.toggle_section(node, Section::Blending).unwrap();
     graph.toggle_section(node, Section::Node).unwrap();
     graph.toggle_section(node, Section::WhenPressed).unwrap();
+    graph.toggle_section(node, Section::Area).unwrap();
     graph.toggle_section(node, Section::Copies).unwrap();
     let mut nodes = graph.nodes().iter();
     let synapse = nodes.find(|node| matches!(node.kind, NodeKind::Synapse(_)));
