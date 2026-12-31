@@ -28,7 +28,7 @@ use crate::{synapse_rows, youtube_chat};
 
 /// Which set of templates this is. Raise it with every change to one of them: only then are those in a database
 /// that has an older set replaced.
-pub const NUMBER: u32 = 4;
+pub const NUMBER: u32 = 5;
 
 /// Makes the template with this name.
 type Make = fn(&str) -> Template;
@@ -219,7 +219,7 @@ fn throttle_gauge(name: &str) -> Template {
 
     let mut follow = Synapse::new("Follow Throttle");
     follow.locals = vec![local("Lying", "VizletWidth > VizletHeight")];
-    let follow = making.synapse(follow, 760.0);
+    let follow = making.synapse(follow, 880.0);
     making.attach(&[marker, moves], follow);
     making.axis((throttle, 1, "Throttle"), (follow, FIELD_POSITION_Y));
     making.formula(
@@ -809,7 +809,7 @@ mod tests {
         });
         assert_eq!(
             (NUMBER, format!("{fingerprint:x}")),
-            (4, "fbcf09d18dea7b82".to_owned()),
+            (5, "825fa70ca8935e75".to_owned()),
             "The templates, or what they are made of, changed. Raise NUMBER so they are replaced, and put both here"
         );
     }

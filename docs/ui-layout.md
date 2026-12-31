@@ -453,8 +453,10 @@ The text below describes what slice 3 built; where it differs, the list above ho
   [Synapse editor](#the-05-layout), and so does a double-click on an empty part of the node. A node too narrow for Edit leaves it out
   (*slice 25a; ours*).
 - **Synapse properties:** a row for each property the Synapse may change
-  ([which, and what a Signal does there](signals-and-synapses.md#engrams-and-property-rows)). A row has its hole, its name
-  (on Position X and Y a button that inverts, on Rotation one that turns the other way, on Fill colour the colour), "New Square only" when it does not change every Engram,
+  ([which, and what a Signal does there](signals-and-synapses.md#engrams-and-property-rows)). *Since slice 50b (2026-12-30, [D110](DECISIONS.md#d110-what-a-first-time-user-sees-has-to-work-as-it-looks))*
+  the rows are in groups by the node they come from: the Engrams, the Kinesis, the Glia. Each is under a bar with that node's name and the colour of its title bar. A click folds the group; the bar then says what is in it and
+  whether it is in use or has an error, and a Signal let go on it opens it. The Kinesis's folds by itself once, where a plugin and a Kinesis meet and no Signal is wired in. A row has its hole, its name in words
+  (after it, on Position X and Y and Rotation a button that turns the Signal the other way, once there is one, and on Fill colour the colour), "New Square only" when it does not change every Engram,
   its first Signal, and at the right Fit / Pixels on Position X and Y and ƒ, which opens the formula. ƒ is red while the formula has
   an error. A colour row with an axis has the picked colour before ƒ, and one in degrees or
   pixels a box for how far the Signal goes (*[D95](DECISIONS.md#d95-a-signal-on-a-row-in-degrees-or-pixels-works-without-a-formula)*), which a node
@@ -484,10 +486,10 @@ The text below describes what slice 3 built; where it differs, the list above ho
 - **Nothing on the row:** the value from the Engram's node, in grey; several different ones with commas between. A row of the
   Kinesis or the Glia has the box of its node: a number box, the Glia's colour box, or the four buttons of Slide from. Changed
   there, the value counts in this Synapse only (*slice 17a, [D88](DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)*):
-  the row then says "only here" instead of "on Move", and a × puts the node's value back. A plain value typed as the formula shows
+  the row then says "only here", and a × puts the node's value back. A plain value typed as the formula shows
   the same way. A Signal, or the Vizlet's width or height, dropped on such a row takes its place.
 - **GRADIENT** (*built 2026-12-27, Refactor slice 17c, [D88](DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)*): with the
-  Glia's gradient In Synapse, its rows are one group that folds, folded at the start: the bar, then Amount, Type, Angle, Stretch over (*slice 17d*) and the
+  Glia's gradient In Synapse, its rows are one group that folds, inside the Glia's and folded at the start: the bar, then Amount, Type, Angle, Stretch over (*slice 17d*) and the
   colours and places of the stops. On this bar a stop is dragged and its colour picked, for this Synapse only; it is not added or
   removed, and one with a Signal or a formula stays where the Glia has it. The folded title says "(in use)", or that a
   formula has an error. A Signal let go on it opens the group.
@@ -499,7 +501,7 @@ The text below describes what slice 3 built; where it differs, the list above ho
   red, or "Switch the Vizlet on to see what this gives".
   *Since 2026-12-30 (Refactor slice 50a, [D110](DECISIONS.md#d110-what-a-first-time-user-sees-has-to-work-as-it-looks)):* over the buttons stands "Click to add to the text", and a button is called "Chat History".
   Where a Text canvas and YouTube meet, an empty formula becomes `YouTubeChatHistory`. Without a formula the line says "Nothing to show yet: click a button above".
-- **Filled only,** under the rows, shows only the rows with a Signal, a value or a formula. Clicked again it shows all. A
+- **Filled only,** under the rows, shows only the rows with a Signal, a value or a formula, and no group without one. Clicked again it shows all. A
   piece let go beside the rows brings them all back.
 - **Copies,** under that, once an Engram is plugged in (*2026-12-27, Refactor slice 20;
   [D73](DECISIONS.md#d73-copies-and-the-multiplier)*): a switch, and with it on the **Multiplier box**. A button for each Engram is

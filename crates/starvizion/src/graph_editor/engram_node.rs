@@ -208,6 +208,8 @@ pub fn title(section: Section) -> &'static str {
         Section::WhenPressed => "WHEN PRESSED",
         Section::Copies => "COPIES",
         Section::MatchSignals => "MATCH SIGNALS",
+        // WHY: these are called by the names of their nodes (`row_groups.rs`).
+        Section::EngramRows | Section::KinesisRows | Section::GliaRows => "",
         // WHY: never a section line: the whole node folds by its title bar.
         Section::Node => "",
     }

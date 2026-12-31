@@ -39,6 +39,7 @@ pub mod place_buttons;
 pub mod place_synapse;
 pub mod plugin_node;
 pub mod point_handles;
+mod row_groups;
 mod second_one;
 mod selection;
 mod stack;
@@ -80,7 +81,6 @@ use crate::device_names::DeviceNames;
 use crate::devices::Devices;
 use crate::editor_tab::EditorTab;
 use crate::engram_rows::Edge;
-use crate::first_text::Apart;
 use crate::fonts::SystemFonts;
 use crate::graph_view::{
     self, DropEdit, GraphNode, Kind, NameOf, Nib, Piece, PinRole, Source, Tint, Unwire,
@@ -97,6 +97,7 @@ use crate::synapse_area::Sizes;
 use crate::synapse_check::CheckCache;
 use crate::synapse_rows;
 use crate::vizlet_windows::Readout;
+use crate::when_met::Apart;
 use crate::{devices, node_panel, theme, window_panel};
 use canvas_row::{DraggedItem, ITEM_GOES};
 use copies_box::DraggedCopy;
@@ -611,7 +612,7 @@ impl GraphEditor {
             items: engram_node::engram_changed(graph, library, &before, engram),
             ..Edits::default()
         };
-        document.fill_where_met(&apart, library, plugins, &mut edits);
+        document.settle_where_met(&apart, library, plugins, &mut edits);
         self.take_edits(vizlet, edits, library)
     }
 
@@ -1617,21 +1618,23 @@ impl Document {
         self.ask_about_second_one(ui, library, &mut edits);
         if edits.graph_changed || !edits.items.is_empty() {
             self.drop_rows_without_engram(library, &mut edits);
-            self.fill_where_met(&apart, library, plugins, &mut edits);
+            self.settle_where_met(&apart, library, plugins, &mut edits);
         }
         edits
     }
 
-    /// Gives every Synapse where a Text canvas and a plugin's history have met since `apart` its first
-    /// text, and adds what changed to `edits` (D110).
-    fn fill_where_met(
+    /// Does what follows where two nodes have met on a Synapse since `apart`, and adds what changed to
+    /// `edits` (D110).
+    fn settle_where_met(
         &mut self,
         apart: &Apart,
         library: &mut Library,
         plugins: Plugins,
         edits: &mut Edits,
     ) {
-        let changed = apart.fill_where_met(&mut self.vizlet.graph, library, plugins);
+        let graph = &mut self.vizlet.graph;
+        edits.graph_changed |= apart.fold_where_met(graph, library);
+        let changed = apart.fill_where_met(graph, library, plugins);
         // WHY: the history's switch is on the graph.
         edits.graph_changed |= !changed.is_empty();
         edits.keep_newest(changed.into_iter().map(Item::Synapse).collect());
@@ -5661,6 +5664,76 @@ mod tests {
         assert_eq!(name_of_new_shape(&engram, star, &graph, &library), None);
     }
 
+    /// Whether the rows of the Kinesis on the Synapse at `node` are folded.
+    fn is_kinesis_folded(bench: &Bench, node: NodeId) -> bool {
+        let node = bench.document.vizlet.graph.node(node).unwrap();
+        node.folded
+            .contains(&starvizion_model::Section::KinesisRows)
+    }
+
+    #[test]
+    fn a_kinesis_and_a_plugin_on_one_synapse_fold_the_kinesiss_rows_whichever_comes_first() {
+        for kinesis_first in [true, false] {
+            let (mut bench, node, added) = a_synapse_and(&[NewNode::Kinesis]);
+            for is_kinesis in [kinesis_first, !kinesis_first] {
+                assert!(!is_kinesis_folded(&bench, node));
+                let zone = zone_in_view(&mut bench, node).center();
+                let edits = if is_kinesis {
+                    let piece = piece_of(&bench, added[0]);
+                    bench.drop_at(piece, zone)
+                } else {
+                    let youtube = plugins::new_node(starvizion_youtube::description());
+                    bench.drop_at(DraggedInput::Plugin(youtube), zone)
+                };
+                assert_eq!(edits.refused, None);
+            }
+            assert!(is_kinesis_folded(&bench, node), "{kinesis_first}");
+
+            let graph = &mut bench.document.vizlet.graph;
+            let rows = starvizion_model::Section::KinesisRows;
+            graph.toggle_section(node, rows).unwrap();
+            bench.frame(Vec::new());
+            add_node(
+                &mut bench.document.vizlet.graph,
+                NewNode::Glia,
+                GraphPosition { x: 4000.0, y: 0.0 },
+                &mut bench.library,
+            );
+            bench.frame(Vec::new());
+            assert!(!is_kinesis_folded(&bench, node), "opened, it stays open");
+        }
+    }
+
+    #[test]
+    fn a_kinesis_whose_rows_are_in_use_or_with_a_signal_wired_in_stays_open() {
+        let youtube = || {
+            let node = plugins::new_node(starvizion_youtube::description());
+            DraggedInput::Plugin(node)
+        };
+        // A Signal on another row, and a formula typed on the Kinesis's own.
+        for is_signal in [true, false] {
+            let (mut bench, node, added) = a_synapse_and(&[NewNode::Kinesis, NewNode::Engram]);
+            for &part in &added {
+                let piece = piece_of(&bench, part);
+                let zone = zone_in_view(&mut bench, node).center();
+                assert_eq!(bench.drop_at(piece, zone).refused, None);
+            }
+            if is_signal {
+                let on = row(&bench, node, "Colour");
+                let axis = bench.axis(1);
+                let at = bench.row_rect(on).center();
+                assert_eq!(bench.drop_at(axis, at).refused, None);
+            } else {
+                let mut changed = synapse(&bench, node).clone();
+                changed.slots.set_formula("PositionY", Some("time"));
+                bench.library.insert_synapse(changed);
+            }
+            let zone = zone_in_view(&mut bench, node).center();
+            assert_eq!(bench.drop_at(youtube(), zone).refused, None);
+            assert!(!is_kinesis_folded(&bench, node), "{is_signal}");
+        }
+    }
+
     #[test]
     fn a_wire_is_let_go_anywhere_on_the_drop_zone() {
         let (mut bench, synapse, added) = a_synapse_and(&[NewNode::Engram]);
@@ -6213,7 +6286,7 @@ mod tests {
             graph.toggle_section(node, Section::Draws).unwrap();
         }
 
-        fn move_node(&mut self, node: NodeId, to: GraphPosition) {
+        pub(super) fn move_node(&mut self, node: NodeId, to: GraphPosition) {
             self.document.vizlet.graph.move_node(node, to).unwrap();
             for _ in 0..3 {
                 self.frame(Vec::new());
@@ -6403,7 +6476,7 @@ mod tests {
         let empty = pos2(socket.center().x, socket.top() - 8.0);
 
         for (at, says) in [
-            (heading, "rows, such as Position X"),
+            (heading, "rows, such as Fill colour, Position X"),
             (empty, "drop an Engram on it first"),
         ] {
             let refused = bench.drop_at(axis.clone(), at).refused.expect("refused");

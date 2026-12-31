@@ -1,5 +1,6 @@
 //! A Synapse node as Mockup E draws it (D48, D66): the Synapse properties box, with the Synapse's own size and place and
-//! the Vizlet's size (D108), then one row per property the Synapse may change, each row a slot for its Signals, then the
+//! the Vizlet's size (D108), then one row per property the Synapse may change, in groups by the node they come from
+//! (`row_groups.rs`), each row a slot for its Signals, then the
 //! notches of what is attached and the drop zone (D102). The draw piece, the one thing that comes out of it, sits in the title bar.
 //!
 //! egui-snarl draws a node's inputs, then its outputs, one pin at a time. The first input draws
@@ -387,29 +388,9 @@ impl Viewer<'_> {
         self.area_group(ui, snarl, (node, model), view, errors);
         self.vizlet_line(ui, model, view);
         let rows_view = view.rows_view;
-        let mut gradient_open = None;
-        let others = || {
-            let rows = view.rows.iter().enumerate();
-            rows.filter(|(_, row)| !row.row.is_area())
-        };
-        for (at, row) in others() {
-            if row.row.gradient_part().is_some() {
-                // WHY: its rows lie together, so the first one draws the group's title and bar.
-                let open = *gradient_open.get_or_insert_with(|| {
-                    self.gradient_group(ui, snarl, (node, model), view, errors)
-                });
-                if !open {
-                    continue;
-                }
-            }
-            if !row.row.shown_in(rows_view) {
-                continue;
-            }
-            self.row_and_formula(ui, snarl, (node, model), (at, row), errors);
-        }
-        if view.has_engram
-            && rows_view == RowsView::Filled
-            && !others().any(|(_, row)| row.row.in_use())
+        self.row_groups(ui, snarl, (node, model), view, errors);
+        let others = || view.rows.iter().filter(|row| !row.row.is_area());
+        if view.has_engram && rows_view == RowsView::Filled && !others().any(|row| row.row.in_use())
         {
             ui.label(RichText::new("No rows in use yet").small().italics().weak());
         }
@@ -432,7 +413,7 @@ impl Viewer<'_> {
     }
 
     /// A property row, and its formula if that is open.
-    fn row_and_formula(
+    pub(super) fn row_and_formula(
         &mut self,
         ui: &mut Ui,
         snarl: &Snarl<GraphNode>,
@@ -561,7 +542,7 @@ impl Viewer<'_> {
 
     /// The title of the rows of the Glia's gradient, one group that folds, and its bar if it is open
     /// (D88). Folded, the wires of its rows end at the title. Returns whether its rows show.
-    fn gradient_group(
+    pub(super) fn gradient_group(
         &mut self,
         ui: &mut Ui,
         snarl: &Snarl<GraphNode>,
@@ -576,51 +557,47 @@ impl Viewer<'_> {
         if !rows.iter().any(|row| row.shown_in(view.rows_view)) {
             return false;
         }
-        let note = if rows.iter().any(|row| errors.fields.contains(&row.field)) {
-            " (⚠ an error in a formula)"
-        } else if rows.iter().any(|row| row.in_use()) {
-            " (in use)"
-        } else {
-            ""
-        };
-        let open = self.group_title(ui, snarl, (node, model), (Section::Gradient, view), note);
-        if open {
-            self.gradient_bar(ui, model, &rows);
-        }
-        open
-    }
-
-    /// The title of `section`, a group of `view`'s rows that folds; `note` is beside it while it is folded, and the
-    /// wires of its rows end there. Returns whether it is open.
-    fn group_title(
-        &mut self,
-        ui: &mut Ui,
-        snarl: &Snarl<GraphNode>,
-        (node, model): (SnarlId, NodeId),
-        (section, view): (Section, &SynapseView),
-        note: &str,
-    ) -> bool {
+        let section = Section::Gradient;
         let folded = (self.graph.node(model)).is_some_and(|node| node.folded.contains(&section));
-        let note = if folded { note } else { "" };
+        let note = if folded { state_of(&rows, errors) } else { "" };
         let title = self.section(ui, model, section, note);
         if title.open {
+            self.gradient_bar(ui, model, &rows);
             return true;
         }
-        let is_in_it = |row: &RowView| row.row.gradient_part().is_some();
-        let end = pos2(title.line.left(), title.line.center().y);
-        for (input, pin) in snarl[node].inputs.iter().enumerate() {
-            let row = pin.row.and_then(|at| view.rows.get(at));
-            if row.is_some_and(is_in_it) {
-                self.anchors.insert((node, Side::In, input), end);
-            }
-        }
-        self.open_for_a_drop(ui, (model, section), title.line);
+        self.wires_end_at(title.line, snarl, (node, view), |row| {
+            row.gradient_part().is_some()
+        });
+        let name = engram_node::title(section);
+        self.open_for_a_drop(ui, (model, section, name), title.line);
         false
     }
 
-    /// A Signal or a value let go on the folded title of `section` at `line`: the group opens, and says to drop it on
-    /// a row.
-    fn open_for_a_drop(&mut self, ui: &Ui, (model, section): (NodeId, Section), line: Rect) {
+    /// The wires of those of `view`'s rows that are in a folded group end at `line`, its title.
+    pub(super) fn wires_end_at(
+        &mut self,
+        line: Rect,
+        snarl: &Snarl<GraphNode>,
+        (node, view): (SnarlId, &SynapseView),
+        is_in_it: impl Fn(&PropertyRow) -> bool,
+    ) {
+        let end = pos2(line.left(), line.center().y);
+        for (input, pin) in snarl[node].inputs.iter().enumerate() {
+            let row = pin.row.and_then(|at| view.rows.get(at));
+            if row.is_some_and(|row| is_in_it(&row.row)) {
+                self.anchors.insert((node, Side::In, input), end);
+            }
+        }
+    }
+
+    /// A Signal or a value let go on the folded title of `section`, called `name`, at `line`: the group opens, and
+    /// says to drop it on a row.
+    pub(super) fn open_for_a_drop(
+        &mut self,
+        ui: &Ui,
+        (model, section, name): (NodeId, Section, &str),
+        line: Rect,
+    ) {
         let id = section_id(self.drawn_in, model, section).with("drop");
         let over = ui.interact(line, id, Sense::hover());
         let is_value = super::carries_value(ui.ctx());
@@ -632,8 +609,7 @@ impl Viewer<'_> {
         let result = self.graph.toggle_section(model, section);
         self.edits.merge(Edits::from_result(result));
         self.edits.merge(Edits::refused(format!(
-            "{} is open now: drop it on the row it should drive",
-            engram_node::title(section)
+            "{name} is open now: drop it on the row it should drive"
         )));
         // WHY: this frame still shows it folded.
         ui.ctx().request_repaint();
@@ -952,16 +928,32 @@ impl Viewer<'_> {
         }
     }
 
-    /// The row's round button: Position X and Y and Rotation turn their Signal the other way, Fill colour
-    /// shows its colour; the rest show their name until they get icons (Render 13f).
+    /// The row's name in words (D110), and after it on Position X and Y and Rotation a round button that turns their
+    /// Signal the other way, once there is one, and on Fill colour its colour.
     fn row_button(&mut self, ui: &mut Ui, model: NodeId, row: &PropertyRow) {
         let units = match row.units {
             Some(Units::Fit) => "Fit",
             Some(Units::Pixels) => "Pixels",
             None => "",
         };
+        // WHY: in the gradient's own group, a name need not say it is the gradient's.
+        let label = match row.gradient_part() {
+            Some(_) => glia_rows::label(&row.field),
+            None => row.label.clone(),
+        };
+        let label = egui::Label::new(RichText::new(label).small()).truncate();
+        let name = ui.add_sized(vec2(70.0, ROUND), label);
+        if let Some(on_node) = (row.on_node.as_ref()).filter(|on| on.of != NodeOf::Synapse) {
+            name.on_hover_text(format!(
+                "The value on {}. Changed here, it counts in this Synapse only, and {} keeps its \
+                 own. So does a Signal or a formula.",
+                on_node.name, on_node.name
+            ));
+        }
+        // WHY: without a Signal there is nothing to turn round, and the arrows look like a width and a height.
+        let turns = !row.signals.is_empty() || row.when_pressed;
         match row.field.as_str() {
-            FIELD_POSITION_X | FIELD_POSITION_Y => {
+            FIELD_POSITION_X | FIELD_POSITION_Y if turns => {
                 let vertical = row.field == FIELD_POSITION_Y;
                 let state = if row.inverted { "Inverted" } else { "Normal" };
                 let response = round_button(ui, row.inverted, |painter, rect, ink| {
@@ -974,7 +966,7 @@ impl Viewer<'_> {
                     });
                 }
             }
-            FIELD_ROTATION => {
+            FIELD_ROTATION if turns => {
                 let way = if row.inverted {
                     "counterclockwise"
                 } else {
@@ -1003,17 +995,7 @@ impl Viewer<'_> {
                 })
                 .on_hover_text(tip);
             }
-            _ => {
-                // WHY: in the gradient's own group, a name need not say it is the gradient's.
-                let label = match row.gradient_part() {
-                    Some(_) => glia_rows::label(&row.field),
-                    None => row.label.clone(),
-                };
-                ui.add_sized(
-                    vec2(70.0, ROUND),
-                    egui::Label::new(RichText::new(label).small()).truncate(),
-                );
-            }
+            _ => {}
         }
     }
 
@@ -1090,14 +1072,6 @@ impl Viewer<'_> {
         }
         if row.only_here.is_some() {
             self.only_here(ui, model, row, &on_node.name);
-        } else {
-            let on = RichText::new(format!("on {}", on_node.name)).italics();
-            ui.add(egui::Label::new(on.small().weak()).truncate())
-                .on_hover_text(format!(
-                    "The value on {}. Changed here, it counts in this Synapse only, and {} keeps \
-                     its own. So does a Signal or a formula.",
-                    on_node.name, on_node.name
-                ));
         }
         if let Some(value) = changed {
             self.edit_synapse(model, |synapse| {
@@ -1312,6 +1286,17 @@ impl Viewer<'_> {
 }
 
 /// The box of `value`, one of a button's two on `row`. Returns what it was changed to.
+/// What the folded title of a group says of its `rows`.
+pub(super) fn state_of(rows: &[&PropertyRow], errors: &FormulaErrors) -> &'static str {
+    if rows.iter().any(|row| errors.fields.contains(&row.field)) {
+        " (⚠ an error in a formula)"
+    } else if rows.iter().any(|row| row.in_use()) {
+        " (in use)"
+    } else {
+        ""
+    }
+}
+
 fn button_value_box(ui: &mut Ui, id: Id, row: &PropertyRow, value: NodeValue) -> Option<NodeValue> {
     match value {
         NodeValue::Number(mut number) => {

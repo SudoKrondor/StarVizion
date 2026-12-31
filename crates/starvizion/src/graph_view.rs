@@ -1397,8 +1397,7 @@ mod tests {
             ["Synapse Width", "Synapse Height", "Synapse X", "Synapse Y"],
             "its own size and place first"
         );
-        assert_eq!(&rows[4..7], ["Position X", "Position Y", "Fill colour"]);
-        assert!(rows.contains(&"Width"));
+        assert_eq!(&rows[4..7], ["Fill colour", "Width", "Position X"]);
         assert_eq!(
             xy.inputs[0].role,
             PinRole::Body,
@@ -1509,8 +1508,8 @@ mod tests {
         };
         assert_eq!(
             snarl[xy].inputs[to.input].row,
-            Some(4),
-            "X is on the first row after the Synapse's own size and place"
+            Some(6),
+            "X is on the first row of the Kinesis, after the Synapse's own size and place and the Engram's two"
         );
         assert!(snarl.wires().any(|wire| wire == (from, to)));
         let axis = piece(&snarl, from).unwrap();
@@ -1520,7 +1519,7 @@ mod tests {
             DropEdit::Row {
                 from: roll(chain.axis),
                 node: chain.xy,
-                row: 4,
+                row: 6,
             }
         );
         assert_eq!(

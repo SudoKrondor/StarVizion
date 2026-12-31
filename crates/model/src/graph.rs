@@ -133,6 +133,12 @@ pub enum Section {
     WhenPressed,
     /// A Synapse's COPIES: the Multiplier box and its buttons (D102).
     Copies,
+    /// A Synapse's group of the rows of its Engrams (D110).
+    EngramRows,
+    /// A Synapse's group of the rows of its Kinesis.
+    KinesisRows,
+    /// A Synapse's group of the rows of its Glia.
+    GliaRows,
     /// The whole node, down to its title bar (D85).
     Node,
 }

@@ -1,20 +1,31 @@
-//! The text a Text canvas starts with (D110): when a Text canvas and a plugin that keeps a history, such
-//! as YouTube's chat, meet on a Synapse, an empty Canvas formula becomes that history, so the
-//! chat shows without another step.
+//! What StarVizion does by itself when two nodes meet on a Synapse (D110).
 //!
-//! It is filled in only as they meet. A formula the user empties afterwards stays empty, and one that
-//! is there is never changed.
+//! **The first text.** When a Text canvas and a plugin that keeps a history, such as YouTube's chat,
+//! meet, an empty Canvas formula becomes that history, so the chat shows without another step. A
+//! formula that is there is never changed.
+//!
+//! **The Kinesis's rows fold.** When a plugin and a Kinesis meet where no Signal is wired in, its rows
+//! fold: a chat needs no Position X and Y.
+//!
+//! Both happen only as the two meet. What the user empties or opens afterwards stays so.
 
 use std::collections::HashSet;
 
-use starvizion_model::{FIELD_CANVAS, Graph, Library, NodeId, NodeKind, Synapse, ValueType};
+use starvizion_model::{
+    FIELD_CANVAS, Graph, KINESIS_PROPERTIES, Library, NodeId, NodeKind, Section, Synapse, ValueType,
+};
 use starvizion_provider_api::Behaviour;
 
 use crate::multiplier;
 use crate::plugins::{self, Plugins};
 
-/// The Synapses of a graph where a Text canvas and a plugin with a history are not both plugged in.
-pub struct Apart(HashSet<NodeId>);
+/// The Synapses of a graph where two nodes have not met: they are not both plugged in.
+pub struct Apart {
+    /// A Text canvas and a plugin with a history.
+    texts: HashSet<NodeId>,
+    /// A plugin and a Kinesis.
+    kineses: HashSet<NodeId>,
+}
 
 /// A plugin's history, plugged into a Synapse.
 struct History {
@@ -27,15 +38,44 @@ struct History {
 impl Apart {
     /// Those of `graph` now, before an edit.
     pub fn on(graph: &Graph, library: &Library, plugins: Plugins) -> Apart {
-        let synapses = graph
-            .nodes()
-            .iter()
-            .filter(|node| matches!(node.kind, NodeKind::Synapse(_)));
-        let apart = synapses.filter(|node| met(graph, node.id, library, plugins).is_none());
-        Apart(apart.map(|node| node.id).collect())
+        let synapses = || {
+            let nodes = graph.nodes().iter();
+            let synapses = nodes.filter(|node| matches!(node.kind, NodeKind::Synapse(_)));
+            synapses.map(|node| node.id)
+        };
+        Apart {
+            texts: synapses()
+                .filter(|&at| met(graph, at, library, plugins).is_none())
+                .collect(),
+            kineses: synapses()
+                .filter(|&at| !has_plugin_and_kinesis(graph, at))
+                .collect(),
+        }
     }
 
-    /// After the edit: where the two have met since, the empty Canvas formula becomes the history, and
+    /// After the edit: where a plugin and a Kinesis have met since, the Kinesis's rows fold, unless a
+    /// Signal is wired in or one of them is in use. Returns whether any did.
+    pub fn fold_where_met(&self, graph: &mut Graph, library: &Library) -> bool {
+        let mut folded = false;
+        for &at in &self.kineses {
+            let is_unused = |synapse: &Synapse| {
+                let mut rows = KINESIS_PROPERTIES.iter();
+                synapse.inputs().is_empty()
+                    && rows.all(|field| synapse.slots.formula(field).is_none())
+            };
+            let is_open =
+                (graph.node(at)).is_some_and(|node| !node.folded.contains(&Section::KinesisRows));
+            if is_open
+                && has_plugin_and_kinesis(graph, at)
+                && synapse_at(graph, library, at).is_some_and(is_unused)
+            {
+                folded |= graph.toggle_section(at, Section::KinesisRows).is_ok();
+            }
+        }
+        folded
+    }
+
+    /// After the edit: where a Text canvas and a history have met since, the empty Canvas formula becomes the history, and
     /// the history is switched on. Returns every Synapse changed, already in the library; the switch is
     /// on the graph.
     // WHY: a Synapse that was not there before, such as a pasted one, is as its original was.
@@ -46,7 +86,7 @@ impl Apart {
         plugins: Plugins,
     ) -> Vec<Synapse> {
         let mut changed = Vec::new();
-        for &at in &self.0 {
+        for &at in &self.texts {
             let Some(history) = met(graph, at, library, plugins) else {
                 continue;
             };
@@ -65,6 +105,10 @@ impl Apart {
         }
         changed
     }
+}
+
+fn has_plugin_and_kinesis(graph: &Graph, synapse: NodeId) -> bool {
+    graph.kinesis_on(synapse).is_some() && graph.plugins_on(synapse).next().is_some()
 }
 
 fn synapse_at<'a>(graph: &Graph, library: &'a Library, node: NodeId) -> Option<&'a Synapse> {

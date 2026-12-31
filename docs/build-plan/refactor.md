@@ -334,7 +334,8 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/button_blocks.rs`, `engram_rows.rs` | `Blocks::read_in`: places in parts of the Synapse, also out of a box that has them in parts of the Vizlet; `Edge`: whose edge words wrap at | 47 |
 | `crates/starvizion/src/graph_editor/place_synapse.rs`, `synapse_preview.rs` | `boxes`, `Dragging`: the Synapse's size and place set and dragged in its preview; `Changed`: what was asked for there | 49 |
 | `crates/starvizion/src/synapse_area.rs` | `Held`, `PlacedArea::dragged`: the numbers that a drag makes | 49 |
-| `crates/starvizion/src/first_text.rs` | `Apart`: where a Text canvas and a plugin's history have not met, and the first text once they do | 50a |
+| `crates/starvizion/src/when_met.rs` | `Apart`: where two nodes have not met on a Synapse, and what follows once they do: the first text of a Text canvas (50a), the Kinesis's rows folded (50b) | 50a, 50b |
+| `crates/starvizion/src/graph_editor/row_groups.rs` | The groups of a Synapse's rows under the bars of their nodes; `PropertyRow::group` in `synapse_rows.rs` | 50b |
 | `crates/starvizion/src/effects.rs` | `past_last_line`: what is new in a text whose beginning changed | 50a |
 | `crates/starvizion/src/graph_editor/canvas_row.rs`, `plugins.rs`, `synapse_rows.rs` | Items added by a click, `button_label`, the space before an item | 50a |
 | `crates/starvizion/src/graph_editor.rs` | `name_of_new_shape`: the name of a new Engram follows its shape | 50a |
@@ -403,6 +404,18 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-30, slice 50b built. Krondor approved the sources and seven picks. fmt, clippy and all tests pass, but for the 30 that are ignored, which need a graphics card or measure. Nothing in how a Vizlet is drawn was changed.
+  **Nobody has seen or used it in the app yet, on Linux or Windows.**
+  - Decided: "How slice 50b is built" under [D110](../DECISIONS.md#d110-what-a-first-time-user-sees-has-to-work-as-it-looks), with notes at D48, D66 and D88. `ui-layout.md` follows. No new dependency, no upgrade of the database, and `starvizion-provider-api` is not changed. A folded group is saved under a new word, which a build before this one cannot read.
+  - "Done when", by tests: in `row_groups.rs` each row under the bar of its node, the names on the bar, a click that folds, a Signal let go on a folded bar, "Filled only", and the button that turns a Signal round; in `graph_editor.rs` a Kinesis and YouTube let go on a Synapse in either order, and a Kinesis that is in use.
+  - **The order of the rows changed:** the Engrams' come first, then the Kinesis's, then the Glia's. The lines of a Synapse's STARCALC follow the same order.
+  - The Synapse's node is up to about 80 pixels taller. In the template Throttle Gauge two of them overlapped, so the lower one stands further down and `templates::NUMBER` is 5. In a Vizlet of the user two Synapses close together can overlap now, and are dragged apart.
+  - `first_text.rs` of 50a is `when_met.rs` now.
+  - **Tests changed:** the order of the rows in `synapse_rows.rs` (3), `graph_view.rs` (2), `synapse_starcalc.rs` and `graph_editor.rs` (1 each), and the number in `templates.rs`. None were removed.
+  - **For Alan to know:** the one list of rows (D66) is three groups.
+  - **Next is 30,** New Vizlet from template.
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan): a chat Synapse with a Kinesis and a Glia; the bars in every theme and on a narrow node; the wires of a folded group; a stick on Position X, and the button after its name.
 
 - 2026-12-30, slice 50 split and 50a built. Krondor approved the split, the sources and seven picks. fmt, clippy and all tests pass, but for the 30 that are ignored, which need a graphics card or measure. Nothing in how a Vizlet is drawn was changed.
   **Nobody has seen or used it in the app yet, on Linux or Windows.**
@@ -3533,7 +3546,7 @@ How it works is under "How an event plays it" in [D105](../DECISIONS.md#d105-a-s
 **Done when:** in a new Vizlet, a Text canvas and YouTube wired to a Synapse show the chat with nothing typed or clicked; a new message types in by itself with the author or a title before the history; and one Undo takes the formula and the switch back.
 **Depends on:** 47, 49.
 
-#### 50b. The rows of a Synapse by the node they come from: **next**
+#### 50b. The rows of a Synapse by the node they come from: **built** 2026-12-30, to be checked by hand
 
 *Asked for by Krondor, 2026-12-30 ([D110](../DECISIONS.md#d110-what-a-first-time-user-sees-has-to-work-as-it-looks)).*
 
@@ -3578,7 +3591,7 @@ How it works is under "How an event plays it" in [D105](../DECISIONS.md#d105-a-s
 **Done when:** the throttle gauge's I-bar is one Path and its marker goes through a Synapse; it lies down when its window is made wider than it is tall, with the triangle pointing the right way; each template works on a clean install, one that needs a device shows it as a missing device, and one that needs a plugin says so.
 **Depends on:** 3b, 14, 20, 22b, 23, 24, 28, 40b (for a stick with buttons).
 
-#### 30. New Vizlet from template: todo
+#### 30. New Vizlet from template: **next**
 
 **Produces:** the toolbar button and its list.
 **Removes or replaces:** Nothing.

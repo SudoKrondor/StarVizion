@@ -19,7 +19,7 @@ use starvizion_model::{
     FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_POSITION_X,
     FIELD_POSITION_Y, FIELD_ROTATION, FIELD_TEXT, FIELD_VISIBLE, Glia, Gradient, GradientProperty,
     Graph, KINESIS_PROPERTIES, Kinesis, Library, Node, NodeId, NodeKind, PinId, PinType, Port,
-    Renumbered, Rgba, RowInput, RowsView, SettingValue, Shape, Synapse, Units, ValueInput,
+    Renumbered, Rgba, RowInput, RowsView, Section, SettingValue, Shape, Synapse, Units, ValueInput,
     ValueType, WindowSize, is_glia_property, list_options, point_of_coordinate,
 };
 use starvizion_starcalc::{self as starcalc, VIZLET_HEIGHT, VIZLET_WIDTH, VizletSize};
@@ -255,6 +255,17 @@ impl PropertyRow {
         area_rows::is_area(&self.field)
     }
 
+    /// The group of the Synapse's rows it is in, by the kind of node it comes from (D110). `None` for the
+    /// Synapse's own size and place.
+    pub fn group(&self) -> Option<Section> {
+        match self.field.as_str() {
+            _ if self.is_area() => None,
+            name if KINESIS_PROPERTIES.contains(&name) => Some(Section::KinesisRows),
+            name if is_glia_property(name) => Some(Section::GliaRows),
+            _ => Some(Section::EngramRows),
+        }
+    }
+
     /// The two values a button puts on it at first (D98).
     pub fn starting_values(&self) -> Option<ButtonValues> {
         self.first_values(FIRST_PICKED)
@@ -317,21 +328,21 @@ pub fn area_rows(synapse: &Synapse) -> impl Iterator<Item = PropertyRow> {
     AREA_PROPERTIES.into_iter().map(row)
 }
 
-/// The rows for the Engrams reaching a Synapse and the Kinesis and Glia on it: the Kinesis's in
-/// the order its node has them, the fill's colour and the words, the Glia's, then the
-/// rest in the order formulas list them, each a property the Kinesis, the Glia or at least one of
-/// the Engrams takes ([`engram_takes`]). None without an Engram (D48, answer 6b).
+/// The rows for the Engrams reaching a Synapse and the Kinesis and Glia on it: the Engrams', with the
+/// fill's colour and the words first and the rest in the order formulas list them, then the Kinesis's and the
+/// Glia's in the order their nodes have them (D110), each a property the Kinesis, the Glia or at least one
+/// of the Engrams takes ([`engram_takes`]). None without an Engram (D48, answer 6b).
 pub fn property_rows(
     synapse: &Synapse,
     engrams: &[&Engram],
     plugged: PluggedNodes,
 ) -> Vec<PropertyRow> {
     let order = |name: &str| match name {
-        name if KINESIS_PROPERTIES.contains(&name) => 0,
-        FIELD_COLOUR => 2,
-        FIELD_TEXT | FIELD_CANVAS => 3,
+        name if KINESIS_PROPERTIES.contains(&name) => 3,
         name if is_glia_property(name) => 4,
-        _ => 5,
+        FIELD_COLOUR => 0,
+        FIELD_TEXT | FIELD_CANVAS => 1,
+        _ => 2,
     };
     let mut fields = engram_fields(engrams.iter().copied(), plugged);
     fields.sort_by_key(|field| order(field.kind.name()));
@@ -2127,7 +2138,7 @@ mod tests {
         let bench = bench(&[("New Circle", "Circle"), ("New Square", "Square")]);
         let rows = bench.rows();
         let fields: Vec<&str> = rows.iter().map(|row| row.field.as_str()).collect();
-        let own = ["PositionX", "PositionY", "Rotation", "Colour"];
+        let own = ["Colour", "PositionX", "PositionY", "Rotation"];
         assert_eq!(fields, own);
         assert!(rows.iter().all(|row| !row.in_use() && row.only.is_none()));
         assert_eq!(bench.row("PositionX").units, Some(Units::Fit));
@@ -2140,7 +2151,7 @@ mod tests {
         let fields: Vec<&str> = rows.iter().map(|row| row.field.as_str()).collect();
         assert_eq!(
             &fields[..5],
-            ["PositionX", "PositionY", "Rotation", "Colour", "Text"]
+            ["Colour", "Text", "PositionX", "PositionY", "Rotation"]
         );
         assert_eq!(bench.row("Text").only.as_deref(), Some("Chat only"));
     }
@@ -3066,7 +3077,7 @@ mod tests {
         bench.library.insert_kinesis(kinesis);
         let rows = bench.rows();
         let fields: Vec<&str> = rows.iter().map(|row| row.field.as_str()).collect();
-        assert_eq!(&fields[..3], ["PositionX", "Rotation", "PivotX"]);
+        assert_eq!(fields, ["Colour", "PositionX", "Rotation", "PivotX"]);
         let own = OnNode {
             of: NodeOf::Kinesis,
             name: "Move".to_owned(),

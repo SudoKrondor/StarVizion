@@ -1104,7 +1104,7 @@ Visual reference: [the StarVizion graph editor mockup](mockups/StarVizion_Graph_
 are stand-ins, and the app keeps the nibs and notches of D43. Built in Render and editor slices 13d (names), 13e (the
 boxes) and 13f (pickers, outline, ants), all before 5b.*
 
-**The node**
+**The node** (*since Refactor slice 50b every row has its name in words, and the button that turns a Signal round comes after it, [D110](#d110-what-a-first-time-user-sees-has-to-work-as-it-looks)*)
 
 - **Split 50/50:** the Engram properties box on the left, the Outputs box on the right, the same width, rows the same
   height. *Alan, 2026-12-18:* no longer 50/50. The Outputs side is only as wide as its output rows and the "Output"
@@ -1749,6 +1749,7 @@ one value in two places. Built in slice 17a.
   has no switch.
 - An unwired property row of a Kinesis or a Glia has the same number box as the node: one value in two places.
 - A property row belongs to the Engrams whose switch is on.
+- *Changed 2026-12-30 (Refactor slice 50b, Krondor, for Alan to know):* the rows are no longer one list. They are in groups by the node they come from, [D110](#d110-what-a-first-time-user-sees-has-to-work-as-it-looks).
 
 **Chosen for the plan:** a second Signal changes nothing until the formula uses it; an axis on a text row is written with
 two decimals and a button as on or off; a typed formula stays, with an error, when its Signal is taken off.
@@ -3005,7 +3006,7 @@ change*)
 **How the gradient in the Synapse is built** (*2026-12-27, Refactor slice 17c, Krondor approving the plan and seven picks; our picks, for
 Alan to change*)
 
-- **The switch** is at the top of the Glia's GRADIENT. On, the Synapse has a group GRADIENT, folded at the start, with the bar and a row for
+- **The switch** is at the top of the Glia's GRADIENT. On, the Synapse has a group GRADIENT (*since slice 50b* inside the Glia's group), folded at the start, with the bar and a row for
   each part: Amount, Type, Angle, Start colour, a colour and a place for each stop between, and End colour. They work as every row does.
 - **The names in formulas:** `GradientAmount`, `GradientType` (`Fire ? Radial : Linear`), `GradientAngle`, `GradientStartColour`,
   `GradientEndColour`, and for a stop its number, `GradientStop1Colour` and `GradientStop1Place`. The number stays when another
@@ -3896,7 +3897,7 @@ Krondor looked at the Synapse "as someone who has never seen it", and found too 
 - **The four rows and the anchor always show on the node,** also with "Filled only". This changes "in a section that folds" in [D108](#d108-a-synapse-has-a-drawing-size-of-its-own), which was Alan's.
 - **The Vizlet's size is plain words** on the Synapse, "The Vizlet is 600 x 300 pixels", and no boxes. Formulas read it as before.
 
-**Decided for the first chat** (Refactor slices 50a, built, and 50b, not built yet: the groups of rows, and Position X and Y)
+**Decided for the first chat** (Refactor slices 50a and 50b)
 
 - **A chat shows as soon as it is connected.** When a Text canvas and YouTube meet on a Synapse, an empty Canvas formula becomes `YouTubeChatHistory` and History is switched on. A formula that is there is never changed, and one Undo takes it back. This changes "starts empty" in [D68](#d68-text-box-and-text-canvas), which is Alan's.
 - **Only what is new in a text arrives,** also when something before it changes (now [D56](#d56-a-chat-history-field-texts-of-several-lines-and-events-that-last-up-to-ten-minutes): other words start again).
@@ -3922,3 +3923,13 @@ Krondor looked at the Synapse "as someone who has never seen it", and found too 
 - **An item's button is called by its group and its word,** "Chat History". The formula keeps `YouTubeChatHistory`. Its hint has what the plugin says of the item, its value now, and that name.
 - **An empty Canvas says** "Nothing to show yet: click a button above".
 - **The name of a new Engram** is "New" and its shape, "New Text canvas", numbered where that is taken. It follows a change of shape while it is still such a name; there is no setting for it.
+
+**How slice 50b is built** (*2026-12-30, Krondor approving the sources and seven picks*)
+
+- **Three groups, in the order the nodes are listed under them:** the Engrams, the Kinesis, the Glia. Each has a bar in the colour of that node's title bar, with its name. The size and place and WHEN PRESSED stay above them, as they are the Synapse's own.
+- **Several Engrams are one group,** with all their names on the bar, because one row drives them all. "New Square only" stays on a row that needs it.
+- **A click on the bar folds a group,** and that is saved. Folded, the bar says "(in use)" or that a formula has an error, and what is in it: "· Position X, Position Y". The wires of its rows end there, and a Signal let go on it opens it.
+- **The Kinesis's group folds by itself once,** when a plugin and a Kinesis meet on a Synapse with no Signal wired in and no formula on the Kinesis's rows. Opened, it stays open. All of the group folds, also a Typewriter that is In Synapse, which the bar then names.
+- **Every row has its name in words,** also Rotation and Fill colour. The round button that turns a Signal the other way comes after the name once there is a Signal. Fill colour keeps its disc.
+- **"on New Kinesis" is gone from the rows,** as the bar says it. Its hint is on the row's name. "only here" stays.
+- **"Filled only" leaves out a group** with no row in use.

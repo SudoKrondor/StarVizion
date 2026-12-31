@@ -990,7 +990,7 @@ mod tests {
     #[test]
     fn a_text_of_variables_properties_and_copies_goes_into_the_synapse_and_is_written_again() {
         let bench = bench(&[("New Dot", 20.0)]);
-        let text = "Half = time / 2\nPositionX = Half * 2\nWidth = Half + 3\n\n\
+        let text = "Half = time / 2\nWidth = Half + 3\nPositionX = Half * 2\n\n\
                     New Dot * 4\n  Part = copy / copies\n  Width = Part * 10";
         let synapse = bench.typed(&bench.synapse(), text, false);
         assert_eq!(synapse.locals.len(), 1);

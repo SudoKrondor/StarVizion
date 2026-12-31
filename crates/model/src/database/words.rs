@@ -127,6 +127,9 @@ words!(Section {
     Section::MatchSignals => "match_signals",
     Section::WhenPressed => "when_pressed",
     Section::Copies => "copies",
+    Section::EngramRows => "engram_rows",
+    Section::KinesisRows => "kinesis_rows",
+    Section::GliaRows => "glia_rows",
     Section::Node => "node",
 });
 
