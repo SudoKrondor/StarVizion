@@ -11,6 +11,7 @@
 mod app;
 mod area_rows;
 mod arrangement;
+mod axis_receptor;
 mod backup_page;
 mod backups;
 mod browser;

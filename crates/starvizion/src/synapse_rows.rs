@@ -310,6 +310,16 @@ impl PropertyRow {
         self.formula.is_none() || self.only_here.is_some()
     }
 
+    /// Whether what is on it can change places with what is on another row ([`trade`]): nothing the user typed
+    /// would be lost.
+    pub fn can_trade(&self) -> bool {
+        if self.signals.is_empty() {
+            self.takes_a_first()
+        } else {
+            self.formula.is_some() && !self.typed
+        }
+    }
+
     /// Whether the row shows in `view`.
     pub fn shown_in(&self, view: RowsView) -> bool {
         match view {
@@ -1425,6 +1435,30 @@ pub fn toggle_inverted(synapse: &mut Synapse, row: &PropertyRow) -> bool {
     };
     remake(synapse, &turned, Picked::on(&turned));
     true
+}
+
+/// Has the Signals on `row` and those on `other` change places, each row's formula made again for what is on it
+/// now. Both can ([`PropertyRow::can_trade`]).
+pub fn trade(synapse: &mut Synapse, row: &PropertyRow, other: &PropertyRow) {
+    for on_row in &mut synapse.slots.rows {
+        if on_row.field == row.field {
+            on_row.field.clone_from(&other.field);
+        } else if on_row.field == other.field {
+            on_row.field.clone_from(&row.field);
+        }
+    }
+    for (from, to) in [(row, other), (other, row)] {
+        // WHY: how far a Signal goes is in the units of the row it was on.
+        let moved = PropertyRow {
+            signals: from.signals.clone(),
+            inverted: from.inverted,
+            picked: None,
+            values: None,
+            amount: None,
+            ..to.clone()
+        };
+        remake(synapse, &moved, Picked::on(&moved));
+    }
 }
 
 /// Half the window that way: how many pixels it is from its centre to the edge that Position X or Y

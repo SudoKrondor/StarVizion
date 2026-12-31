@@ -295,8 +295,8 @@ pub fn plug(
     for (from, _) in buttons {
         if synapse_rows::value_type_at(graph, library, *from)? != ValueType::Boolean {
             return Err(
-                "WHEN PRESSED takes a button or a trigger. An axis goes onto the row it moves, such as \
-                 Position X, Rotation or Width"
+                "WHEN PRESSED takes a button or a trigger. An axis goes on \"drop here to attach\", or onto a \
+                 row such as Position X"
                     .to_owned(),
             );
         }

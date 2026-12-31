@@ -4616,7 +4616,7 @@ mod tests {
         let stick = plug_in_a_stick(&mut bench);
         bench.click("⏵ Input sources");
         bench.click("Gladiator");
-        drag_axis(&mut bench, &stick, 1, "drop here to attach");
+        drag_axis(&mut bench, &stick, 1, "drop a button here");
         assert_eq!(devices_on(&bench, id), 0);
     }
 

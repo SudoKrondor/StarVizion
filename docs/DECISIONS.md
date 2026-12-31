@@ -3623,7 +3623,7 @@ In code: `crates/starvizion/src/button_blocks.rs` reads and writes the blocks, `
 - **One drop zone, "drop here to attach",** at the end of the Synapse's list takes the place of the empty rows "drop an Engram here", "drop a Kinesis here", "drop a Glia here" and "drop a Plugin here".
 - **It takes an Engram, a Synapse's drawing, a Kinesis, a Glia or a plugin,** which joins the list above it as a row of its own. The drop zone stays for the next one.
 - **Every rule stays:** one Kinesis and one Glia for a Synapse, and what an attached row does.
-- *Alan's Claude's reading:* Signals still go on the property rows, and a second Kinesis or Glia asks what it asks today (D69, D70).
+- *Alan's Claude's reading:* Signals still go on the property rows (*an axis on the drop zone too, since [D112](#d112-an-axis-on-the-drop-zone-gets-a-receptor)*), and a second Kinesis or Glia asks what it asks today (D69, D70).
 
 **Decided, for Copies:** it folds and opens as the other sections of the node do.
 
@@ -3643,7 +3643,7 @@ In code: `crates/starvizion/src/button_blocks.rs` reads and writes the blocks, `
 **How it is built** (*2026-12-29, Refactor slice 41; Krondor approved the plan with the picks marked. The rest is ours, for Alan and Krondor to change*)
 
 - **The drop zone** is dashed in a blue of its own, taller than a row, and has no hole, as it takes pieces of five shapes. All of it takes a piece, a plugin's icon or a wire, and it lights up while something it takes is held over it.
-- **A button let go on it goes onto WHEN PRESSED,** as it does beside the rows (*Krondor*, D99). An axis or any other value is refused, saying that it goes onto the row it should drive.
+- **A button let go on it goes onto WHEN PRESSED,** as it does beside the rows (*Krondor*, D99). An axis or any other value is refused, saying that it goes onto the row it should drive. *Since 2026-12-31 an axis gets a row of its own there, [D112](#d112-an-axis-on-the-drop-zone-gets-a-receptor).*
 - **A card from the Library is not attached** (*Krondor*). Let go there it becomes a node on the graph, as anywhere on the graph.
 - **A second plugin node, a second Kinesis or a second Glia** meets the same rules on the drop zone as on a notch.
 - **Copies while it is off** is only its title, without an arrow, and says "off, the box is kept" if there is text in the box (*Krondor*). Its switch on the node always opens it.
@@ -4052,3 +4052,27 @@ offers ([Questions-for-Alan-32a.md](decisions/Questions-for-Alan-32a.md)); it wa
 - **Two templates more, ten in all** ([D60](#d60-the-start-screen)): Twitch Chat, as YouTube Chat, and Streaming Chat, with the one Streaming node. The list of + New Vizlet from template is now as high as the window has room for, so all ten are seen.
 - Two plugins on one Synapse work as before (D83).
 - **Known limits:** two lines of different platforms that arrive within the same frame come with YouTube's first. More than 50 lines of one platform within one frame lose the oldest, and a history holds no more.
+
+## D112. An axis on the drop zone gets a receptor
+
+*Decided by Krondor, 2026-12-31, after dropping an axis on a Synapse with only an Arrow on it. It changes [D102](#d102-the-synapse-node-one-drop-zone-and-copies-that-fold), so Alan is told.*
+
+The axis was refused: "a Signal or a value goes onto the row it should drive". There was no such row, as the Synapse had no Kinesis. "When axis dropped there we create a receptor. Receptor should allow user to configure
+if this is up/down, left/right or yaw (rotation)." That a Kinesis has to be there first "is another hidden knowledge users will spend hours trying to discover. Most will give up."
+
+**Decided**
+
+- **An axis let go on "drop here to attach" gets a receptor at once.** Nothing has to be added or switched on first.
+- **What the axis does is picked on the receptor:** Left/right, Up/down or Rotation.
+
+**How it is built** (*ours, for Krondor and Alan to change*)
+
+- **The receptor is the row of Position X, Position Y or Rotation,** with the axis on it and the formula it would get dropped there. The Kinesis whose row it is, is added if there is none, its switch goes on In Synapse, and its group opens.
+- **The first axis gets Left/right, the second Up/down, the third Rotation,** so that the drawing moves before anything is picked. What has a Signal or a formula on it is passed over, and a fourth axis is refused, saying why.
+- **The list is in the place of the row's name,** on all three rows while an axis is on them, also one that was dropped on the row itself.
+- **Picking a movement that another Signal does already has the two change places.** How far each goes starts again, as degrees and the Vizlet's width are not alike. Whether it is turned round stays.
+- **A formula the user typed is never moved or written over.** A row with one has its name and no list, and in the list of another it is grey and says why.
+- **Any other number goes the same way,** such as one from a plugin. A colour or a text is refused as before, and so is an axis on a Synapse without an Engram, as there is nothing to move.
+- An axis let go beside the rows, not on the drop zone, is still told where to go.
+
+In code: `crates/starvizion/src/axis_receptor.rs` and `crates/starvizion/src/graph_editor/axis_box.rs`.

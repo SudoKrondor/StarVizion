@@ -534,7 +534,7 @@ The text below describes what slice 3 built; where it differs, the list above ho
 - **Under the box:** the notches of the Engrams and drawings, the Kinesis, the Glia and the plugins, each with a ×, and under
   them the drop zone, "drop here to attach" (*slice 41, D102*). An Engram, another Synapse's drawing, a Kinesis, a Glia or a
   plugin let go anywhere on it, by its name or as a wire, or a plugin's icon, joins the list in its place. A second Kinesis or Glia asks. A button or a trigger goes onto WHEN PRESSED,
-  and an axis is refused, saying where it goes. A card from the Library becomes a node on the graph, not attached.
+  and an axis gets a row that moves the drawing, with a list on it: Left/right, Up/down or Rotation (*[D112](DECISIONS.md#d112-an-axis-on-the-drop-zone-gets-a-receptor)*). A card from the Library becomes a node on the graph, not attached.
 
 ### A Kinesis's Node
 

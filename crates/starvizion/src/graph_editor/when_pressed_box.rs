@@ -467,7 +467,7 @@ impl Viewer<'_> {
 
     /// Adds the Glia or the Kinesis that is `needed`, left of the Synapse at `model`, and plugs it in, if that
     /// has none.
-    fn add_missing(&mut self, model: NodeId, needed: Option<NodeOf>) -> Edits {
+    pub(super) fn add_missing(&mut self, model: NodeId, needed: Option<NodeOf>) -> Edits {
         let (new, of) = match needed {
             Some(NodeOf::Glia) if self.graph.glia_on(model).is_none() => {
                 (NewNode::Glia, OneEach::Glia)

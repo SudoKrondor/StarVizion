@@ -189,6 +189,7 @@ mod tests {
     use eframe::egui::{Id, Pos2};
     use starvizion_model::{Endpoint, GraphPosition, NodeKind, Port, RowsView};
 
+    use super::super::axis_box::LIST_WIDTH;
     use super::super::tests::{Bench, row, synapse, words_at};
     use super::super::{NewNode, add_node, add_pin};
     use super::*;
@@ -375,8 +376,8 @@ mod tests {
     fn turn_button(grouped: &Grouped, field: &str) -> Pos2 {
         let line = grouped.row_at(field);
         let scale = grouped.bench.document.view.to_screen().scaling;
-        // The hole, the space after it, the name and half the button.
-        let along = crate::pieces::NIB_SIZE + 6.0 + 70.0 + 6.0 + 13.0;
+        // The hole, the space after it, the list of what the axis does and half the button.
+        let along = crate::pieces::NIB_SIZE + 6.0 + LIST_WIDTH + 6.0 + 13.0;
         pos2(line.left() + along * scale, line.center().y)
     }
 

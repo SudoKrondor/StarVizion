@@ -577,7 +577,7 @@ Hand-off notes, newest first:
     `cortex.rs`, `cortex_box.rs`, `duplicate.rs`, `glia_node.rs`, `kinesis_node.rs`, `loose_nodes.rs`, `selection.rs`, `stack.rs`, `synapse_preview.rs`, `wires.rs`. The bench of `graph_editor.rs` has a folded Glia where the NeuroNode was.
   - For 47: which Synapse is in front is `Graph::layers`. A place on it is not a wire, so look at both.
   - Found, not changed: [D80](../DECISIONS.md) is linked with an anchor that does not exist, and D-entries link `mockups/Synapse-Mockup.html`, which is not there.
-  - Seen by Krondor while trying it, not changed: an axis dropped on a Synapse without a Kinesis is told to go "onto the row it should drive", and there is no such row until a Kinesis is plugged in.
+  - Seen by Krondor while trying it, not changed: an axis dropped on a Synapse without a Kinesis is told to go "onto the row it should drive", and there is no such row until a Kinesis is plugged in. *Changed 2026-12-31: it gets a row, [D112](../DECISIONS.md#d112-an-axis-on-the-drop-zone-gets-a-receptor).*
   - **Next is 47,** A Synapse with a size and place of its own, then 30.
   - **To check by hand,** on Linux (Krondor) and Windows (Alan): a Synapse and an Engram dropped on the Vizlet node, dragged into order, pulled off and unplugged with ×, with the window open; the Vizlet node with one line and with many, narrow and wide; a template used and changed; a closed Cortex that draws;
     Duplicate and Paste, whose copies must be in front; and a Super Chat with a sound and no drawing.

@@ -149,14 +149,15 @@ impl SynapseUi {
 }
 
 /// What the drop zone says on hover.
-const ATTACHES: &str = "Drop an Engram, another Synapse's drawing, a Kinesis, a Glia or a plugin. \
-                        A Synapse takes one Kinesis and one Glia";
+const ATTACHES: &str = "Drop an Engram, another Synapse's drawing, a Kinesis, a Glia, a plugin, an axis \
+                        or a button. A Synapse takes one Kinesis and one Glia";
 
 /// Whether something the drop zone takes is being dragged.
 fn carries_attachable(context: &egui::Context) -> bool {
     let input = egui::DragAndDrop::payload::<DraggedInput>(context);
     let piece = egui::DragAndDrop::payload::<DraggedPiece>(context);
     super::carries_button(context)
+        || super::carries_axis(context)
         || input.is_some_and(|input| matches!(*input, DraggedInput::Plugin(_)))
         || piece.is_some_and(|piece| {
             matches!(
@@ -951,7 +952,7 @@ impl Viewer<'_> {
         }
     }
 
-    /// The row's name in words (D110), and after it on Position X and Y and Rotation a round button that turns their
+    /// The row's name in words (D110), or while an axis is on it the list of what that does (D112), and after it on Position X and Y and Rotation a round button that turns their
     /// Signal the other way, once there is one, and on Fill colour its colour.
     fn row_button(&mut self, ui: &mut Ui, model: NodeId, row: &PropertyRow) {
         let units = match row.units {
@@ -964,8 +965,13 @@ impl Viewer<'_> {
             Some(_) => glia_rows::label(&row.field),
             None => row.label.clone(),
         };
-        let label = egui::Label::new(RichText::new(label).small()).truncate();
-        let name = ui.add_sized(vec2(70.0, ROUND), label);
+        let name = match self.movement_of(model, row) {
+            Some(movement) => self.movement_list(ui, model, movement),
+            None => {
+                let label = egui::Label::new(RichText::new(label).small()).truncate();
+                ui.add_sized(vec2(70.0, ROUND), label)
+            }
+        };
         if let Some(on_node) = (row.on_node.as_ref()).filter(|on| on.of != NodeOf::Synapse) {
             name.on_hover_text(format!(
                 "The value on {}. Changed here, it counts in this Synapse only, and {} keeps its \

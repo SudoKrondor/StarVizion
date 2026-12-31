@@ -16,6 +16,7 @@
 
 pub mod all_formulas;
 mod arrange_box;
+mod axis_box;
 pub mod buttons_tab;
 mod canvas_row;
 mod collapse;
@@ -1831,14 +1832,23 @@ fn carries_value(context: &egui::Context) -> bool {
 
 /// Whether a button is being dragged.
 fn carries_button(context: &egui::Context) -> bool {
-    let button = Nib::Value(starvizion_model::ValueType::Boolean);
+    carries(context, starvizion_model::ValueType::Boolean)
+}
+
+/// Whether an axis, or another number, is being dragged.
+fn carries_axis(context: &egui::Context) -> bool {
+    carries(context, starvizion_model::ValueType::Number)
+}
+
+/// Whether a Signal or a value of type `value` is being dragged.
+fn carries(context: &egui::Context, value: starvizion_model::ValueType) -> bool {
+    let nib = Nib::Value(value);
     let input = egui::DragAndDrop::payload::<DraggedInput>(context);
     let is_signal = input.is_some_and(|input| {
-        matches!(*input, DraggedInput::Signal { kind, .. } if graph_view::signal_nib(kind) == button)
+        matches!(*input, DraggedInput::Signal { kind, .. } if graph_view::signal_nib(kind) == nib)
     });
     is_signal
-        || egui::DragAndDrop::payload::<DraggedPiece>(context)
-            .is_some_and(|piece| piece.nib == button)
+        || egui::DragAndDrop::payload::<DraggedPiece>(context).is_some_and(|piece| piece.nib == nib)
 }
 
 /// The Selected Node panel for one node of `vizlet`'s graph. Returns the node's Synapse, Engram,
@@ -2765,7 +2775,8 @@ impl Viewer<'_> {
     }
 
     /// Attaches the piece at `from`, called `label`, let go on the drop zone of the Synapse at `node`, in the
-    /// place its kind has there (D102). A button goes onto WHEN PRESSED, as anywhere beside the rows.
+    /// place its kind has there (D102). A button goes onto WHEN PRESSED, as anywhere beside the rows, and an axis
+    /// gets a receptor (D112).
     fn attach(&mut self, (from, label): (Endpoint, &str), node: NodeId) -> Edits {
         match self.graph.output_type(from, self.library) {
             Ok(PinType::Object) => add_pin(self.graph, self.library, from, node),
@@ -2780,6 +2791,9 @@ impl Viewer<'_> {
             }
             Ok(PinType::Value(starvizion_model::ValueType::Boolean)) => {
                 self.plug_when_pressed(node, &[(from, label.to_owned())])
+            }
+            Ok(PinType::Value(starvizion_model::ValueType::Number)) => {
+                self.attach_axis(node, from, label)
             }
             Ok(value @ PinType::Value(_)) => {
                 Edits::refused(synapse_rows::where_it_goes(value).to_owned())
@@ -5428,7 +5442,7 @@ mod tests {
     }
 
     /// The wires into the Synapse `node` from devices.
-    fn signal_wires_into(bench: &Bench, node: NodeId) -> usize {
+    pub(super) fn signal_wires_into(bench: &Bench, node: NodeId) -> usize {
         let graph = &bench.document.vizlet.graph;
         graph
             .wires()
@@ -5502,7 +5516,7 @@ mod tests {
 
     /// Where the drop zone of the Synapse at `node` is on screen, the node moved so that it is in the
     /// middle.
-    fn zone_in_view(bench: &mut Bench, node: NodeId) -> Rect {
+    pub(super) fn zone_in_view(bench: &mut Bench, node: NodeId) -> Rect {
         for _ in 0..3 {
             bench.frame(Vec::new());
         }
@@ -5519,7 +5533,7 @@ mod tests {
     }
 
     /// The one piece of the node at `node`, as dragged by its name.
-    fn piece_of(bench: &Bench, node: NodeId) -> DraggedPiece {
+    pub(super) fn piece_of(bench: &Bench, node: NodeId) -> DraggedPiece {
         let out = out_pin(bench, Source::Node(node), 0);
         let pin = &bench.document.snarl[out.node].outputs[out.output];
         DraggedPiece {
@@ -5530,7 +5544,7 @@ mod tests {
     }
 
     /// A Synapse alone on the graph's middle, and a new node far from it for each of `kinds`.
-    fn a_synapse_and(kinds: &[NewNode]) -> (Bench, NodeId, Vec<NodeId>) {
+    pub(super) fn a_synapse_and(kinds: &[NewNode]) -> (Bench, NodeId, Vec<NodeId>) {
         let mut bench = Bench::new();
         let [_, _, _, synapse] = bench_nodes(&bench);
         clear_around(&mut bench, synapse);
@@ -5858,18 +5872,12 @@ mod tests {
     }
 
     #[test]
-    fn on_the_drop_zone_an_axis_is_refused_and_a_button_goes_onto_when_pressed() {
+    fn on_the_drop_zone_a_button_goes_onto_when_pressed() {
         let (mut bench, synapse, added) = a_synapse_and(&[NewNode::Engram]);
         let piece = piece_of(&bench, added[0]);
         let zone = zone_in_view(&mut bench, synapse);
         bench.drop_at(piece, zone.center());
         let before = attached(&bench, synapse);
-
-        let axis = bench.axis(1);
-        let zone = zone_in_view(&mut bench, synapse);
-        let refused = bench.drop_at(axis, zone.center()).refused;
-        assert!(refused.unwrap().contains("goes onto the row"));
-        assert_eq!(signal_wires_into(&bench, synapse), 0);
 
         let button = DraggedPiece {
             piece: Piece::Output(Endpoint {
@@ -6226,7 +6234,6 @@ mod tests {
         let [xy, engram, glia, second] = bench_nodes(&bench);
         plug_engram(&mut bench, xy);
         let x_row = row(&bench, xy, "PositionX");
-        let zone = drop_zone(&bench, xy);
         let circle = out_pin(&bench, Source::Node(engram), 0);
         let on_vizlet = in_pin(&bench, Source::Vizlet, 0);
         bench.stick_node();
@@ -6237,7 +6244,6 @@ mod tests {
                 let piece = graph_view::piece(snarl, circle).unwrap();
                 viewer.edits = viewer.drop_piece(snarl, piece, "New Circle", x_row);
             }),
-            drop_axis(&mut bench, 1, zone),
             drop_axis(&mut bench, 1, on_vizlet),
             drop_youtube(&mut bench, on_vizlet),
             bench.plug_drawing(glia, 0),
