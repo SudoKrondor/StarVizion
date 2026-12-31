@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! Dot * (5, 3)
-//!   OffsetX = spread(column, columns, VizletWidth)
+//!   OffsetX = spread(column, columns, SynapseWidth)
 //! ```
 //!
 //! What a line may set, and whether its formula is right, is for whoever knows the Engram

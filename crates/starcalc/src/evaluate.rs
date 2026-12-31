@@ -10,7 +10,7 @@ use std::fmt::Write as _;
 
 use crate::color::Color;
 use crate::compile::Node;
-use crate::context::{ValueType, Variable};
+use crate::context::{SynapseArea, ValueType, Variable};
 use crate::copies::CopyNumber;
 use crate::error::EvalError;
 use crate::functions::Function;
@@ -70,6 +70,8 @@ pub(crate) struct Frame<'a> {
     pub(crate) width: f64,
     /// The Vizlet window's height: `VizletHeight`.
     pub(crate) height: f64,
+    /// The Synapse's own size and place: `SynapseWidth` and the others.
+    pub(crate) area: SynapseArea,
     /// Seconds since the Vizlet started: `time`.
     pub(crate) time: f64,
     /// Seconds since the previous frame: `deltaTime`.
@@ -305,6 +307,7 @@ impl<'a> Evaluation<'_, 'a> {
             Variable::Pressed => frame.pressed.ok_or(Halt::KeepEngramValue)?.read()?,
             Variable::Width => Value::Number(frame.width),
             Variable::Height => Value::Number(frame.height),
+            Variable::Area(part) => Value::Number(part.of(&frame.area)),
             Variable::Time => Value::Number(frame.time),
             Variable::DeltaTime => Value::Number(frame.delta_time),
             Variable::SweepParameter => Value::Number(
@@ -695,6 +698,12 @@ mod tests {
             engram: &[],
             width: 800.0,
             height: 600.0,
+            area: SynapseArea {
+                width: 300.0,
+                height: 200.0,
+                x: -50.0,
+                y: 20.0,
+            },
             time: 2.0,
             delta_time: 0.25,
             sweep_parameter: None,
@@ -993,6 +1002,10 @@ mod tests {
         for (source, expected) in [
             ("VizletWidth", 800.0),
             ("VizletHeight", 600.0),
+            ("SynapseWidth", 300.0),
+            ("SynapseHeight", 200.0),
+            ("SynapseX", -50.0),
+            ("SynapseY", 20.0),
             ("time", 2.0),
             ("deltaTime", 0.25),
         ] {

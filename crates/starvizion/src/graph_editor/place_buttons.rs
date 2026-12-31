@@ -77,13 +77,15 @@ pub fn markers<'a>(
         let of_button =
             |copy: &&(&str, usize, &DrawnEngram)| copy.0 == button.engram && copy.1 == button.copy;
         let (_, _, drawn) = copies.iter().find(of_button)?;
-        let (at, corners) = vizlet_picture::boxed(drawn, view.size);
+        let (at, corners) = vizlet_picture::boxed(drawn, view.sizes.vizlet);
         let units = view.buttons.units;
         Some(Marker {
             name: button.button.clone(),
             at,
             corners,
-            place: button.place.map(|place| in_pixels(place, units, view.size)),
+            place: button
+                .place
+                .map(|place| in_pixels(place, units, view.sizes.synapse)),
             angle: button.angle,
             is_pressed,
         })
@@ -296,13 +298,11 @@ fn take(
 }
 
 /// How far all of `places` can go together, up and left, and down and right, by whole pixels, until one of them is at
-/// the window's edge. One over it already can only come back.
+/// the edge of the Synapse. One over it already can only come back.
 fn room(places: impl Iterator<Item = Pos2>, view: &View) -> (Vec2, Vec2) {
-    let window = vec2(view.size.width(), view.size.height());
     let endless = Vec2::splat(f32::INFINITY);
     let (least, most) = places.fold((-endless, endless), |(least, most), at| {
-        let at = at.to_vec2();
-        (least.max(-at), most.min(window - at))
+        (least.max(view.area.min - at), most.min(view.area.max - at))
     });
     (least.ceil().min(Vec2::ZERO), most.floor().max(Vec2::ZERO))
 }

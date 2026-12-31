@@ -174,7 +174,7 @@ impl KinesisRows {
             }
             FIELD_SCROLL_LONG => {
                 name.inner.on_hover_text(
-                    "Works on text only: a line too long for the window goes by. With a Wrap Width \
+                    "Works on text only: a line too long for its Synapse goes by. With a Wrap Width \
                      the text wraps instead",
                 );
             }
@@ -231,43 +231,55 @@ impl KinesisRows {
 
     /// The nine points of the drawing's box, the pivot's lit; a click puts the pivot there.
     fn dots(&self, ui: &mut Ui, kinesis: &mut Kinesis) {
-        let size = vec2(GRID, GRID) + vec2(DOT, DOT) * 2.5;
-        let (area, whole) = ui.allocate_exact_size(size, Sense::hover());
-        whole.on_hover_text(PIVOT_HELP);
-        let frame = egui::Rect::from_center_size(area.center(), vec2(GRID, GRID));
-        let palette = theme::palette(ui.ctx());
-        let edge = ui.visuals().widgets.noninteractive.fg_stroke.color;
-        let line = Stroke::new(1.0, edge.gamma_multiply(0.5));
-        ui.painter()
-            .rect_stroke(frame, 0.0, line, StrokeKind::Middle);
-        for (x, y) in dot_places() {
-            let at = frame.center() + vec2(x as f32, y as f32) * GRID / 2.0;
-            let touch = egui::Rect::from_center_size(at, vec2(DOT, DOT) * 2.5);
-            let response = ui
-                .interact(touch, self.dot_id(x, y), Sense::click())
-                .on_hover_text(format!("{x}, {y}\n\n{PIVOT_HELP}"));
-            let lit = (kinesis.pivot_x, kinesis.pivot_y) == (x, y);
-            let fill = match lit {
-                true => palette.switch_on,
-                false if response.hovered() => palette.hot,
-                false => ui.visuals().extreme_bg_color,
-            };
-            // WHY: the lit dot is also bigger and has a light edge, so it shows without colour.
-            let (radius, rim) = if lit {
-                (DOT * 1.1, Stroke::new(1.5, Color32::WHITE))
-            } else {
-                (DOT * 0.8, Stroke::new(1.0, edge))
-            };
-            ui.painter().circle(at, radius, fill, rim);
-            if response.clicked() {
-                (kinesis.pivot_x, kinesis.pivot_y) = (x, y);
-            }
+        let lit = (kinesis.pivot_x, kinesis.pivot_y);
+        if let Some(picked) = nine_dots(ui, self.id, lit, PIVOT_HELP) {
+            (kinesis.pivot_x, kinesis.pivot_y) = picked;
         }
     }
+}
 
-    fn dot_id(&self, x: f64, y: f64) -> Id {
-        self.id.with(("dot", x as i8, y as i8))
+/// The nine points of a box, the one at `lit` lit, −1 to 1 each way; `help` says what they are for. Returns the one
+/// clicked.
+pub fn nine_dots(ui: &mut Ui, id: Id, lit: (f64, f64), help: &str) -> Option<(f64, f64)> {
+    let mut picked = None;
+    let size = vec2(GRID, GRID) + vec2(DOT, DOT) * 2.5;
+    let (area, whole) = ui.allocate_exact_size(size, Sense::hover());
+    whole.on_hover_text(help);
+    let frame = egui::Rect::from_center_size(area.center(), vec2(GRID, GRID));
+    let palette = theme::palette(ui.ctx());
+    let edge = ui.visuals().widgets.noninteractive.fg_stroke.color;
+    let line = Stroke::new(1.0, edge.gamma_multiply(0.5));
+    ui.painter()
+        .rect_stroke(frame, 0.0, line, StrokeKind::Middle);
+    for (x, y) in dot_places() {
+        let at = frame.center() + vec2(x as f32, y as f32) * GRID / 2.0;
+        let touch = egui::Rect::from_center_size(at, vec2(DOT, DOT) * 2.5);
+        let response = ui
+            .interact(touch, dot_id(id, x, y), Sense::click())
+            .on_hover_text(format!("{x}, {y}\n\n{help}"));
+        let lit = lit == (x, y);
+        let fill = match lit {
+            true => palette.switch_on,
+            false if response.hovered() => palette.hot,
+            false => ui.visuals().extreme_bg_color,
+        };
+        // WHY: the lit dot is also bigger and has a light edge, so it shows without colour.
+        let (radius, rim) = if lit {
+            (DOT * 1.1, Stroke::new(1.5, Color32::WHITE))
+        } else {
+            (DOT * 0.8, Stroke::new(1.0, edge))
+        };
+        ui.painter().circle(at, radius, fill, rim);
+        if response.clicked() {
+            picked = Some((x, y));
+        }
     }
+    picked
+}
+
+/// The id of the dot at `x` and `y` of the nine under `id`.
+pub fn dot_id(id: Id, x: f64, y: f64) -> Id {
+    id.with(("dot", x as i8, y as i8))
 }
 
 /// The four sides a drawing can slide in from, a button with a letter for each and the one it is
@@ -415,6 +427,6 @@ pub mod ids {
     }
 
     pub fn dot(kinesis: &Kinesis, place: Place, x: f64, y: f64) -> Id {
-        rows(kinesis, place).dot_id(x, y)
+        dot_id(rows(kinesis, place).id, x, y)
     }
 }

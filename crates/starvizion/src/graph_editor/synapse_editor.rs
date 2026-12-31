@@ -110,7 +110,9 @@ impl SynapseEditor {
             };
             let on = (&mut *document, node);
             let (typed, asked) = (self.starcalc).show(ui, id, on, library, run, &is_pressed);
-            let buttons = buttons_tab::View::of((&*document, node), library, &is_pressed);
+            let drawn = self.preview.runtime().area(document.vizlet.id(), node);
+            let on = (&*document, node);
+            let buttons = buttons_tab::View::of(on, library, drawn, &is_pressed);
             egui::Panel::bottom(id.with("try_it")).show(ui, |ui| {
                 let on = (document.vizlet.id(), &document.vizlet.graph, node);
                 let real = (devices.table, plugins);
@@ -457,6 +459,7 @@ fn words(value: Value, row: &PropertyRow) -> String {
     let percent = match of {
         Some(NodeOf::Kinesis) => kinesis_rows::numbers(&row.field, row.units).percent,
         Some(NodeOf::Glia) => glia_rows::numbers(&row.field).percent,
+        Some(NodeOf::Synapse) => row.numbers.as_ref().is_some_and(|numbers| numbers.percent),
         None => false,
     };
     let rounded = |number: f64| (number * 100.0).round() / 100.0;

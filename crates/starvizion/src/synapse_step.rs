@@ -7,6 +7,7 @@
 use std::borrow::Cow;
 use std::ops::RangeInclusive;
 
+use eframe::egui::pos2;
 use starvizion_input::SignalValue;
 use starvizion_model::{
     BlendMode, Engram, FIELD_BLEND_MODE, FIELD_BLUR, FIELD_CANVAS, FIELD_EDGE_FADE, FIELD_FLICKER,
@@ -15,22 +16,24 @@ use starvizion_model::{
     FIELD_PULSE_AMOUNT, FIELD_PULSE_SPEED, FIELD_SHADOW_ALPHA, FIELD_SHADOW_BLUR,
     FIELD_SHADOW_COLOUR, FIELD_SHADOW_X, FIELD_SHADOW_Y, FIELD_SLIDE_FROM, FIELD_TINT_AMOUNT,
     FIELD_TINT_COLOUR, Glia, Gradient, GradientProperty, Kinesis, PluginNode, Rgba, SettingValue,
-    Shape, Signal, SlideFrom, Synapse, SynapseId, Text,
+    Shape, Signal, SlideFrom, Synapse, SynapseId, Text, Units,
 };
-use starvizion_render::Shadow;
+use starvizion_render::{Cut, Shadow};
 use starvizion_starcalc::{
-    Clock, Color, CompiledSynapse, CopyOf, EngramValue, EvalError, SynapseBuilder, SynapseState,
-    Value, ValueType, VizletSize,
+    AreaPart, Clock, Color, CompiledSynapse, CopyOf, EngramValue, EvalError, Room, SynapseArea,
+    SynapseBuilder, SynapseState, Value, ValueType, VizletSize,
 };
 
+use crate::area_rows;
 use crate::custom_shape::CustomShape;
 use crate::effects::{Dimming, Effects, Pulse};
 use crate::engram_formulas::EngramFormulas;
 use crate::glia_rows;
 use crate::multiplier::{Block, Gives, Plan};
-use crate::placement::Placement;
+use crate::placement::{Laid, Moved, Placement};
 use crate::plugins::{Plugins, ReadItem};
 use crate::signal_table::{OnPort, SignalTable, TriedSignals};
+use crate::synapse_area::PlacedArea;
 use crate::synapse_check::{
     self, EngramField, FieldKind, PluggedNodes, PluginInput, SynapseCheck, filled_slots,
 };
@@ -108,6 +111,8 @@ pub struct Step {
     slot_of_field: Vec<Option<usize>>,
     /// What the Multiplier box makes copies of (D73).
     plan: Plan,
+    /// The part of the Vizlet it draws in, as it was last worked out.
+    area: PlacedArea,
     /// For each of `incoming`, which copy it is.
     copies: Vec<Option<CopyOf>>,
     /// The Engrams as this Synapse leaves them, the top one first.
@@ -212,7 +217,10 @@ impl Step {
             }
         }));
         let reusable = previous.filter(|previous| {
-            previous.synapse == *synapse
+            // WHY: the size and place set on the Synapse are no formula, so changing them starts nothing again.
+            let mut same = previous.synapse.clone();
+            same.area = synapse.area;
+            same == *synapse
                 && previous.fields == fields
                 && previous.plugins == plugins
                 && previous.plan == plan
@@ -253,6 +261,11 @@ impl Step {
             incoming,
             plan,
             copies,
+            // WHY: worked out by its first run, which is before anything reads it.
+            area: PlacedArea::whole(VizletSize {
+                width: 0.0,
+                height: 0.0,
+            }),
             slot_of_field,
             formulas: formulas.collect(),
             outgoing,
@@ -335,14 +348,31 @@ impl Step {
             );
         }
         let _span = tracing::warn_span!("Synapse", name = %self.synapse.name).entered();
+        let area = self.synapse.area;
+        let room = Room {
+            vizlet: size,
+            area: &|vizlet, numbers| PlacedArea::of(&area, numbers, vizlet).read(area.anchor),
+        };
         self.compiled
-            .evaluate(&inputs, &engrams, clock, size, &mut self.state);
+            .evaluate(&inputs, &engrams, clock, room, &mut self.state);
+        self.area = PlacedArea::of(&area, self.state.area_numbers(), size);
+    }
+
+    /// The part of the Vizlet it draws in, as this last ran.
+    pub fn area(&self) -> PlacedArea {
+        self.area
+    }
+
+    /// What formulas read of that.
+    fn area_read(&self) -> SynapseArea {
+        self.area.read(self.synapse.area.anchor)
     }
 
     /// Gives each outgoing Engram its slots' values, or the incoming Engram's where a slot leaves
     /// it alone or its In Synapse switch is off (D66). What the Multiplier box gives a copy goes
     /// before its slot. Returns whether anything changed.
-    fn write_outgoing(&mut self, done: &[Step], size: VizletSize) -> bool {
+    fn write_outgoing(&mut self, done: &[Step], vizlet: VizletSize) -> bool {
+        let area = self.area;
         let mut changed = false;
         let formulas = self.outgoing.iter_mut().zip(&mut self.formulas);
         for (index, (source, (out, formulas))) in self.incoming.iter().zip(formulas).enumerate() {
@@ -470,26 +500,39 @@ impl Step {
                 }
             });
             changed |= assign(&mut out.dimming, dimming);
-            let Some(kinesis) = plugged.kinesis else {
-                changed |= assign(&mut out.place, incoming.place);
-                changed |= assign(&mut out.moved, incoming.moved);
-                changed |= assign(&mut out.effects, incoming.effects);
-                continue;
+            let own_place =
+                (plugged.kinesis).map(|kinesis| Placement::of(kinesis, area.size, driven));
+            let own_effects = plugged.kinesis.map(|kinesis| {
+                let from = driven_option(FIELD_SLIDE_FROM).and_then(SlideFrom::from_option);
+                (kinesis, Effects::of(kinesis, driven, from))
+            });
+            let (place, own_move, effects) = match source {
+                EngramSource::Stored(_) => (
+                    own_place.unwrap_or(incoming.place),
+                    None,
+                    own_effects.map_or(incoming.effects, |(_, effects)| effects),
+                ),
+                EngramSource::Step { .. } => (
+                    incoming.place,
+                    own_place.map(|place| place.of_picture(area.size)),
+                    own_effects.map_or(incoming.effects, |(kinesis, effects)| {
+                        effects.over(incoming.effects, kinesis)
+                    }),
+                ),
             };
-            let place = Placement::of(kinesis, size, driven);
-            let driven_from = driven_option(FIELD_SLIDE_FROM).and_then(SlideFrom::from_option);
-            let effects = Effects::of(kinesis, driven, driven_from);
-            match source {
-                EngramSource::Stored(_) => {
-                    changed |= assign(&mut out.place, place);
-                    changed |= assign(&mut out.effects, effects);
-                }
-                EngramSource::Step { .. } => {
-                    let moved = place.of_picture(size).after(&incoming.moved);
-                    changed |= assign(&mut out.place, incoming.place);
-                    changed |= assign(&mut out.moved, moved);
-                    changed |= assign(&mut out.effects, effects.over(incoming.effects, kinesis));
-                }
+            changed |= assign(&mut out.place, place);
+            changed |= assign(&mut out.effects, effects);
+            let room = match source {
+                EngramSource::Stored(_) => area.size,
+                EngramSource::Step { .. } => vizlet,
+            };
+            let (moved, laid) = laid_out((place, incoming), own_move, (area, room));
+            changed |= assign(&mut out.moved, moved);
+            changed |= assign(&mut out.laid, laid);
+            let cut = cut_at(incoming.cut.as_ref(), own_move, area);
+            if out.cut != cut {
+                out.cut = cut;
+                changed = true;
             }
         }
         changed
@@ -518,6 +561,14 @@ impl Step {
                 problems.push(format!("Variable {}: {error}", local.name));
             } else if let Some(error) = own_failure(self.state.local_failure(index)) {
                 problems.push(format!("Variable {}: {error}", local.name));
+            }
+        }
+        for (part, error) in &self.check.area {
+            problems.push(format!("{}: {error}", part.name()));
+        }
+        for part in AreaPart::ALL {
+            if let Some(error) = own_failure(self.state.area_failure(part)) {
+                problems.push(format!("{}: {error}", part.name()));
             }
         }
         problems.extend(self.slot_problems());
@@ -571,6 +622,17 @@ impl Step {
     /// Engram goes on with, or for a property of the Kinesis or the Glia the one used here. `None`
     /// when nothing here takes it.
     pub fn row(&self, field: &str) -> Option<RowNow<'_>> {
+        if let Some(part) = AreaPart::named(field) {
+            let (length, pixels) = (self.synapse.area.length(field)?, part.of(&self.area_read()));
+            let shown = match length.units {
+                Units::Fit => pixels / area_rows::fit_pixels(field, self.area.vizlet),
+                Units::Pixels => pixels,
+            };
+            return Some(RowNow {
+                value: Value::Number(shown),
+                failure: own_failure(self.state.area_failure(part)),
+            });
+        }
         let at = (self.fields.iter()).position(|known| known.kind.name() == field)?;
         let kind = &self.fields[at].kind;
         let slot = self.slot_of_field[at];
@@ -708,6 +770,61 @@ impl Step {
             }
         }
         problems
+    }
+}
+
+/// Where a drawing at `place` that comes in as `incoming` lies once a Synapse that draws in `area` has it: what was
+/// done to it before any Synapse was smaller than the Vizlet, and what that Synapse and those after it did.
+/// `own_move` is what the Kinesis there does to the picture that comes in, and `room` how large a room the
+/// drawing was in until now.
+fn laid_out(
+    (place, incoming): (Placement, &DrawnEngram),
+    own_move: Option<Moved>,
+    (area, room): (PlacedArea, VizletSize),
+) -> (Moved, Option<Laid>) {
+    let own_move = own_move.unwrap_or(Moved::NOT);
+    let (moved, laid) = match incoming.laid {
+        Some(laid) => {
+            let moved = own_move.after(&laid.moved);
+            (incoming.moved, Some(Laid { moved, ..laid }))
+        }
+        None => (own_move.after(&incoming.moved), None),
+    };
+    if area.is_whole() {
+        return (moved, laid);
+    }
+    let laid = laid.unwrap_or_else(|| {
+        let [x, y] = moved.point([place.x, place.y]);
+        let within = |at: f64, side: f64| at.clamp(-side / 2.0, side / 2.0);
+        Laid {
+            room,
+            // WHY: a drawing stops at the edge of the Synapse as it does at the Vizlet's (D42).
+            at: [within(x, area.size.width), within(y, area.size.height)],
+            moved: Moved::NOT,
+        }
+    });
+    let moved_there = area.moves().after(&laid.moved);
+    let laid = Laid {
+        moved: moved_there,
+        ..laid
+    };
+    (moved, Some(laid))
+}
+
+/// What a drawing that was cut at `incoming` is cut at once a Synapse that draws in `area` has it, after its Kinesis
+/// did `own_move` to the picture.
+fn cut_at(incoming: Option<&Cut>, own_move: Option<Moved>, area: PlacedArea) -> Option<Cut> {
+    let moved = area.moves().after(&own_move.unwrap_or(Moved::NOT));
+    let incoming = incoming.map(|cut| {
+        cut.moved(|corner| {
+            let [x, y] = moved.point([corner.x.into(), corner.y.into()]);
+            pos2(x as f32, y as f32)
+        })
+    });
+    let own = (!area.is_whole()).then(|| area.cut());
+    match (incoming, own) {
+        (Some(incoming), Some(own)) => Some(incoming.and(&own)),
+        (incoming, own) => incoming.or(own),
     }
 }
 

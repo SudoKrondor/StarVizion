@@ -21,12 +21,15 @@ use starvizion_starcalc::{PRESSED, rename_names};
 
 use crate::arrangement::Arrangement;
 use crate::multiplier::{self, OFFSET_X, OFFSET_Y};
+use crate::synapse_area::Sizes;
 
 /// How far around the ring a copy is, from 0 to 1.
 pub const AROUND: &str = "Around";
 const AROUND_FORMULA: &str = "(copy - 1) / copies";
-/// What the places across and down are multiplied by in Fit, where 1 is the window's edge.
-const TO_THE_EDGE: [&str; 2] = ["VizletWidth / 2 * ", "VizletHeight / 2 * "];
+/// What the places across and down are multiplied by in Fit, where 1 is the edge of the Synapse.
+const TO_THE_EDGE: [&str; 2] = ["SynapseWidth / 2 * ", "SynapseHeight / 2 * "];
+/// The same in a box written before a Synapse had a size of its own (D108): there 1 is the Vizlet's edge.
+const TO_THE_VIZLETS_EDGE: [&str; 2] = ["VizletWidth / 2 * ", "VizletHeight / 2 * "];
 const FROM_THE_KINESIS: &str = "kinesis.Rotation + ";
 
 /// The box, with its blocks for buttons apart.
@@ -47,6 +50,8 @@ pub struct Block {
     pub turned: Turned,
     /// Whether it still picks the buttons. Without that only what the user typed is left of it.
     pub picks: bool,
+    /// Its places in Fit go to the Vizlet's edge, not the Synapse's.
+    in_vizlet: bool,
     /// Its lines in the text; `None` for a new one.
     at: Option<Range<usize>>,
     /// The user's lines, above and below the one that picks.
@@ -95,6 +100,23 @@ impl Blocks {
         Blocks { lines, blocks }
     }
 
+    /// As [`Blocks::read`], with every place in Fit in parts of the Synapse, where it is now.
+    pub fn read_in(text: &str, sizes: Sizes) -> Blocks {
+        let mut blocks = Blocks::read(text);
+        for block in blocks.blocks.iter_mut().filter(|block| block.in_vizlet) {
+            block.in_vizlet = false;
+            if let Placed::Each(Units::Fit, places) = &mut block.placed
+                && sizes.synapse != sizes.vizlet
+            {
+                for place in places {
+                    let pixels = in_pixels(*place, Units::Fit, sizes.vizlet);
+                    *place = in_units(pixels, Units::Fit, sizes.synapse);
+                }
+            }
+        }
+        blocks
+    }
+
     /// The text of the box. `around` is a free name for the line that says how far around a copy is.
     pub fn text(&self, around: &str) -> String {
         let mut text: Vec<String> = Vec::new();
@@ -137,6 +159,7 @@ impl Block {
             placed,
             turned: Turned::Upright,
             picks: true,
+            in_vizlet: false,
             at: None,
             above: Vec::new(),
             below: Vec::new(),
@@ -182,6 +205,9 @@ impl Block {
             below: users(&inside[picks + 1..]),
             around: around.map(str::to_owned),
             picks: true,
+            in_vizlet: formulas(OFFSET_X)
+                .iter()
+                .any(|formula| formula.starts_with(TO_THE_VIZLETS_EDGE[0])),
             at: Some(at),
             placed,
             turned,
@@ -198,7 +224,7 @@ impl Block {
         let line = |name: &str, formula: String| format!("  {name} = {formula}");
         let offsets = [OFFSET_X, OFFSET_Y]
             .into_iter()
-            .zip(self.placed.offsets(around));
+            .zip(self.placed.offsets(around, self.in_vizlet));
         let offsets = offsets.filter_map(|(name, formula)| Some(line(name, formula?)));
         let mut placing: Vec<String> = offsets.collect();
         let turned = self.turned.formula(around);
@@ -224,7 +250,7 @@ impl Block {
         by_user || lines.any(|line| !line.trim().is_empty())
     }
 
-    /// Where its copies are, in pixels in a window of `size`; `None` where the user placed them.
+    /// Where its copies are, in pixels in a Synapse of `size`; `None` where the user placed them.
     pub fn places(&self, size: WindowSize) -> Option<Vec<[f64; 2]>> {
         match &self.placed {
             Placed::Nowhere => Some(vec![[0.0; 2]; self.buttons.len()]),
@@ -257,6 +283,7 @@ impl Block {
         if let Some(places) = self.places(size).filter(|_| !is_in) {
             let places = places.into_iter().map(|at| in_units(at, units, size));
             self.placed = Placed::Each(units, places.collect());
+            self.in_vizlet = false;
         }
         if let Some(angles) = self.angles() {
             self.turned = Turned::Each(angles);
@@ -310,7 +337,7 @@ impl Placed {
         let [Some(x), Some(y)] = offsets else {
             return Placed::ByUser;
         };
-        let read = |units| {
+        let read = |units, edge: [&str; 2]| {
             let of = |formula: &str, to_the_edge: &str| {
                 let list = match units {
                     Units::Fit => formula.strip_prefix(to_the_edge)?,
@@ -318,22 +345,24 @@ impl Placed {
                 };
                 numbers_picked(list, count)
             };
-            let (x, y) = (of(x, TO_THE_EDGE[0])?, of(y, TO_THE_EDGE[1])?);
+            let (x, y) = (of(x, edge[0])?, of(y, edge[1])?);
             let places = x.into_iter().zip(y).map(|(x, y)| [x, y]);
             Some(Placed::Each(units, places.collect()))
         };
-        read(Units::Pixels)
-            .or_else(|| read(Units::Fit))
+        read(Units::Pixels, TO_THE_EDGE)
+            .or_else(|| read(Units::Fit, TO_THE_EDGE))
+            .or_else(|| read(Units::Fit, TO_THE_VIZLETS_EDGE))
             .unwrap_or(Placed::ByUser)
     }
 
     /// The formulas of `OffsetX` and `OffsetY` that StarVizion writes for it.
-    fn offsets(&self, around: &str) -> [Option<String>; 2] {
+    fn offsets(&self, around: &str, in_vizlet: bool) -> [Option<String>; 2] {
         match self {
             Placed::Nowhere | Placed::ByUser => [None, None],
             Placed::Arranged(arrangement) => arrangement.offsets(around),
             Placed::Each(units, places) => [0, 1].map(|axis| {
                 let to_the_edge = match units {
+                    Units::Fit if in_vizlet => TO_THE_VIZLETS_EDGE[axis],
                     Units::Fit => TO_THE_EDGE[axis],
                     Units::Pixels => "",
                 };
@@ -387,7 +416,7 @@ pub fn angle_around(copy: usize, count: usize, lies: bool) -> f64 {
     rounded(if angle > 180.0 { angle - 360.0 } else { angle }, 100.0)
 }
 
-/// The middle of the window to its edge, across and down.
+/// From the middle of a Synapse of `size` to its edge, across and down.
 fn half(size: WindowSize) -> [f64; 2] {
     [size.width(), size.height()].map(|side| f64::from(side) / 2.0)
 }
@@ -511,8 +540,30 @@ mod tests {
         }
         assert!(
             read.text(AROUND)
-                .contains("OffsetX = VizletWidth / 2 * pick(copy, -0.5333, 0.2833)")
+                .contains("OffsetX = SynapseWidth / 2 * pick(copy, -0.5333, 0.2833)")
         );
+    }
+
+    #[test]
+    fn a_box_from_before_a_synapse_had_a_size_keeps_its_places_in_one_that_is_smaller() {
+        let sizes = Sizes {
+            vizlet: size(),
+            synapse: WindowSize::new(150.0, 100.0).unwrap(),
+        };
+        assert_eq!(Blocks::read(TWO).text(AROUND), TWO, "as it was written");
+        let read = Blocks::read_in(TWO, sizes);
+        // Half-way to the right and at the top of the Vizlet, which are 75 and 100 pixels.
+        assert_eq!(
+            read.blocks[1].places(sizes.synapse).unwrap(),
+            [[75.0, -100.0]]
+        );
+        let text = read.text(AROUND);
+        assert!(text.contains("SynapseWidth / 2 * pick(copy, 1)"), "{text}");
+        assert!(
+            text.contains("SynapseHeight / 2 * pick(copy, -2)"),
+            "{text}"
+        );
+        assert!(!text.contains("Vizlet"), "{text}");
     }
 
     #[test]

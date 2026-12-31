@@ -12,10 +12,10 @@ use std::time::{Duration, Instant};
 use common::{StickDot, TempFolder};
 use rusqlite::Connection;
 use starvizion_model::{
-    Autosave, BlendMode, Copies, Database, DatabaseError, Delays, DeviceIcon, DeviceIdentity,
-    DeviceNaming, DeviceNode, Endpoint, Engram, GameModeId, Glia, Gradient, GradientKind,
-    GradientOver, Graph, GraphPosition, GraphSize, Join, KINESIS_PROPERTIES, Kinesis,
-    LIST_PROPERTIES, Library, Local, Look, ModeVisibility, NodeId, NodeKind, OutlineAlign,
+    Anchor, Area, Autosave, BlendMode, Copies, Database, DatabaseError, Delays, DeviceIcon,
+    DeviceIdentity, DeviceNaming, DeviceNode, Endpoint, Engram, GameModeId, Glia, Gradient,
+    GradientKind, GradientOver, Graph, GraphPosition, GraphSize, Join, KINESIS_PROPERTIES, Kinesis,
+    LIST_PROPERTIES, Length, Library, Local, Look, ModeVisibility, NodeId, NodeKind, OutlineAlign,
     OutlineStyle, PRESETS, Part, PartCounts, PinId, PluginNode, Port, Preset, Rgba, RowInput,
     Saved, SavedCortex, SavedKind, SavedPlugin, Section, SignalKind, SignalNaming, Size, Slots,
     SoundFile, StopAt, Synapse, Template, Units, ValueType, WholeVizlet, list_options,
@@ -61,6 +61,15 @@ fn everything() -> WholeVizlet {
         on: true,
         text: "Dot * 4\n  Width = 40 * copy".to_owned(),
     };
+    let length = |value, units| Length { value, units };
+    synapse.area = Area {
+        width: length(0.5, Units::Fit),
+        height: length(120.5, Units::Pixels),
+        x: length(-1.0, Units::Fit),
+        y: length(7.0, Units::Pixels),
+        anchor: Anchor { x: -1, y: 1 },
+    };
+    synapse.slots.set_formula("SynapseWidth", Some("X"));
     synapse.slots.color = Some("#FF0000FF".to_owned());
     synapse.slots.text = Some("\"it's\"".to_owned());
     synapse
@@ -524,8 +533,21 @@ fn a_database_from_a_newer_starvizion_is_refused_and_left_as_it_is() {
     assert_eq!(refused, DatabaseError::NewerVersion { app_version });
 }
 
-/// Takes back what the script that took the NeuroNodes away did to the tables.
+/// Takes back what the scripts that gave a Synapse its size and place, and that took the NeuroNodes away, did to
+/// the tables.
 const BEFORE_NO_NEURONODES: &str = "
+    DELETE FROM folded_sections WHERE section = 'area';
+    ALTER TABLE synapses DROP COLUMN width;
+    ALTER TABLE synapses DROP COLUMN width_units;
+    ALTER TABLE synapses DROP COLUMN height;
+    ALTER TABLE synapses DROP COLUMN height_units;
+    ALTER TABLE synapses DROP COLUMN x;
+    ALTER TABLE synapses DROP COLUMN x_units;
+    ALTER TABLE synapses DROP COLUMN y;
+    ALTER TABLE synapses DROP COLUMN y_units;
+    ALTER TABLE synapses DROP COLUMN anchor_x;
+    ALTER TABLE synapses DROP COLUMN anchor_y;
+    DELETE FROM upgrades WHERE name = '0038__synapse_area';
     DELETE FROM upgrades WHERE name = '0037__no_neuronodes';
     CREATE TABLE neuronodes (
         item_id TEXT    NOT NULL,
@@ -1931,6 +1953,17 @@ fn a_duplicate_is_the_same_vizlet_with_parts_of_its_own() {
     assert_eq!(copied.layers(), graph.layers());
     assert_eq!(copied.cortexes(), graph.cortexes());
     assert_eq!(copy.vizlet.window, original.vizlet.window);
+    let areas = |vizlet: &WholeVizlet| -> Vec<Area> {
+        let synapses = vizlet.synapses.iter();
+        synapses.map(|synapse| synapse.area).collect()
+    };
+    let areas_copied = areas(&copy);
+    assert!(areas_copied.iter().any(|area| *area != Area::default()));
+    assert!(
+        areas(&original)
+            .iter()
+            .all(|area| areas_copied.contains(area))
+    );
     // WHY: the database refuses a part that is in two Vizlets.
     save(path, &[&original, &copy]);
     assert_eq!(read(path, &original), original);

@@ -195,6 +195,8 @@ pub enum CompileErrorKind {
     UnknownInShape(String),
     /// `copy`, `columns` or another word for copies outside the Multiplier box (D73).
     OnlyInCopies(String),
+    /// The Synapse's own size or place, or a Variable worked out from it, in a formula of that size and place.
+    AreaReadsItself(String),
     /// `Pressed` in a Variable, which is worked out once and not for each copy.
     PressedOutsideRow,
     /// A name in the Multiplier box that is no input, Variable or line above.
@@ -291,6 +293,11 @@ impl fmt::Display for CompileErrorKind {
                 f,
                 "`{name}` says which copy it is; it works only in the Multiplier box, under an \
                  Engram"
+            ),
+            Self::AreaReadsItself(name) => write!(
+                f,
+                "the Synapse's size and place cannot read `{name}`, which is worked out from them; \
+                 read `VizletWidth` or `VizletHeight` instead"
             ),
             Self::PressedOutsideRow => write!(
                 f,

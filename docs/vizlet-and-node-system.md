@@ -89,11 +89,12 @@ it say which slice of the [refactor brief](build-plan/refactor.md) replaces them
   it moving. On a text
   they work letter by letter, on a shape on the whole drawing. They play when the drawing appears and when its words change,
   and nothing redraws once they have arrived unless a Wave moves. *Refactor slice 12, 2026-12-27:* Slide in brings the whole
-  drawing in from outside the window; Leave the same way plays the arrival backwards when Visible goes off or a text runs out of
-  words, and the drawing stays until it has left; Shake makes it jump about; Scroll long lines lets a line too long for the window
+  drawing in from outside the Synapse; Leave the same way plays the arrival backwards when Visible goes off or a text runs out of
+  words, and the drawing stays until it has left; Shake makes it jump about; Scroll long lines lets a line too long for the Synapse
   go by instead of wrapping. How they are built is in [D69](DECISIONS.md#d69-kinesis-placing-and-moving).
 - **A Cortex** folds nodes that come before the Vizlet node into one box, and can be saved and used again. It has no
   relation to CortexUnit, which stays dropped (D23). *Built so far: making one, its open frame and Ungroup (Refactor slice 34a, 2026-12-29), the closed box with a piece for each wire that passes its edge (34b, 2026-12-29), and copying one, also to another Vizlet (34c, 2026-12-29).*
+- **A Synapse can be smaller than its Vizlet** (*built 2026-12-30, Refactor slice 47, [D108](DECISIONS.md#d108-a-synapse-has-a-drawing-size-of-its-own)*), so a chat and a Super Chat each stay in a frame of their own. The frame itself is a Rectangle in the Vizlet.
 - **Vizlets that adapt:** a formula compares the width and the height (`VizletWidth > VizletHeight ? 90 : 0`), so one
   gauge can stand up or lie down. The formula is in a Synapse.
 

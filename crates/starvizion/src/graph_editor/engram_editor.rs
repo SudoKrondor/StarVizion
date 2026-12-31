@@ -19,7 +19,7 @@ use starvizion_model::{
 
 use super::engram_node::{fold_line, title};
 use super::point_handles::{self, Dragged, Handles};
-use crate::engram_rows::{EngramRows, Place};
+use crate::engram_rows::{Edge, EngramRows, Place};
 use crate::engram_starcalc::PointsTyped;
 use crate::fonts::{self, SystemFonts};
 use crate::starcalc_area::{self, Area};
@@ -81,7 +81,7 @@ impl EngramEditor {
     pub fn show(
         &mut self,
         ui: &mut Ui,
-        engram: &mut Engram,
+        (engram, edge): (&mut Engram, Edge),
         fonts: &SystemFonts,
     ) -> Vec<Renumbered> {
         let id = editor_id(engram.id());
@@ -89,7 +89,9 @@ impl EngramEditor {
             .resizable(true)
             .default_size(NODE_WIDTH)
             .show(ui, |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| self.node(ui, id, engram, fonts));
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    self.node(ui, id, (engram, edge), fonts);
+                });
             });
         let renumbered =
             egui::CentralPanel::default().show(ui, |ui| self.preview(ui, id, engram, fonts));
@@ -98,7 +100,13 @@ impl EngramEditor {
     }
 
     /// The Engram's node: its name and kind, Visible, then its sections, which fold.
-    fn node(&mut self, ui: &mut Ui, id: Id, engram: &mut Engram, fonts: &SystemFonts) {
+    fn node(
+        &mut self,
+        ui: &mut Ui,
+        id: Id,
+        (engram, edge): (&mut Engram, Edge),
+        fonts: &SystemFonts,
+    ) {
         ui.horizontal(|ui| {
             ui.strong(&engram.name);
             let kind = RichText::new("ENGRAM")
@@ -106,7 +114,7 @@ impl EngramEditor {
                 .color(theme::palette(ui.ctx()).engram);
             ui.label(kind);
         });
-        let rows = EngramRows::new(engram, Place::Editor, fonts);
+        let rows = EngramRows::new(engram, Place::Editor, fonts).inside(edge);
         if !engram.is_drawn() {
             ui.separator();
             rows.what_it_draws(ui, engram);

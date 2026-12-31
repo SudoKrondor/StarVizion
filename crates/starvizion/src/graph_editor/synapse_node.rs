@@ -1,6 +1,6 @@
-//! A Synapse node as Mockup E draws it (D48, D66): the Synapse properties box, with Vizlet Width and
-//! Vizlet Height, then one row per property the Synapse may change, each row a slot for its Signals, then the notches of
-//! what is attached and the drop zone (D102). The draw piece, the one thing that comes out of it, sits in the title bar.
+//! A Synapse node as Mockup E draws it (D48, D66): the Synapse properties box, with the Synapse's own size and place and
+//! the Vizlet's size (D108), then one row per property the Synapse may change, each row a slot for its Signals, then the
+//! notches of what is attached and the drop zone (D102). The draw piece, the one thing that comes out of it, sits in the title bar.
 //!
 //! egui-snarl draws a node's inputs, then its outputs, one pin at a time. The first input draws
 //! all of the node under its title and notes where each Signal's and notch's wire attaches; every
@@ -20,8 +20,9 @@ use starvizion_model::{
     FIELD_SHADOW_Y, GradientProperty, Graph, Item, Library, NodeId, PinId, Port, Rgba, RowsView,
     Section, SignalKind, Units, ValueType, list_options,
 };
+use starvizion_starcalc::VIZLET_HEIGHT;
 
-use super::engram_node::section_id;
+use super::engram_node::{self, section_id};
 use super::when_pressed_box::Pictures;
 use super::{
     DraggedPiece, Dropped, Edits, NameField, Viewer, collapse, synapse_at, when_pressed_box,
@@ -42,7 +43,7 @@ use crate::signal_reach::{self, Reach};
 use crate::synapse_check::{ErrorCache, FormulaErrors};
 use crate::synapse_rows::{self, NodeOf, NodeValue, PropertyRow, SizeRow};
 use crate::theme;
-use crate::{glia_rows, kinesis_rows};
+use crate::{area_rows, glia_rows, kinesis_rows};
 
 /// The narrowest the draw piece in the title bar gets, its name cut short.
 pub(super) const SMALLEST_PIECE: f32 = 56.0;
@@ -69,7 +70,7 @@ const SMALLEST_CHIP: f32 = 60.0;
 pub const ROUND: f32 = 24.0;
 /// The Fit / Pixels button's size across.
 const SQUARE: f32 = 18.0;
-/// What Vizlet Width and Vizlet Height carry.
+/// What the numbers of the Vizlet's size carry.
 const NUMBER: Nib = Nib::Value(ValueType::Number);
 /// Space between items in the node.
 const SPACING: Vec2 = vec2(6.0, 4.0);
@@ -383,12 +384,15 @@ impl Viewer<'_> {
                 .color(pieces::colour(ui.ctx(), Nib::Engram)),
         );
         self.when_pressed(ui, snarl, (node, model), view);
-        for size in &view.sizes {
-            self.size_row(ui, model, view, size);
-        }
+        self.area_group(ui, snarl, (node, model), view, errors);
+        self.vizlet_line(ui, model, view);
         let rows_view = view.rows_view;
         let mut gradient_open = None;
-        for (at, row) in view.rows.iter().enumerate() {
+        let others = || {
+            let rows = view.rows.iter().enumerate();
+            rows.filter(|(_, row)| !row.row.is_area())
+        };
+        for (at, row) in others() {
             if row.row.gradient_part().is_some() {
                 // WHY: its rows lie together, so the first one draws the group's title and bar.
                 let open = *gradient_open.get_or_insert_with(|| {
@@ -401,25 +405,15 @@ impl Viewer<'_> {
             if !row.row.shown_in(rows_view) {
                 continue;
             }
-            let wrong = errors.fields.contains(&row.row.field);
-            self.property_row(ui, snarl, (node, model), (at, row), wrong);
-            let canvas = row.row.field == FIELD_CANVAS;
-            if canvas {
-                self.canvas_buttons(ui, model, &row.row);
-            }
-            match (self.synapse_ui.is_open(model, &row.row.field), canvas) {
-                (true, true) => self.canvas_formula(ui, model, &row.row, wrong),
-                (true, false) => self.formula_line(ui, model, row, wrong),
-                (false, _) => {}
-            }
+            self.row_and_formula(ui, snarl, (node, model), (at, row), errors);
         }
         if view.has_engram
             && rows_view == RowsView::Filled
-            && !view.rows.iter().any(|row| row.row.in_use())
+            && !others().any(|(_, row)| row.row.in_use())
         {
             ui.label(RichText::new("No rows in use yet").small().italics().weak());
         }
-        if !view.rows.is_empty() {
+        if others().next().is_some() {
             self.filled_only_button(ui, model, rows_view);
         }
         self.copies(ui, model, &errors.copies);
@@ -437,61 +431,110 @@ impl Viewer<'_> {
         ui.add_space(2.0);
     }
 
-    /// Vizlet Width or Vizlet Height (D66): its number, which is dragged onto a row, and what reads
-    /// it. "Filled only" never hides it, and nothing plugs into it.
-    fn size_row(&mut self, ui: &mut Ui, model: NodeId, view: &SynapseView, size: &SizeRow) {
-        let (rect, _) = ui.allocate_exact_size(vec2(self.body_width, ROW_HEIGHT), Sense::hover());
-        let id = Id::unique(("vizlet_size", self.drawn_in, model, size.name));
-        let row = ui.interact(rect, id.with("row"), Sense::hover());
-        let fill = ui.visuals().faint_bg_color;
-        let used = !size.used_by.is_empty();
-        pieces::paint_row(ui.painter(), rect, NUMBER, used, fill);
+    /// A property row, and its formula if that is open.
+    fn row_and_formula(
+        &mut self,
+        ui: &mut Ui,
+        snarl: &Snarl<GraphNode>,
+        (node, model): (SnarlId, NodeId),
+        (at, row): (usize, &RowView),
+        errors: &FormulaErrors,
+    ) {
+        let wrong = errors.fields.contains(&row.row.field);
+        self.property_row(ui, snarl, (node, model), (at, row), wrong);
+        let canvas = row.row.field == FIELD_CANVAS;
+        if canvas {
+            self.canvas_buttons(ui, model, &row.row);
+        }
+        match (self.synapse_ui.is_open(model, &row.row.field), canvas) {
+            (true, true) => self.canvas_formula(ui, model, &row.row, wrong),
+            (true, false) => self.formula_line(ui, model, row, wrong),
+            (false, _) => {}
+        }
+    }
+
+    /// DRAWING SIZE AND PLACE (D108): the rows of the Synapse's own size and place and its Anchor, one group that
+    /// folds. "Filled only" never hides them.
+    fn area_group(
+        &mut self,
+        ui: &mut Ui,
+        snarl: &Snarl<GraphNode>,
+        (node, model): (SnarlId, NodeId),
+        view: &SynapseView,
+        errors: &FormulaErrors,
+    ) {
+        let rows = || {
+            let rows = view.rows.iter().enumerate();
+            rows.filter(|(_, row)| row.row.is_area())
+        };
+        let note = if rows().any(|(_, row)| errors.fields.contains(&row.row.field)) {
+            " (⚠ an error in a formula)"
+        } else if view.is_whole_vizlet {
+            " (whole Vizlet)"
+        } else if rows().any(|(_, row)| row.row.in_use()) {
+            " (in use)"
+        } else {
+            " (changed)"
+        };
+        if !self.group_title(ui, snarl, (node, model), (Section::Area, view), note) {
+            return;
+        }
+        for row in rows() {
+            self.row_and_formula(ui, snarl, (node, model), row, errors);
+        }
+        let id = self.row_id("synapse_anchor", model, "Anchor");
+        if let Some(anchor) = area_rows::anchor(ui, id, view.anchor) {
+            self.edit_synapse(model, |synapse| synapse.area.anchor = anchor);
+        }
+    }
+
+    /// The Vizlet's size on one plain line (D66, D108): "Vizlet 600 x 300", whose two numbers are dragged onto a row.
+    /// "Filled only" never hides it, and nothing plugs into it.
+    fn vizlet_line(&mut self, ui: &mut Ui, model: NodeId, view: &SynapseView) {
+        let (rect, _) = ui.allocate_exact_size(vec2(self.body_width, ROUND), Sense::hover());
+        let id = |name: &str| Id::unique(("vizlet_size", self.drawn_in, model, name));
+        let ids = view.sizes.each_ref().map(|size| id(size.name));
+        let row = ui.interact(rect, id("row"), Sense::hover());
         // WHY: with rows hidden, the whole node takes the drop and shows them again
         // (`drop_off_row`).
         let hides_rows = view.has_engram && view.rows_view == RowsView::Filled;
         let released = ui.input(|input| input.pointer.any_released());
         if self.pointer_on(&row) && released && !hides_rows {
-            self.refuse_on_size_row(ui.ctx(), size);
+            self.refuse_on_vizlet_line(ui.ctx());
         }
         let mut line = ui.new_child(
             UiBuilder::new()
                 .max_rect(inside_row(rect))
                 .layout(Layout::left_to_right(Align::Center))
-                .id_salt(size.name),
+                .id_salt("vizlet_size"),
         );
         line.spacing_mut().item_spacing = SPACING;
-        line.add_sized(
-            vec2(80.0, ROUND),
-            egui::Label::new(RichText::new(size.label).small()).truncate(),
-        );
-        let number = size_chip(&mut line, id, size);
-        if number.drag_started() {
-            let dragged = DraggedPiece {
-                piece: Piece::Size(size.name),
-                label: size.name.to_owned(),
-                nib: NUMBER,
-            };
-            egui::DragAndDrop::set_payload(line.ctx(), dragged);
+        line.label(RichText::new("Vizlet").small())
+            .on_hover_text("The size of the Vizlet's window, set on the Vizlet Window tab");
+        for (size, id) in view.sizes.iter().zip(ids) {
+            if size.name == VIZLET_HEIGHT {
+                line.label(RichText::new("x").small().weak());
+            }
+            if size_chip(&mut line, id, size).drag_started() {
+                let dragged = DraggedPiece {
+                    piece: Piece::Size(size.name),
+                    label: size.name.to_owned(),
+                    nib: NUMBER,
+                };
+                egui::DragAndDrop::set_payload(line.ctx(), dragged);
+            }
         }
-        let used_by = if used {
-            format!("used by {}", size.used_by.join(", "))
-        } else {
-            "not used".to_owned()
-        };
-        let text = RichText::new(&used_by).small().weak();
-        line.add(egui::Label::new(text).truncate())
-            .on_hover_text(used_by);
     }
 
-    /// Takes what was let go over the row of `size`, which is only read, and says so.
-    fn refuse_on_size_row(&mut self, context: &egui::Context, size: &SizeRow) {
+    /// Takes what was let go over the line of the Vizlet's size, which is only read, and says so.
+    fn refuse_on_vizlet_line(&mut self, context: &egui::Context) {
         match super::take_dropped(context) {
             // WHY: a number let go where it was picked up is a drag the user gave up.
             Some(super::Dropped::Piece(dragged)) if matches!(dragged.piece, Piece::Size(_)) => {}
-            Some(_) => self.edits.merge(Edits::refused(format!(
-                "{} is only read, nothing plugs into it: drop it on the row it should drive",
-                size.label
-            ))),
+            Some(_) => self.edits.merge(Edits::refused(
+                "The Vizlet's size is only read, nothing plugs into it: drop it on the row it should drive"
+                    .to_owned(),
+            )),
             None => {}
         }
     }
@@ -548,29 +591,48 @@ impl Viewer<'_> {
         } else {
             ""
         };
-        let folded =
-            (self.graph.node(model)).is_some_and(|node| node.folded.contains(&Section::Gradient));
-        let note = if folded { note } else { "" };
-        let title = self.section(ui, model, Section::Gradient, note);
-        if title.open {
+        let open = self.group_title(ui, snarl, (node, model), (Section::Gradient, view), note);
+        if open {
             self.gradient_bar(ui, model, &rows);
+        }
+        open
+    }
+
+    /// The title of `section`, a group of `view`'s rows that folds; `note` is beside it while it is folded, and the
+    /// wires of its rows end there. Returns whether it is open.
+    fn group_title(
+        &mut self,
+        ui: &mut Ui,
+        snarl: &Snarl<GraphNode>,
+        (node, model): (SnarlId, NodeId),
+        (section, view): (Section, &SynapseView),
+        note: &str,
+    ) -> bool {
+        let folded = (self.graph.node(model)).is_some_and(|node| node.folded.contains(&section));
+        let note = if folded { note } else { "" };
+        let title = self.section(ui, model, section, note);
+        if title.open {
             return true;
         }
+        let is_in_it = |row: &RowView| match section {
+            Section::Area => row.row.is_area(),
+            _ => row.row.gradient_part().is_some(),
+        };
         let end = pos2(title.line.left(), title.line.center().y);
         for (input, pin) in snarl[node].inputs.iter().enumerate() {
             let row = pin.row.and_then(|at| view.rows.get(at));
-            if row.is_some_and(|row| row.row.gradient_part().is_some()) {
+            if row.is_some_and(is_in_it) {
                 self.anchors.insert((node, Side::In, input), end);
             }
         }
-        self.open_for_a_drop(ui, model, title.line);
+        self.open_for_a_drop(ui, (model, section), title.line);
         false
     }
 
-    /// A Signal or a value let go on the folded title at `line`: the group opens, and says to drop it on
+    /// A Signal or a value let go on the folded title of `section` at `line`: the group opens, and says to drop it on
     /// a row.
-    fn open_for_a_drop(&mut self, ui: &Ui, model: NodeId, line: Rect) {
-        let id = section_id(self.drawn_in, model, Section::Gradient).with("drop");
+    fn open_for_a_drop(&mut self, ui: &Ui, (model, section): (NodeId, Section), line: Rect) {
+        let id = section_id(self.drawn_in, model, section).with("drop");
         let over = ui.interact(line, id, Sense::hover());
         let is_value = super::carries_value(ui.ctx());
         let released = ui.input(|input| input.pointer.any_released());
@@ -578,11 +640,12 @@ impl Viewer<'_> {
             return;
         }
         egui::DragAndDrop::clear_payload(ui.ctx());
-        let result = self.graph.toggle_section(model, Section::Gradient);
+        let result = self.graph.toggle_section(model, section);
         self.edits.merge(Edits::from_result(result));
-        self.edits.merge(Edits::refused(
-            "GRADIENT is open now: drop it on the row it should drive".to_owned(),
-        ));
+        self.edits.merge(Edits::refused(format!(
+            "{} is open now: drop it on the row it should drive",
+            engram_node::title(section)
+        )));
         // WHY: this frame still shows it folded.
         ui.ctx().request_repaint();
     }
@@ -721,7 +784,10 @@ impl Viewer<'_> {
         if !unit.is_empty() {
             ui.label(RichText::new(unit).small().weak());
         }
-        let can_follow = when == When::Released && row.list.is_none() && wanted.pressed.is_some();
+        let can_follow = when == When::Released
+            && row.list.is_none()
+            && !row.is_area()
+            && wanted.pressed.is_some();
         if can_follow && set.is_some() && self.follow_button(ui, model, row) {
             wanted.released = None;
         }
@@ -824,7 +890,13 @@ impl Viewer<'_> {
             if let Some(units) = row.units {
                 ui.add_space(6.0);
                 let id = self.row_id("row_units", model, &row.field);
-                if units_button(ui, id, units).clicked() {
+                let clicked = units_button(ui, id, units).clicked();
+                if clicked && row.is_area() {
+                    let size = self.size();
+                    self.edit_synapse(model, |synapse| {
+                        area_rows::switch_units(synapse, &row.field, size);
+                    });
+                } else if clicked {
                     let half = synapse_rows::half_window(&row.field, self.size());
                     self.edit_kinesis_on(model, |kinesis| kinesis.switch_units(&row.field, half));
                 }
@@ -874,8 +946,14 @@ impl Viewer<'_> {
     ) {
         let id = self.row_id("row_amount", model, &row.field);
         let mut wanted = amount;
-        ui.label(RichText::new(signal_reach::unit(&row.field)).small().weak());
-        let numbers = signal_reach::numbers(&row.field);
+        let (unit, numbers) = match &row.numbers {
+            Some(numbers) if row.is_area() => (unit_of(row), numbers.clone()),
+            _ => (
+                signal_reach::unit(&row.field),
+                signal_reach::numbers(&row.field),
+            ),
+        };
+        ui.label(RichText::new(unit).small().weak());
         let (response, changed) = number_box::show(ui, id, &mut wanted, &numbers, None);
         response.on_hover_text(reach.help());
         if changed {
@@ -997,7 +1075,8 @@ impl Viewer<'_> {
 
     /// What a row without a Signal shows: the value of its Kinesis or Glia (a number, the shadow's
     /// colour or the side it slides from), or the one set here in its place, in a box that sets it for
-    /// this Synapse only (D88); else its formula's start, or the value its Engrams keep.
+    /// this Synapse only (D88); the Synapse's own size or place in one that sets it; else its formula's start, or the
+    /// value its Engrams keep.
     fn resting(&mut self, ui: &mut Ui, model: NodeId, row: &PropertyRow) {
         let shown = match (&row.on_node, row.only_here, &row.formula) {
             (Some(on_node), Some(here), _) => Some((on_node, here)),
@@ -1011,6 +1090,14 @@ impl Viewer<'_> {
         let changed = self.value_box(ui, model, row, (on_node.of, value));
         if let Some(units) = row.units {
             kinesis_rows::unit_sign(ui, units);
+        }
+        if on_node.of == NodeOf::Synapse {
+            if let Some(NodeValue::Number(number)) = changed {
+                self.edit_synapse(model, |synapse| {
+                    area_rows::set_number(synapse, &row.field, number);
+                });
+            }
+            return;
         }
         if row.only_here.is_some() {
             self.only_here(ui, model, row, &on_node.name);
@@ -1030,7 +1117,7 @@ impl Viewer<'_> {
         }
     }
 
-    /// The box of `value` on a row of the Kinesis or the Glia, as on that node. Returns what it was
+    /// The box of `value` on a row of the Synapse itself, the Kinesis or the Glia, as on that node. Returns what it was
     /// changed to.
     fn value_box(
         &self,
@@ -1043,6 +1130,7 @@ impl Viewer<'_> {
             NodeValue::Number(mut value) => {
                 let id = self.row_id("row_number", model, &row.field);
                 let numbers = match of {
+                    NodeOf::Synapse => row.numbers.clone()?,
                     NodeOf::Kinesis => kinesis_rows::numbers(&row.field, row.units),
                     NodeOf::Glia => glia_rows::numbers(&row.field),
                 };
@@ -1057,6 +1145,7 @@ impl Viewer<'_> {
             NodeValue::Option(now) => {
                 let id = self.row_id("row_option", model, &row.field);
                 let picked = match of {
+                    NodeOf::Synapse => None,
                     NodeOf::Kinesis => kinesis_rows::side_buttons(ui, id, now),
                     NodeOf::Glia => {
                         let options = list_options(&row.field).unwrap_or_default();
@@ -1332,11 +1421,14 @@ fn size_chip(ui: &mut Ui, id: Id, size: &SizeRow) -> Response {
     ui.painter().rect(rect, 4.0, fill, edge, StrokeKind::Inside);
     let text_at = pos2(rect.left() + 6.0, rect.center().y - galley.size().y / 2.0);
     ui.painter().galley(text_at, galley, Color32::WHITE);
+    let used = match &size.used_by[..] {
+        [] => "not used here".to_owned(),
+        readers => format!("used by {}", readers.join(", ")),
+    };
     let measure = size.label.trim_start_matches("Vizlet ").to_lowercase();
     ui.interact(rect, id, Sense::click_and_drag())
         .on_hover_text(format!(
-            "{}: the Vizlet's {measure} now, in pixels. Drag the number onto a row, or type {} in \
-             a formula.",
+            "{}: the Vizlet's {measure} now, in pixels, {used}. Drag the number onto a row, or type {} in a formula.",
             size.name, size.name
         ))
 }
@@ -1644,5 +1736,192 @@ fn paint_colour_disc(painter: &Painter, rect: Rect, colour: Option<Rgba>) {
                 Color32::from_rgb(0x3B, 0x82, 0xF6),
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use starvizion_model::{GraphPosition, NodeKind, Synapse};
+
+    use super::super::tests::{Bench, row, synapse, words_at};
+    use super::super::{NewNode, add_node};
+    use super::*;
+
+    /// A graph with one Synapse, without an Engram.
+    struct Alone {
+        bench: Bench,
+        synapse: NodeId,
+    }
+
+    impl Alone {
+        fn new() -> Alone {
+            let mut bench = Bench::new();
+            let old = bench.document.vizlet.graph.nodes().to_vec();
+            for node in old {
+                bench.document.vizlet.graph.remove_node(node.id).unwrap();
+            }
+            let graph = &mut bench.document.vizlet.graph;
+            let at = GraphPosition {
+                x: -100.0,
+                y: -300.0,
+            };
+            let added = add_node(graph, NewNode::Synapse, at, &mut bench.library);
+            let synapse = added.1.unwrap();
+            let mut alone = Alone { bench, synapse };
+            alone.settle();
+            alone
+        }
+
+        /// The same with DRAWING SIZE AND PLACE open.
+        fn open() -> Alone {
+            let mut alone = Alone::new();
+            alone.click(alone.title());
+            assert!(!alone.is_folded());
+            alone
+        }
+
+        fn settle(&mut self) {
+            for _ in 0..3 {
+                self.bench.frame(Vec::new());
+            }
+        }
+
+        fn title(&self) -> Id {
+            section_id(self.bench.document.vizlet.id(), self.synapse, Section::Area)
+        }
+
+        fn on_row(&self, what: &str, field: &str) -> Id {
+            let vizlet = self.bench.document.vizlet.id();
+            Id::unique((what, vizlet, self.synapse, field))
+        }
+
+        fn is_folded(&self) -> bool {
+            let graph = &self.bench.document.vizlet.graph;
+            let node = graph.node(self.synapse).unwrap();
+            node.folded.contains(&Section::Area)
+        }
+
+        fn now(&self) -> &Synapse {
+            synapse(&self.bench, self.synapse)
+        }
+
+        /// The middle of the part with this id, on screen.
+        fn at(&self, id: Id) -> Pos2 {
+            let response = self.bench.context.read_response(id).expect("it was drawn");
+            self.bench.document.view.to_screen() * response.rect.center()
+        }
+
+        fn click(&mut self, id: Id) {
+            self.bench.click_screen(self.at(id));
+            self.settle();
+        }
+
+        fn type_at(&mut self, id: Id, typed: &str) {
+            self.click(id);
+            self.bench.type_text(typed);
+            self.bench.press(egui::Key::Enter);
+            self.settle();
+        }
+
+        /// Whether the folded title says `note`.
+        fn says(&mut self, note: &str) -> bool {
+            let words = format!("DRAWING SIZE AND PLACE ({note})");
+            words_at(&mut self.bench, &words).is_some()
+        }
+    }
+
+    #[test]
+    fn size_and_place_start_folded_on_a_synapse_without_an_engram_and_say_whole_vizlet() {
+        let mut alone = Alone::new();
+        assert!(alone.is_folded());
+        assert!(alone.says("whole Vizlet"));
+        alone.click(alone.title());
+        assert!(!alone.is_folded());
+        for row in ["Synapse Width", "Synapse Height", "Synapse X", "Synapse Y"] {
+            assert!(words_at(&mut alone.bench, row).is_some(), "{row}");
+        }
+        assert_eq!(alone.now().area, starvizion_model::Area::default());
+    }
+
+    #[test]
+    fn a_width_is_typed_as_a_percentage_and_goes_to_pixels_and_back() {
+        let mut alone = Alone::open();
+        let whole = f64::from(alone.bench.document.vizlet.window.size.width());
+        let width = |alone: &Alone| alone.now().area.width;
+        alone.type_at(alone.on_row("row_number", "SynapseWidth"), "50");
+        assert_eq!(
+            (width(&alone).value, width(&alone).units),
+            (0.5, Units::Fit)
+        );
+        alone.click(alone.on_row("row_units", "SynapseWidth"));
+        let pixels = (whole / 2.0, Units::Pixels);
+        assert_eq!((width(&alone).value, width(&alone).units), pixels);
+        alone.click(alone.on_row("row_units", "SynapseWidth"));
+        assert_eq!(
+            (width(&alone).value, width(&alone).units),
+            (0.5, Units::Fit)
+        );
+        assert_eq!(alone.now().slots.formula("SynapseWidth"), None);
+
+        alone.click(alone.title());
+        assert!(alone.says("changed"));
+    }
+
+    #[test]
+    fn a_dot_of_the_anchor_is_picked_with_a_click_and_moves_no_number() {
+        let mut alone = Alone::open();
+        let before = alone.now().area;
+        let anchor = alone.on_row("synapse_anchor", "Anchor");
+        alone.click(crate::kinesis_rows::dot_id(anchor, -1.0, 1.0));
+        let area = alone.now().area;
+        assert_eq!(area.anchor, starvizion_model::Anchor { x: -1, y: 1 });
+        assert_eq!(
+            (area.width, area.x, area.y),
+            (before.width, before.x, before.y)
+        );
+    }
+
+    #[test]
+    fn a_signal_let_go_on_the_folded_size_opens_it_and_goes_on_a_row_there() {
+        let mut alone = Alone::new();
+        let (axis, title) = (alone.bench.axis(1), alone.at(alone.title()));
+        let edits = alone.bench.drop_at(axis, title);
+        let said = edits.refused.expect("it says where to drop it");
+        assert!(
+            said.starts_with("DRAWING SIZE AND PLACE is open now"),
+            "{said}"
+        );
+        assert!(!alone.is_folded() && alone.now().inputs().is_empty());
+        alone.settle();
+
+        let on = row(&alone.bench, alone.synapse, "SynapseX");
+        let (axis, at) = (alone.bench.axis(1), alone.bench.row_rect(on).center());
+        let edits = alone.bench.drop_at(axis, at);
+        assert_eq!(edits.refused, None);
+        assert_eq!(alone.now().slots.formula("SynapseX"), Some("Axis1"));
+        alone.settle();
+        alone.click(alone.title());
+        assert!(alone.says("in use"));
+    }
+
+    #[test]
+    fn a_text_says_whose_edge_it_wraps_at() {
+        use crate::engram_rows::Edge;
+        let mut alone = Alone::new();
+        let graph = &mut alone.bench.document.vizlet.graph;
+        let at = GraphPosition { x: 400.0, y: 0.0 };
+        let engram = add_node(graph, NewNode::Engram, at, &mut alone.bench.library).1;
+        let engram = engram.unwrap();
+        let NodeKind::Engram(id) = graph.node(engram).unwrap().kind else {
+            panic!("not an Engram");
+        };
+        assert_eq!(Edge::of(id, graph), Edge::Vizlet);
+        let from = Endpoint {
+            node: engram,
+            port: Port::Fixed,
+        };
+        let added = super::super::add_pin(graph, &mut alone.bench.library, from, alone.synapse);
+        assert_eq!(added.refused, None);
+        assert_eq!(Edge::of(id, graph), Edge::Synapse);
     }
 }

@@ -2,7 +2,7 @@
 //! settings and nothing else (D67, D76, D86), so it gives the same number until one of those changes.
 
 use crate::compile::{CompiledExpr, Expect, compile};
-use crate::context::{Context, ValueType};
+use crate::context::{Context, SynapseArea, ValueType};
 use crate::error::{CompileError, EvalError, NameError};
 use crate::evaluate::{Frame, Halt, Value};
 
@@ -60,6 +60,7 @@ impl EngramFormula {
             // WHY: an Engram's formula that reads the size or time does not compile.
             width: 0.0,
             height: 0.0,
+            area: SynapseArea::NONE,
             time: 0.0,
             delta_time: 0.0,
             sweep_parameter: None,

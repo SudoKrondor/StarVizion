@@ -20,6 +20,7 @@ use crate::effects::Player;
 use crate::engram_formulas;
 use crate::plugins::{self, EventNow, Plugins};
 use crate::problems::InGraph;
+use crate::synapse_area::PlacedArea;
 use crate::synapse_rows::{self, plugged_on};
 use crate::synapse_step::{CanvasNow, EngramSource, InputSource, LineNow, Readings, RowNow, Step};
 use crate::vizlet_picture::{self, DrawnEngram, Picture};
@@ -294,6 +295,11 @@ impl Runtime {
     /// update ([`Step::row`]).
     pub fn row(&self, id: VizletId, node: NodeId, field: &str) -> Option<RowNow<'_>> {
         self.step(id, node)?.row(field)
+    }
+
+    /// The part of the Vizlet `id` that the Synapse at `node` draws in, as of the last update.
+    pub fn area(&self, id: VizletId, node: NodeId) -> Option<PlacedArea> {
+        Some(self.step(id, node)?.area())
     }
 
     /// What the Variable `name` of the Synapse at `node` in the Vizlet `id` gave at the last update
@@ -712,9 +718,9 @@ mod tests {
     use eframe::egui::{Color32, Pos2, Rect, Vec2};
     use starvizion_input::{DeviceInfo, DeviceKey, InputEvent, SignalId, SignalKind, SignalValue};
     use starvizion_model::{
-        BlendMode, DeviceNode, FIELD_GRADIENT, GradientOver, GradientProperty, GraphPosition,
-        KINESIS_PROPERTIES, Look, Preset, Rgba, SettingValue, StopAt, Units, ValueType,
-        WindowPosition, WindowSettings, glia_properties,
+        Anchor, Area, BlendMode, DeviceNode, FIELD_GRADIENT, GradientOver, GradientProperty,
+        GraphPosition, KINESIS_PROPERTIES, Length, Look, Preset, Rgba, SettingValue, StopAt, Units,
+        ValueType, WindowPosition, WindowSettings, glia_properties,
     };
     use starvizion_render::{Paint, Primitive, Shadow};
     use starvizion_youtube::{ChatFeed, ChatMessage, SuperChat};
@@ -5166,5 +5172,310 @@ mod tests {
                 .strip_prefix("Multiplier box, ")
                 .map(str::to_owned)
         );
+    }
+
+    /// This wide and high, with its `anchor` this far from the middle of the Vizlet, all in pixels.
+    fn pixel_area([width, height, x, y]: [f64; 4], anchor: (i8, i8)) -> Area {
+        let length = |value| Length {
+            value,
+            units: Units::Pixels,
+        };
+        Area {
+            width: length(width),
+            height: length(height),
+            x: length(x),
+            y: length(y),
+            anchor: Anchor {
+                x: anchor.0,
+                y: anchor.1,
+            },
+        }
+    }
+
+    /// Where the Synapse at `node` draws in the window.
+    fn area_of(bench: &Bench, node: NodeId) -> Rect {
+        let area = bench.runtime.area(bench.vizlet.id(), node);
+        area.expect("it ran").in_window()
+    }
+
+    /// What each drawing is cut at, back to front.
+    fn cuts(bench: &Bench) -> Vec<Option<Rect>> {
+        let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
+        let cuts = picture.layers.iter().map(|layer| layer.cut.as_ref());
+        cuts.map(|cut| cut.map(|cut| cut.upright().expect("upright")))
+            .collect()
+    }
+
+    fn in_window(left: f32, top: f32, right: f32, bottom: f32) -> Rect {
+        Rect::from_min_max(Pos2::new(left, top), Pos2::new(right, bottom))
+    }
+
+    #[test]
+    fn a_synapse_is_all_of_its_vizlet_and_cuts_nothing_until_it_has_a_size() {
+        let mut bench = Bench::new();
+        let node = chain(&mut bench, &xy_position(), &[])[0];
+        bench.frame();
+        assert_eq!(area_of(&bench, node), in_window(0.0, 0.0, 300.0, 200.0));
+        assert_eq!(cuts(&bench), [None]);
+    }
+
+    #[test]
+    fn inside_a_synapse_an_axis_goes_from_its_edge_to_its_edge() {
+        let mut bench = Bench::new();
+        let node = chain(&mut bench, &xy_position(), &[])[0];
+        bench.edit_synapse(node, |synapse| {
+            synapse.area = pixel_area([100.0, 60.0, -150.0, -100.0], (-1, -1));
+        });
+        bench.frame();
+        assert_eq!(bench.dot(), Pos2::new(50.0, 30.0), "in its middle");
+        for (axes, at) in [((1.0, 1.0), (100.0, 60.0)), ((-1.0, -0.5), (0.0, 15.0))] {
+            bench.move_axis(1, axes.0);
+            bench.move_axis(2, axes.1);
+            bench.frame();
+            assert_eq!(bench.dot(), Pos2::new(at.0, at.1));
+        }
+        assert_eq!(cuts(&bench), [Some(in_window(0.0, 0.0, 100.0, 60.0))]);
+        assert_eq!(bench.problems(), []);
+    }
+
+    #[test]
+    fn a_synapse_set_partly_outside_its_vizlet_is_moved_in_and_comes_back_as_that_grows() {
+        let mut bench = Bench::new();
+        let node = chain(&mut bench, &xy_position(), &[])[0];
+        let set = pixel_area([200.0, 100.0, 140.0, 90.0], (0, 0));
+        bench.edit_synapse(node, |synapse| synapse.area = set);
+        bench.frame();
+        assert_eq!(area_of(&bench, node), in_window(100.0, 100.0, 300.0, 200.0));
+        assert_eq!(bench.dot(), Pos2::new(200.0, 150.0));
+
+        bench.resize(150.0, 80.0);
+        assert_eq!(area_of(&bench, node), in_window(0.0, 0.0, 150.0, 80.0));
+        bench.resize(600.0, 400.0);
+        assert_eq!(area_of(&bench, node), in_window(340.0, 240.0, 540.0, 340.0));
+    }
+
+    #[test]
+    fn an_axis_on_the_width_makes_a_synapse_narrower_around_its_anchor_down_to_a_pixel() {
+        let mut synapse = xy_position();
+        synapse.slots.set_formula("PositionX", None);
+        synapse.slots.set_formula("SynapseWidth", Some("Axis1"));
+        synapse.area = pixel_area([1.0, 50.0, -20.0, 0.0], (-1, 0));
+        let mut bench = Bench::new();
+        let node = chain(&mut bench, &synapse, &[])[0];
+        for (width, right) in [(100.0, 230.0), (40.0, 170.0), (-7.0, 131.0)] {
+            bench.move_axis(1, width);
+            bench.edit_synapse(node, |synapse| {
+                let formula = format!("Axis1 * 0 + {width}");
+                synapse.slots.set_formula("SynapseWidth", Some(&formula));
+            });
+            bench.frame();
+            assert_eq!(area_of(&bench, node), in_window(130.0, 75.0, right, 125.0));
+        }
+        assert_eq!(bench.problems(), []);
+    }
+
+    #[test]
+    fn formulas_read_the_size_and_place_a_synapse_really_has_and_the_whole_window_beside_it() {
+        let mut bench = Bench::new();
+        let rectangle = bench.sized_rectangle("40", "30");
+        for property in ["Width", "Height"] {
+            bench.switch_on(rectangle, property);
+        }
+        let mut synapse = changer("Frame");
+        synapse.area = pixel_area([500.0, 80.0, 1000.0, 0.0], (0, 0));
+        let formulas = [
+            ("Width", "SynapseWidth - 10"),
+            ("Height", "SynapseHeight / 2"),
+        ];
+        for (field, formula) in formulas {
+            synapse.slots.set_formula(field, Some(formula));
+        }
+        let node = bench.synapse(&synapse);
+        let object = Port::Pin(synapse.objects()[0]);
+        bench.wire((rectangle, Port::Fixed), (node, object));
+        bench.layers(vec![node]);
+        bench.frame();
+        assert_eq!(
+            bench.rectangle(),
+            (290.0, 40.0),
+            "never wider than the Vizlet"
+        );
+
+        bench.edit_synapse(node, |synapse| {
+            synapse.area.width.value = 100.0;
+            synapse.slots.set_formula("Width", Some("VizletWidth"));
+            synapse.slots.set_formula("Height", Some("SynapseX"));
+        });
+        bench.frame();
+        assert_eq!(
+            bench.rectangle(),
+            (300.0, 100.0),
+            "x stops at 100, not 1000"
+        );
+        assert_eq!(bench.problems(), []);
+    }
+
+    /// A Text of these `words` in a Synapse with this `area`, which `edit` changes. Returns the Synapse's node.
+    fn text_in(
+        bench: &mut Bench,
+        words: &str,
+        area: Area,
+        edit: impl FnOnce(&mut Kinesis),
+    ) -> NodeId {
+        let preset = Preset::named("Text box").unwrap();
+        let mut engram = Engram::new("Chat box", preset, Look::solid(Rgba::WHITE));
+        engram.text_mut().unwrap().content = words.to_owned();
+        let id = engram.id();
+        bench.library.insert_engram(engram);
+        let text = bench.add(NodeKind::Engram(id));
+        let mut synapse = changer("Chat");
+        synapse.area = area;
+        let node = bench.synapse(&synapse);
+        bench.kinesis(node, edit);
+        bench.wire((text, Port::Fixed), (node, Port::Pin(synapse.objects()[0])));
+        node
+    }
+
+    /// How wide the lines of the Text at `at` of the picture get, and where it is placed.
+    fn wrap_of(bench: &Bench, at: usize) -> (f32, Pos2) {
+        let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
+        match &picture.layers[at].primitive {
+            Primitive::Text { wrap, anchor, .. } => (*wrap, *anchor),
+            other => panic!("not text: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_chat_and_a_super_chat_each_wrap_and_stop_in_a_frame_of_their_own() {
+        let mut bench = Bench::new();
+        let chat = pixel_area([120.0, 150.0, -150.0, 0.0], (-1, 0));
+        let chat = text_in(&mut bench, "o7", chat, |_| {});
+        let paid = pixel_area([200.0, 40.0, 150.0, -100.0], (1, -1));
+        let paid = text_in(&mut bench, "$5", paid, |_| {});
+        bench.layers(vec![paid, chat]);
+        bench.frame();
+        let frames = [
+            in_window(0.0, 25.0, 120.0, 175.0),
+            in_window(100.0, 0.0, 300.0, 40.0),
+        ];
+        // They overlap, and the first in the Vizlet's list is in front.
+        assert_eq!(cuts(&bench), frames.map(Some));
+        assert_eq!([wrap_of(&bench, 0).0, wrap_of(&bench, 1).0], [120.0, 200.0]);
+
+        bench.layers(vec![chat, paid]);
+        bench.runtime.library_changed();
+        bench.frame();
+        assert_eq!(cuts(&bench), [Some(frames[1]), Some(frames[0])]);
+        assert_eq!(bench.problems(), []);
+    }
+
+    #[test]
+    fn a_long_line_going_by_and_a_drawing_sliding_in_stay_inside_their_synapse() {
+        let mut bench = Bench::new();
+        let frame = pixel_area([100.0, 40.0, 0.0, 0.0], (0, 0));
+        let words = "a line that is much longer than its frame is wide";
+        let node = text_in(&mut bench, words, frame, |kinesis| {
+            kinesis.scroll_long = 60.0;
+            kinesis.slide_in = 1.0;
+        });
+        bench.layers(vec![node]);
+        bench.frame();
+        let inside = in_window(100.0, 80.0, 200.0, 120.0);
+        let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
+        let layer = &picture.layers[0];
+        assert_eq!(cuts(&bench), [Some(inside)]);
+        assert_eq!(layer.motion.slide.expect("on its way in").room, inside);
+        assert!(bench.ticks());
+    }
+
+    #[test]
+    fn a_later_synapse_moves_and_turns_the_frame_with_the_picture_and_cuts_it_at_its_own() {
+        let mut bench = Bench::new();
+        let nodes = chain(&mut bench, &xy_position(), &[changer("After")]);
+        bench.edit_synapse(nodes[0], |synapse| {
+            synapse.area = pixel_area([100.0, 60.0, 0.0, 0.0], (0, 0));
+        });
+        bench.kinesis(nodes[1], |kinesis| {
+            kinesis.x_units = Units::Pixels;
+            kinesis.position_x = 50.0;
+            kinesis.rotation = 90.0;
+        });
+        bench.frame();
+        assert_eq!(bench.dot(), Pos2::new(200.0, 100.0));
+        let is_near = |now: Rect, wanted: Rect| {
+            (now.min - wanted.min).length() < 1e-3 && (now.max - wanted.max).length() < 1e-3
+        };
+        let turned = in_window(170.0, 50.0, 230.0, 150.0);
+        let now = cuts(&bench)[0].unwrap();
+        assert!(is_near(now, turned), "{now:?}");
+
+        bench.edit_synapse(nodes[1], |synapse| {
+            synapse.area = pixel_area([300.0, 40.0, 0.0, 0.0], (0, 0));
+        });
+        bench.frame();
+        let now = cuts(&bench)[0].unwrap();
+        assert!(
+            is_near(now, in_window(170.0, 80.0, 230.0, 120.0)),
+            "{now:?}"
+        );
+    }
+
+    #[test]
+    fn moving_a_synapse_moves_a_picture_from_an_earlier_one_with_it() {
+        let mut bench = Bench::new();
+        let nodes = chain(&mut bench, &xy_position(), &[changer("After")]);
+        bench.edit_synapse(nodes[1], |synapse| {
+            synapse.area = pixel_area([100.0, 100.0, 80.0, -30.0], (0, 0));
+        });
+        bench.frame();
+        assert_eq!(bench.dot(), Pos2::new(230.0, 70.0));
+    }
+
+    #[test]
+    fn two_synapses_sharing_an_engram_each_draw_it_in_their_own_frame() {
+        let mut bench = Bench::new();
+        let dot = bench.circle(10.0);
+        let nodes = [-150.0, 150.0].map(|x| {
+            let mut synapse = changer("Half");
+            let side = if x < 0.0 { -1 } else { 1 };
+            synapse.area = pixel_area([100.0, 200.0, x, 0.0], (side, 0));
+            let node = bench.synapse(&synapse);
+            bench.wire((dot, Port::Fixed), (node, Port::Pin(synapse.objects()[0])));
+            node
+        });
+        bench.layers(nodes.to_vec());
+        bench.frame();
+        let mut at: Vec<f32> = bench.circles().iter().map(|(at, _)| at.x).collect();
+        at.sort_by(f32::total_cmp);
+        assert_eq!(at, [50.0, 250.0]);
+    }
+
+    #[test]
+    fn a_resting_synapse_with_a_size_of_its_own_runs_nothing() {
+        let mut bench = Bench::new();
+        let node = chain(&mut bench, &xy_position(), &[])[0];
+        bench.edit_synapse(node, |synapse| {
+            synapse.area = pixel_area([100.0, 60.0, 20.0, 0.0], (0, 0));
+        });
+        assert_eq!(bench.frame(), 1);
+        assert_eq!(bench.frame(), 0);
+        assert!(!bench.ticks());
+    }
+
+    #[test]
+    fn a_size_that_reads_itself_is_a_problem_and_the_number_set_counts() {
+        let mut bench = Bench::new();
+        let node = chain(&mut bench, &xy_position(), &[])[0];
+        bench.edit_synapse(node, |synapse| {
+            synapse.area = pixel_area([100.0, 60.0, 0.0, 0.0], (0, 0));
+            synapse
+                .slots
+                .set_formula("SynapseWidth", Some("SynapseHeight * 2"));
+        });
+        bench.frame();
+        assert_eq!(area_of(&bench, node).width(), 100.0);
+        let problems = bench.problems();
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].node.is_some(), "on its node");
     }
 }

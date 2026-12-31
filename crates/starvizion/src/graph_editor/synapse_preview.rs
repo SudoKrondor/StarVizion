@@ -6,8 +6,8 @@
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use eframe::egui::{
-    self, Button, ColorImage, Id, LayerId, Painter, Rect, Response, Sense, StrokeKind,
-    TextureHandle, TextureOptions, Ui, UiBuilder, Vec2, vec2,
+    self, Button, ColorImage, Id, LayerId, Painter, Pos2, Rect, Response, Sense, Shape, Stroke,
+    StrokeKind, TextureHandle, TextureOptions, Ui, UiBuilder, Vec2, vec2,
 };
 use starvizion_model::{Library, NodeId, NodeKind, Vizlet, WindowSize, Wire};
 
@@ -189,6 +189,8 @@ enum View {
     Place,
 }
 
+/// What stands before W and H.
+pub(crate) const TRY_A_SIZE: &str = "Try a Vizlet of";
 /// The sizes the W and H boxes take, as in the mockup.
 const SIDES: std::ops::RangeInclusive<f64> = 40.0..=4000.0;
 /// The room around the drawing in Close up: this many times as large, and this much more, as in the
@@ -476,11 +478,13 @@ impl Preview {
             ..Numbers::within(SIDES)
         };
         let mut changed = false;
+        // WHY: without words they look like the size of the Synapse (Krondor, 2026-12-30).
+        ui.weak(TRY_A_SIZE);
         for (side, name) in sides.iter_mut().zip(["W", "H"]) {
             ui.label(name);
             let (response, typed) = number_box::show(ui, side_id(id, name), side, &numbers, None);
             response
-                .on_hover_text("The size of the window here only. The Vizlet keeps its own.")
+                .on_hover_text("Tries another size of the Vizlet, here only. The Vizlet keeps its own, and so does the Synapse.")
                 .on_disabled_hover_text("Buttons are placed in the Vizlet's own size");
             changed |= typed;
         }
@@ -510,10 +514,43 @@ impl Preview {
         };
         let onto = (id.with("picture"), ui.painter());
         let left_out = (self.drawing).paint(ui, onto, (shown, fitted), fonts);
+        self.show_area(ui, id, (shown, fitted));
         say_scale(ui, area, fitted.scale);
         if left_out {
             say_under(ui, area, LEFT_OUT);
         }
+    }
+
+    /// A thin dashed line around the part of the Vizlet the Synapse draws in, if that is smaller (D108).
+    fn show_area(&self, ui: &Ui, id: Id, (shown, fitted): (Rect, Fitted)) {
+        let (Some(vizlet), Some(made_from)) = (&self.drawing.vizlet, self.drawing.made_from) else {
+            return;
+        };
+        let Draws::Synapse(node) = made_from.draws else {
+            return;
+        };
+        let Some(area) = self.runtime().area(vizlet.id(), node) else {
+            return;
+        };
+        if area.is_whole() {
+            return;
+        }
+        let on_screen = |at: Pos2| fitted.on_screen.min + (at - shown.min) * fitted.scale;
+        let area = area.in_window();
+        let mut corners = [
+            area.left_top(),
+            area.right_top(),
+            area.right_bottom(),
+            area.left_bottom(),
+            area.left_top(),
+        ];
+        corners
+            .iter_mut()
+            .for_each(|corner| *corner = on_screen(*corner));
+        let line = Stroke::new(1.0, theme::palette(ui.ctx()).note);
+        // WHY: the picture is on a layer of its own above all that `ui` paints.
+        let above = sublayer(ui, id.with("area"));
+        above.extend(Shape::dashed_line(&corners, line, 4.0, 3.0));
     }
 
     /// The whole Vizlet, dimmed but for the buttons, which are placed there (D101).

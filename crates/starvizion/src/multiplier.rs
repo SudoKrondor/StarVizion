@@ -477,8 +477,8 @@ fn written(text: &str, at: usize, word: &str) -> String {
     let before: String = text.chars().take(at).collect();
     let line = before.rsplit('\n').next().unwrap_or_default();
     match line.trim_start().starts_with(OFFSET_Y) {
-        true => "spread(row, rows, VizletHeight)".to_owned(),
-        false => "spread(column, columns, VizletWidth)".to_owned(),
+        true => "spread(row, rows, SynapseHeight)".to_owned(),
+        false => "spread(column, columns, SynapseWidth)".to_owned(),
     }
 }
 

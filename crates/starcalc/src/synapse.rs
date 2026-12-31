@@ -13,7 +13,7 @@
 use tracing::warn;
 
 use crate::compile::{CompiledExpr, Expect, ListSlot, compile, compile_with_options};
-use crate::context::{Context, PRESSED, ValueType, VizletSize};
+use crate::context::{AreaPart, Context, PRESSED, SynapseArea, ValueType, VizletSize};
 use crate::copies::{CopyCount, CopyNumber};
 use crate::error::{CompileError, EvalError, LocalError, NameError, SlotError};
 use crate::evaluate::{CopyFrame, EngramValue, Frame, Halt, Memory, Value};
@@ -31,6 +31,7 @@ pub struct SynapseBuilder {
     outputs: Vec<Output>,
     slots: Vec<Slot>,
     copies: Vec<(CompiledCopies, Context)>,
+    area: [Slot; 4],
 }
 
 /// What the lines under an Engram of the Multiplier box work out for each of its copies (D73).
@@ -69,6 +70,8 @@ pub struct CopyOf {
 struct Local {
     name: String,
     expression: CompiledExpr,
+    /// It reads the Synapse's own size or place, so it is worked out after them.
+    after_area: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -119,6 +122,10 @@ impl SynapseBuilder {
             outputs: Vec::new(),
             slots: Vec::new(),
             copies: Vec::new(),
+            area: AreaPart::ALL.map(|part| Slot {
+                name: part.name().to_owned(),
+                compiled: None,
+            }),
         }
     }
 
@@ -147,8 +154,15 @@ impl SynapseBuilder {
     pub fn add_local(&mut self, name: &str, source: &str) -> Result<(), LocalError> {
         match self.compile_local(name, source) {
             Ok(expression) => {
-                let name = name.to_owned();
-                self.locals.push(Some(Local { name, expression }));
+                let after_area = expression.is_after_area(&self.context);
+                if after_area {
+                    self.context.last_local_is_after_area();
+                }
+                self.locals.push(Some(Local {
+                    name: name.to_owned(),
+                    expression,
+                    after_area,
+                }));
                 Ok(())
             }
             Err(error) => {
@@ -185,6 +199,25 @@ impl SynapseBuilder {
             expression,
         });
         result
+    }
+
+    /// Adds the formula of one number of the Synapse's own size and place, worked out once, before everything
+    /// that reads it. It may read every input, the Vizlet's size, and every local that is not worked out from
+    /// the Synapse's size and place. What the number means is up to the caller ([`Room`]).
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`CompileError`] if `source` does not compile or gives no number. The caller then gets no
+    /// number for `part`.
+    pub fn add_area(&mut self, part: AreaPart, source: &str) -> Result<(), CompileError> {
+        let context = self.context.of_area();
+        let expression = compile(source, &context, Expect::Type(ValueType::Number))?;
+        self.area[part as usize].compiled = Some(CompiledSlot {
+            field: None,
+            expression,
+            options: None,
+        });
+        Ok(())
     }
 
     /// Adds a value slots read as `engram.<name>` or `kinesis.<name>` and may drive: what the
@@ -315,6 +348,7 @@ impl SynapseBuilder {
             outputs: self.outputs,
             slots: self.slots,
             copies: self.copies.into_iter().map(|(copies, _)| copies).collect(),
+            area: self.area,
         }
     }
 }
@@ -371,6 +405,33 @@ pub struct CompiledSynapse {
     outputs: Vec<Output>,
     slots: Vec<Slot>,
     copies: Vec<CompiledCopies>,
+    /// The formulas of the Synapse's own size and place, in the order of [`AreaPart::ALL`].
+    area: [Slot; 4],
+}
+
+/// The Vizlet a Synapse is evaluated in, and how its own size and place in it follow from what their formulas
+/// gave, in the order of [`AreaPart::ALL`]; `None` is a number without a formula, or whose formula never
+/// succeeded. A [`VizletSize`] is one whose Synapse is as large as the Vizlet.
+#[derive(Clone, Copy)]
+pub struct Room<'a> {
+    pub vizlet: VizletSize,
+    pub area: &'a dyn Fn(VizletSize, [Option<f64>; 4]) -> SynapseArea,
+}
+
+impl From<VizletSize> for Room<'_> {
+    fn from(vizlet: VizletSize) -> Self {
+        Room {
+            vizlet,
+            area: &|vizlet, _| SynapseArea::whole(vizlet),
+        }
+    }
+}
+
+/// The sizes expressions read.
+#[derive(Debug, Clone, Copy)]
+struct Sizes {
+    vizlet: VizletSize,
+    area: SynapseArea,
 }
 
 /// `time` and `deltaTime` for one evaluation.
@@ -444,6 +505,9 @@ impl CompiledSynapse {
                 .iter()
                 .map(|copy| copy.map(|copy| self.kept_copy(copy)))
                 .collect(),
+            area: self.area.each_ref().map(Slot::kept),
+            area_memories: (self.area.each_ref())
+                .map(|slot| memory(slot.compiled.as_ref().map(|slot| &slot.expression))),
         }
     }
 
@@ -479,12 +543,14 @@ impl CompiledSynapse {
             .slots
             .iter()
             .chain(lines)
+            .chain(&self.area)
             .filter_map(|slot| slot.compiled.as_ref())
             .map(|compiled| &compiled.expression);
         locals.chain(outputs).chain(slots).any(CompiledExpr::ticks)
     }
 
-    /// Evaluates the locals top to bottom, each seeing the ones above it, then every output, every line
+    /// Evaluates the locals top to bottom, each seeing the ones above it, with the Synapse's own size and place
+    /// between those they may read and those that read them, then every output, every line
     /// of the Multiplier box for each copy, then every slot once for each Engram, and says whether any output's value or slot's result
     /// changed. Allocates nothing, unless a text value grows longer than any before it.
     ///
@@ -503,14 +569,15 @@ impl CompiledSynapse {
     /// If `inputs` does not hold one value of the declared type per input, `engrams` does not hold
     /// one value of the declared type per field for each Engram the state was made for, or `state`
     /// was not made by this Synapse's [`CompiledSynapse::state`].
-    pub fn evaluate(
+    pub fn evaluate<'a>(
         &self,
         inputs: &[Value<'_>],
         engrams: &[EngramValue<'_>],
         clock: Clock,
-        size: VizletSize,
+        room: impl Into<Room<'a>>,
         state: &mut SynapseState,
     ) -> bool {
+        let room = room.into();
         assert_eq!(
             inputs.len(),
             self.input_count,
@@ -527,12 +594,36 @@ impl CompiledSynapse {
             state.engram_count * self.engram_field_count,
             "one value per Engram field for each Engram"
         );
-        self.evaluate_locals(inputs, clock, size, state);
+        let mut size = Sizes {
+            vizlet: room.vizlet,
+            area: SynapseArea::whole(room.vizlet),
+        };
+        self.evaluate_locals(false, inputs, clock, size, state);
+        let area_changed = self.evaluate_area(inputs, clock, size, state);
+        size.area = (room.area)(room.vizlet, state.area_numbers());
+        self.evaluate_locals(true, inputs, clock, size, state);
         let outputs_changed = self.evaluate_outputs(inputs, clock, size, state);
         // WHY: the slots read `Pressed`, which is a line of the box.
         let copies_changed = self.evaluate_copies(inputs, engrams, clock, size, state);
         let slots_changed = self.evaluate_slots(inputs, engrams, clock, size, state);
-        outputs_changed || slots_changed || copies_changed
+        outputs_changed || slots_changed || copies_changed || area_changed
+    }
+
+    /// The formulas of the Synapse's own size and place.
+    fn evaluate_area(
+        &self,
+        inputs: &[Value<'_>],
+        clock: Clock,
+        size: Sizes,
+        state: &mut SynapseState,
+    ) -> bool {
+        let frame = frame(inputs, &state.locals, clock, size);
+        let kept = state.area.iter_mut().zip(&mut state.area_memories);
+        let mut changed = false;
+        for (slot, (kept, memory)) in self.area.iter().zip(kept) {
+            changed |= slot.run(None, &frame, kept, memory);
+        }
+        changed
     }
 
     /// Every line of the Multiplier box, top to bottom, for each Engram that is a copy.
@@ -541,7 +632,7 @@ impl CompiledSynapse {
         inputs: &[Value<'_>],
         engrams: &[EngramValue<'_>],
         clock: Clock,
-        size: VizletSize,
+        size: Sizes,
         state: &mut SynapseState,
     ) -> bool {
         let SynapseState { locals, copies, .. } = state;
@@ -560,22 +651,26 @@ impl CompiledSynapse {
                     }),
                     ..frame(inputs, locals, clock, size)
                 };
-                changed |= line.run(engram, &frame, &mut from_here[0], memory);
+                changed |= line.run(Some(engram), &frame, &mut from_here[0], memory);
             }
         }
         changed
     }
 
+    /// The locals that are worked out before the Synapse's own size and place, or those that are `after` them.
     fn evaluate_locals(
         &self,
+        after: bool,
         inputs: &[Value<'_>],
         clock: Clock,
-        size: VizletSize,
+        size: Sizes,
         state: &mut SynapseState,
     ) {
         let memories = state.local_memories.iter_mut();
         for (index, (local, memory)) in self.locals.iter().zip(memories).enumerate() {
-            let Some(local) = local else { continue };
+            let Some(local) = local.as_ref().filter(|local| local.after_area == after) else {
+                continue;
+            };
             let (above, from_here) = state.locals.split_at_mut(index);
             let result = local
                 .expression
@@ -601,7 +696,7 @@ impl CompiledSynapse {
         &self,
         inputs: &[Value<'_>],
         clock: Clock,
-        size: VizletSize,
+        size: Sizes,
         state: &mut SynapseState,
     ) -> bool {
         let SynapseState {
@@ -642,7 +737,7 @@ impl CompiledSynapse {
         inputs: &[Value<'_>],
         engrams: &[EngramValue<'_>],
         clock: Clock,
-        size: VizletSize,
+        size: Sizes,
         state: &mut SynapseState,
     ) -> bool {
         let SynapseState {
@@ -670,7 +765,7 @@ impl CompiledSynapse {
             let kept = slots[this_engram.clone()].iter_mut();
             let memories = slot_memories[this_engram].iter_mut();
             for ((slot, kept), memory) in self.slots.iter().zip(kept).zip(memories) {
-                changed |= slot.run(engram, &frame, kept, memory);
+                changed |= slot.run(Some(engram), &frame, kept, memory);
             }
         }
         changed
@@ -687,11 +782,11 @@ impl Slot {
         }
     }
 
-    /// Runs the slot for the Engram at `engram`, whose fields `frame` holds, and says whether its
-    /// result changed.
+    /// Runs the slot for the Engram at `engram`, whose fields `frame` holds, or once if it is for none, and
+    /// says whether its result changed.
     fn run(
         &self,
-        engram: usize,
+        engram: Option<usize>,
         frame: &Frame<'_>,
         kept: &mut KeptSlot,
         memory: &mut Memory,
@@ -722,7 +817,7 @@ impl Slot {
                         slot = %self.name,
                         engram,
                         %error,
-                        "a Synapse slot failed for one Engram; it keeps its last good value"
+                        "a Synapse slot failed; it keeps its last good value"
                     );
                 }
                 kept.failure = Some(error);
@@ -740,18 +835,14 @@ fn failure(halt: Halt) -> EvalError {
     }
 }
 
-fn frame<'a>(
-    inputs: &'a [Value<'a>],
-    locals: &'a [Kept],
-    clock: Clock,
-    size: VizletSize,
-) -> Frame<'a> {
+fn frame<'a>(inputs: &'a [Value<'a>], locals: &'a [Kept], clock: Clock, size: Sizes) -> Frame<'a> {
     Frame {
         inputs,
         locals,
         engram: &[],
-        width: size.width,
-        height: size.height,
+        width: size.vizlet.width,
+        height: size.vizlet.height,
+        area: size.area,
         time: clock.time,
         delta_time: clock.delta_time,
         sweep_parameter: None,
@@ -777,6 +868,8 @@ pub struct SynapseState {
     slot_memories: Vec<Memory>,
     /// For each Engram, which copy it is and what the lines of the Multiplier box gave it.
     copies: Vec<Option<KeptCopy>>,
+    area: [KeptSlot; 4],
+    area_memories: [Memory; 4],
 }
 
 /// What is kept for one copy of an Engram.
@@ -868,6 +961,20 @@ impl SynapseState {
 
     fn kept_copy(&self, engram: usize) -> &KeptCopy {
         self.copies[engram].as_ref().expect("the Engram is a copy")
+    }
+
+    /// What the formulas of the Synapse's own size and place gave, in the order of [`AreaPart::ALL`]: the
+    /// latest number, the last good one while it fails, or `None` without a formula or until it succeeds.
+    pub fn area_numbers(&self) -> [Option<f64>; 4] {
+        self.area.each_ref().map(|kept| match kept.result() {
+            Some(Value::Number(number)) => Some(number),
+            _ => None,
+        })
+    }
+
+    /// Why the formula of `part` failed its latest evaluation, if it did.
+    pub fn area_failure(&self, part: AreaPart) -> Option<EvalError> {
+        self.area[part as usize].failure
     }
 
     /// Why the slot at `slot` failed its latest evaluation for the Engram at `engram`, if it did:
@@ -1841,5 +1948,85 @@ mod tests {
         let above = synapse.add_copy_line(CopyTarget::Number("OffsetX"), "Pressed ? 1 : 0");
         assert!(above.is_err(), "it is not a line above");
         assert!(synapse.add_copy_line(CopyTarget::Pressed, "copy").is_err());
+    }
+
+    /// Half the Vizlet's width where no formula gives one, and the rest as their formulas say.
+    fn half_wide(vizlet: VizletSize, [width, height, x, y]: [Option<f64>; 4]) -> SynapseArea {
+        SynapseArea {
+            width: width.unwrap_or(vizlet.width / 2.0),
+            height: height.unwrap_or(vizlet.height),
+            x: x.unwrap_or_default(),
+            y: y.unwrap_or_default(),
+        }
+    }
+
+    #[test]
+    fn the_size_of_the_synapse_is_worked_out_before_what_reads_it() {
+        let mut builder = SynapseBuilder::new();
+        builder.add_input("wheel", ValueType::Number).unwrap();
+        // WHY: in between the two others, so the order of the Variables is not that of the work.
+        builder.add_local("third", "SynapseWidth / 3").unwrap();
+        builder.add_local("grown", "wheel * 40").unwrap();
+        builder.add_local("ninth", "third / 3 + grown").unwrap();
+        builder
+            .add_area(AreaPart::Width, "VizletWidth / 4 + grown")
+            .unwrap();
+        builder.add_output("ninth", ValueType::Number).unwrap();
+        builder
+            .add_output("SynapseHeight", ValueType::Number)
+            .unwrap();
+        let synapse = builder.build();
+        let mut state = synapse.state(0);
+        let vizlet = VizletSize {
+            width: 200.0,
+            height: 90.0,
+        };
+        let room = Room {
+            vizlet,
+            area: &half_wide,
+        };
+
+        assert!(synapse.evaluate(&[Value::Number(1.0)], &[], STILL, room, &mut state));
+
+        assert_eq!(state.area_numbers(), [Some(90.0), None, None, None]);
+        assert_eq!(state.output(0), Value::Number(50.0));
+        assert_eq!(state.output(1), Value::Number(90.0));
+        assert!(!synapse.evaluate(&[Value::Number(1.0)], &[], STILL, room, &mut state));
+        assert!(!synapse.ticks());
+    }
+
+    #[test]
+    fn a_size_of_the_synapse_cannot_read_itself_not_even_through_a_variable() {
+        let mut builder = SynapseBuilder::new();
+        builder.add_local("half", "SynapseWidth / 2").unwrap();
+        builder.add_local("quarter", "half / 2").unwrap();
+        builder.add_local("free", "VizletWidth / 2").unwrap();
+        for name in ["SynapseWidth", "SynapseX", "half", "quarter"] {
+            let error = builder.add_area(AreaPart::Height, name).unwrap_err();
+            let expected = CompileErrorKind::AreaReadsItself(name.to_owned());
+            assert_eq!(*error.kind(), expected);
+        }
+        builder.add_area(AreaPart::Height, "free").unwrap();
+        builder.add_area(AreaPart::X, "true").unwrap_err();
+    }
+
+    #[test]
+    fn a_size_that_fails_keeps_its_last_number_and_one_that_moves_ticks() {
+        let mut builder = SynapseBuilder::new();
+        builder.add_input("wheel", ValueType::Number).unwrap();
+        builder.add_area(AreaPart::Y, "10 / wheel").unwrap();
+        let synapse = builder.build();
+        let mut state = synapse.state(0);
+        let mut run = |wheel| {
+            synapse.evaluate(&[Value::Number(wheel)], &[], STILL, SIZE, &mut state);
+            (state.area_numbers()[3], state.area_failure(AreaPart::Y))
+        };
+        assert_eq!(run(0.0), (None, Some(EvalError::DivisionByZero)));
+        assert_eq!(run(5.0), (Some(2.0), None));
+        assert_eq!(run(0.0), (Some(2.0), Some(EvalError::DivisionByZero)));
+
+        let mut builder = SynapseBuilder::new();
+        builder.add_area(AreaPart::X, "sin(time)").unwrap();
+        assert!(builder.build().ticks());
     }
 }

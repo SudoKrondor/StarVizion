@@ -131,6 +131,8 @@ pub enum Section {
     MatchSignals,
     /// A Synapse's WHEN PRESSED: its button, and what that does (D99).
     WhenPressed,
+    /// A Synapse's DRAWING SIZE AND PLACE, folded at the start (D108).
+    Area,
     /// A Synapse's COPIES: the Multiplier box and its buttons (D102).
     Copies,
     /// The whole node, down to its title bar (D85).
@@ -305,7 +307,7 @@ impl Graph {
         let folded = match kind {
             NodeKind::Device(_) => BTreeSet::from([Section::DeviceInfo]),
             NodeKind::Engram(_) => BTreeSet::from([Section::StarCalc]),
-            NodeKind::Synapse(_) => BTreeSet::from([Section::Gradient]),
+            NodeKind::Synapse(_) => BTreeSet::from([Section::Gradient, Section::Area]),
             NodeKind::Glia(_) => GLIA_GROUPS.into_iter().map(|(group, _)| group).collect(),
             _ => BTreeSet::new(),
         };

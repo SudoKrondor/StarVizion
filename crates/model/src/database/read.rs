@@ -17,14 +17,14 @@ use crate::plugin_node::TriggerId;
 use crate::replacement::{FormerDevice, OldSignal, OldSignalId, Replacement, ReplacementId};
 use crate::synapse::{Copies, PinId};
 use crate::{
-    Audio, CUSTOM_PRESET, CaptureBackground, Coordinate, Custom, DeviceIdentity, DeviceNode,
-    Endpoint, Engram, EngramId, GameModeId, Glia, GliaId, Gradient, GradientStop, Graph,
-    GraphPosition, GraphSize, Grid, ItemId, Join, Kinesis, KinesisId, Library, Line, Local, Look,
-    ModeVisibility, Node, NodeKind, Part, PartCounts, Path, PluginNode, Point, Port, Rgba,
-    RowInput, Saved, SavedCortex, SavedKind, SavedPlugin, SavedSummary, Setting, SettingValue,
-    Shape, SignalKind, SignalNaming, Size, SizeLock, Slots, SoundFile, Synapse, SynapseId,
-    TemplateSummary, Text, ValueInput, Vizlet, VizletId, VizletSummary, WholeCortex, WholeVizlet,
-    WindowPosition, WindowSettings, WindowSize, Wire,
+    Anchor, Area, Audio, CUSTOM_PRESET, CaptureBackground, Coordinate, Custom, DeviceIdentity,
+    DeviceNode, Endpoint, Engram, EngramId, GameModeId, Glia, GliaId, Gradient, GradientStop,
+    Graph, GraphPosition, GraphSize, Grid, ItemId, Join, Kinesis, KinesisId, Length, Library, Line,
+    Local, Look, ModeVisibility, Node, NodeKind, Part, PartCounts, Path, PluginNode, Point, Port,
+    Rgba, RowInput, Saved, SavedCortex, SavedKind, SavedPlugin, SavedSummary, Setting,
+    SettingValue, Shape, SignalKind, SignalNaming, Size, SizeLock, Slots, SoundFile, Synapse,
+    SynapseId, TemplateSummary, Text, ValueInput, Vizlet, VizletId, VizletSummary, WholeCortex,
+    WholeVizlet, WindowPosition, WindowSettings, WindowSize, Wire,
 };
 
 pub(super) fn summaries(connection: &Connection) -> Result<Vec<VizletSummary>, RowError> {
@@ -659,13 +659,30 @@ impl Place<'_> {
             })
         })?;
         let slots = self.slots()?;
-        let columns = "SELECT next_pin, copies_on, copies_text FROM synapses";
-        let (next_pin, copies) = self.one(columns, "node", |row| {
+        let columns = "SELECT next_pin, copies_on, copies_text, width, width_units, height, \
+                       height_units, x, x_units, y, y_units, anchor_x, anchor_y FROM synapses";
+        let (next_pin, copies, area) = self.one(columns, "node", |row| {
             let copies = Copies {
                 on: row.get(1)?,
                 text: row.get(2)?,
             };
-            Ok((row.get(0)?, copies))
+            let length = |at| {
+                Ok::<_, RowError>(Length {
+                    value: row.get(at)?,
+                    units: word(row, at + 1)?,
+                })
+            };
+            let area = Area {
+                width: length(3)?,
+                height: length(5)?,
+                x: length(7)?,
+                y: length(9)?,
+                anchor: Anchor {
+                    x: row.get(11)?,
+                    y: row.get(12)?,
+                },
+            };
+            Ok((row.get(0)?, copies, area))
         })?;
         Ok(Synapse {
             id,
@@ -675,6 +692,7 @@ impl Place<'_> {
             locals,
             slots,
             copies,
+            area,
             next_pin,
         })
     }

@@ -21,7 +21,8 @@ use crate::arrangement::{Arrangement, Kind};
 use crate::button_blocks::in_pixels;
 use crate::each_button::{self, ButtonCopy, Buttons, Change};
 use crate::number_box::{self, Numbers};
-use crate::{kinesis_rows, many_buttons, multiplier, theme, when_pressed};
+use crate::synapse_area::{PlacedArea, Sizes};
+use crate::{kinesis_rows, many_buttons, multiplier, synapse_rows, theme, when_pressed};
 
 const LINE_HEIGHT: f32 = 23.0;
 const LAMP_WIDTH: f32 = 20.0;
@@ -54,7 +55,10 @@ pub struct View<'a> {
     /// The Engrams plugged straight in, and what each goes by.
     engrams: Vec<&'a Engram>,
     called: Vec<String>,
-    pub(super) size: WindowSize,
+    /// How large the Synapse and the Vizlet are.
+    pub(super) sizes: Sizes,
+    /// The part of the window that the Synapse draws in.
+    pub(super) area: Rect,
 }
 
 /// What was asked for.
@@ -80,18 +84,23 @@ pub fn kind_id(editor: Id, kind: Kind) -> Id {
 pub(super) type IsPressed<'a> = &'a dyn Fn(&Graph, Endpoint) -> bool;
 
 impl<'a> View<'a> {
-    /// Of the Synapse at `node`; `None` if it draws no copy for each button. `is_pressed` says so of
-    /// the button or the trigger from an output of its graph.
+    /// Of the Synapse at `node`, which was `drawn` there last; `None` if it draws no copy for each button.
+    /// `is_pressed` says so of the button or the trigger from an output of its graph.
     pub(super) fn of(
         (document, node): (&Document, NodeId),
         library: &'a Library,
+        drawn: Option<PlacedArea>,
         is_pressed: IsPressed,
     ) -> Option<View<'a>> {
         let (graph, size) = (&document.vizlet.graph, document.vizlet.window.size);
         let synapse = synapse_at(graph, library, node)?;
         let inputs: Vec<_> = when_pressed::buttons_on(synapse).collect();
         let names: Vec<&str> = inputs.iter().map(|input| input.name.as_str()).collect();
-        let buttons = each_button::read(synapse, &names, size)?;
+        let sizes = Sizes::of(synapse, size, drawn);
+        let vizlet = synapse_rows::vizlet_size(size);
+        let drawn = drawn.filter(|drawn| drawn.vizlet == vizlet);
+        let placed = drawn.unwrap_or_else(|| PlacedArea::of(&synapse.area, [None; 4], vizlet));
+        let buttons = each_button::read(synapse, &names, sizes)?;
         let pressed = buttons.copies.iter().map(|copy| {
             let input = inputs.iter().find(|input| input.name == copy.button)?;
             let port = Port::Pin(input.id());
@@ -112,7 +121,8 @@ impl<'a> View<'a> {
             buttons,
             pressed,
             engrams,
-            size,
+            sizes,
+            area: placed.in_window(),
         })
     }
 
@@ -184,7 +194,7 @@ impl ButtonsTab {
                     Units::Pixels => "Pixels",
                 };
                 ui.weak(word).on_hover_text(
-                    "In Fit the buttons go along when the window is resized. In Pixels they keep their distance from \
+                    "In Fit the buttons go along when the Synapse is resized. In Pixels they keep their distance from \
                      the middle",
                 );
                 if units_button(ui, id, units).clicked() {
@@ -257,7 +267,7 @@ impl ButtonsTab {
             let places = arrangement.places(picked.len());
             picked.iter().zip(places).all(|(copy, place)| {
                 let now = copy.place.ok();
-                let now = now.map(|now| in_pixels(now, view.buttons.units, view.size));
+                let now = now.map(|now| in_pixels(now, view.buttons.units, view.sizes.synapse));
                 now.is_some_and(|now| {
                     let off = |axis: usize| (now[axis] - place[axis] - middle[axis]).abs();
                     off(0) < NEAR && off(1) < NEAR
@@ -354,19 +364,20 @@ fn arrangement_numbers(
     any_changed.then_some(arrangement)
 }
 
-/// `kind` for the `picked` ones: all of them around the middle of the window, or some around where they are.
+/// `kind` for the `picked` ones: all of them around the middle of the Synapse, or some around where they are.
 fn arranged_in(kind: Kind, view: &View, picked: &[&ButtonCopy]) -> (Arrangement, [f64; 2]) {
     let engrams = view.engrams.iter().zip(&view.called);
     let engrams = engrams.filter(|(_, called)| picked.iter().any(|copy| copy.engram == **called));
     let engrams: Vec<&Engram> = engrams.map(|(engram, _)| *engram).collect();
+    let size = view.sizes.synapse;
     let fitting = |size| each_button::fitting(kind, picked.len(), &engrams, size);
     if picked.len() == view.buttons.copies.len() {
-        return (fitting(view.size), [0.0; 2]);
+        return (fitting(size), [0.0; 2]);
     }
     let names: Vec<&str> = picked.iter().map(|copy| copy.button.as_str()).collect();
-    let [width, height] = [view.size.width(), view.size.height()].map(|side| side * ROOM_FOR_SOME);
-    let room = WindowSize::new(width, height).unwrap_or(view.size);
-    let middle = each_button::middle(view.synapse, &names, view.size);
+    let [width, height] = [size.width(), size.height()].map(|side| side * ROOM_FOR_SOME);
+    let room = WindowSize::new(width, height).unwrap_or(size);
+    let middle = each_button::middle(view.synapse, &names, view.sizes);
     (fitting(room), middle)
 }
 
@@ -484,7 +495,7 @@ fn cell(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui)) {
 impl Viewer<'_> {
     /// Does what was asked for in BUTTONS, on the Synapse at `model`.
     pub(super) fn change_buttons(&mut self, model: NodeId, asked: Asked) {
-        let size = self.window.size;
+        let size = self.sizes_of(model);
         let (names, change) = match asked {
             Asked::Change(names, change) => (names, change),
             Asked::Units(units) => {
@@ -516,7 +527,7 @@ impl Viewer<'_> {
         let mut synapse = before.clone();
         let engrams = multiplier::straight_engrams(self.graph, model, self.library);
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
-        let on = (&engrams[..], self.window.size);
+        let on = (&engrams[..], self.sizes_of(model));
         if let Err(reason) = each_button::change(&mut synapse, &names, change, on) {
             self.edits.merge(Edits::refused(reason));
             return;
@@ -833,7 +844,7 @@ pub(super) mod tests {
         assert_eq!(tab.buttons().units, Units::Fit);
         let text = tab.pressing.synapse().copies.text;
         assert!(
-            text.contains("OffsetX = VizletWidth / 2 * pick(copy, "),
+            text.contains("OffsetX = SynapseWidth / 2 * pick(copy, "),
             "{text}"
         );
     }
@@ -876,7 +887,7 @@ pub(super) mod tests {
             signal.is_some_and(|signal| signal.number.get() == 3)
         };
         let on = (document, tab.pressing.synapse);
-        let view = View::of(on, &tab.pressing.bench.library, &pressed).unwrap();
+        let view = View::of(on, &tab.pressing.bench.library, None, &pressed).unwrap();
         let lit: Vec<usize> = (0..12).filter(|&at| view.pressed[at]).collect();
         assert_eq!(lit, [2]);
 
@@ -904,7 +915,7 @@ pub(super) mod tests {
         let plugged = add_pin(graph, &mut bench.library, Endpoint { node, port }, synapse);
         assert_eq!(plugged.refused, None);
         let on = (&bench.document, synapse);
-        let view = View::of(on, &bench.library, &|_, _| false).unwrap();
+        let view = View::of(on, &bench.library, None, &|_, _| false).unwrap();
         assert_eq!(view.called.len(), 2);
         assert!(!view.called.contains(&"Horn".to_owned()));
         assert_eq!(view.engrams.len(), 2);

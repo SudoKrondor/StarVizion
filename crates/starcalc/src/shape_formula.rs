@@ -5,7 +5,7 @@
 use std::fmt;
 
 use crate::compile::{CompiledExpr, Expect, compile};
-use crate::context::ValueType;
+use crate::context::{SynapseArea, ValueType};
 use crate::engram_formula::EngramSettings;
 use crate::error::{CompileError, CompileErrorKind, EvalError, NameError, Span};
 use crate::evaluate::{Frame, Halt, Value};
@@ -216,6 +216,7 @@ impl ShapeFormula {
                     // WHY: a line that reads the size or time does not compile.
                     width: 0.0,
                     height: 0.0,
+                    area: SynapseArea::NONE,
                     time: 0.0,
                     delta_time: 0.0,
                     sweep_parameter: Some(t),

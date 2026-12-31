@@ -9,6 +9,7 @@
 #![deny(unsafe_code)]
 
 mod app;
+mod area_rows;
 mod arrangement;
 mod backup_page;
 mod backups;
@@ -69,6 +70,7 @@ mod sounds;
 mod starcalc_area;
 mod still;
 mod storage;
+mod synapse_area;
 mod synapse_check;
 mod synapse_rows;
 mod synapse_starcalc;

@@ -6,12 +6,14 @@
 
 #![forbid(unsafe_code)]
 
+mod cut;
 mod figure;
 mod form;
 mod gradient;
 mod layer;
 mod transform;
 
+pub use cut::Cut;
 pub use figure::{Caps, Dashes, Figure};
 pub use form::{Form, Grid, GridPattern, PathPoint, curve};
 pub use gradient::{Gradient, GradientStop, Spread};

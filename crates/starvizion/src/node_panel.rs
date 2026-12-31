@@ -11,20 +11,22 @@ use std::num::NonZeroU16;
 
 use eframe::egui::{self, Id, Key, Response, RichText, TextEdit, Ui, WidgetText};
 use starvizion_model::{
-    Copies, DeviceIdentity, DeviceNode, Endpoint, Engram, GLIA_GROUPS, Glia, GliaProperty, Graph,
-    KINESIS_PROPERTIES, Kinesis, Library, Local, NodeId, NodeKind, PluginNode, Port, SignalKind,
-    Slots, Synapse, Vizlet, is_glia_property,
+    AREA_PROPERTIES, Copies, DeviceIdentity, DeviceNode, Endpoint, Engram, GLIA_GROUPS, Glia,
+    GliaProperty, Graph, KINESIS_PROPERTIES, Kinesis, Library, Local, NodeId, NodeKind, PluginNode,
+    Port, SignalKind, Slots, Synapse, Vizlet, is_glia_property,
 };
 use starvizion_starcalc::VizletSize;
 
+use crate::area_rows;
 use crate::device_names::DeviceNames;
 use crate::devices::{self, Devices};
-use crate::engram_rows::{EngramRows, Place};
+use crate::engram_rows::{Edge, EngramRows, Place};
 use crate::fonts::SystemFonts;
 use crate::glia_rows::GliaRows;
 use crate::graph_editor::{self, copies_box, plugin_node, units_button};
-use crate::kinesis_rows::KinesisRows;
+use crate::kinesis_rows::{self, KinesisRows};
 use crate::multiplier::Status;
+use crate::number_box;
 use crate::plugins::Plugin;
 use crate::signal_table::SignalTable;
 use crate::synapse_check::{
@@ -154,6 +156,9 @@ pub fn synapse(
     kind_card(ui, "SYNAPSE", |ui| {
         name_field(ui, &mut synapse.name);
     });
+    section(ui, "DRAWING SIZE AND PLACE", |ui| {
+        area(ui, synapse, check, size)
+    });
     section(ui, "VIZLET SIZE", |ui| {
         let rows = synapse_rows::size_rows(synapse, size).map(|row| {
             let used = match row.used_by.as_slice() {
@@ -181,13 +186,18 @@ pub fn synapse(
     }
 }
 
-/// An Engram: what it draws, what it feeds, its look and its effects. A Text's font is
+/// An Engram, which is drawn inside `edge`: what it draws, what it feeds, its look and its effects. A Text's font is
 /// one of `fonts`.
-pub fn engram(ui: &mut Ui, engram: &mut Engram, used_by: &[String], fonts: &SystemFonts) {
+pub fn engram(
+    ui: &mut Ui,
+    engram: &mut Engram,
+    (used_by, edge): (&[String], Edge),
+    fonts: &SystemFonts,
+) {
     kind_card(ui, "ENGRAM", |ui| {
         name_field(ui, &mut engram.name);
     });
-    let rows = EngramRows::new(engram, Place::Panel, fonts);
+    let rows = EngramRows::new(engram, Place::Panel, fonts).inside(edge);
     if engram.is_drawn() {
         section(ui, "WHAT IT DRAWS", |ui| rows.what_it_draws(ui, engram));
         section(ui, "STARCALC", |ui| rows.starcalc(ui, engram));
@@ -396,6 +406,42 @@ fn copies_section(ui: &mut Ui, copies: &mut Copies, status: &Status) {
         copies_box::text_box(ui, Id::unique("panel_multiplier_box"), &mut copies.text);
     }
     copies_box::status_line(ui, status);
+}
+
+/// The Synapse's own size and place (D108): for each a box and its units, a formula, blank keeping the number, and its
+/// error; then the Anchor.
+fn area(ui: &mut Ui, synapse: &mut Synapse, check: &SynapseCheck, size: VizletSize) {
+    let id = |what: &str| Id::unique(("panel_area", synapse.id(), what));
+    let ids = AREA_PROPERTIES.map(|field| (id(field), id(field).with("units")));
+    let anchor_id = id("Anchor");
+    for (field, (box_id, units_id)) in AREA_PROPERTIES.into_iter().zip(ids) {
+        let Some(length) = synapse.area.length(field) else {
+            continue;
+        };
+        ui.horizontal(|ui| {
+            ui.monospace(field);
+            let mut value = length.value;
+            let numbers = area_rows::numbers(field, length.units);
+            if number_box::show(ui, box_id, &mut value, &numbers, None).1 {
+                area_rows::set_number(synapse, field, value);
+            }
+            kinesis_rows::unit_sign(ui, length.units);
+            if units_button(ui, units_id, length.units).clicked() {
+                area_rows::switch_units(synapse, field, size);
+            }
+        });
+        let mut formula = synapse.slots.formula(field).map(str::to_owned);
+        let width = ui.available_width();
+        if formula_field(ui, &mut formula, width, "keeps the number") {
+            synapse.slots.set_formula(field, formula.as_deref());
+        }
+        let mut errors = check.area.iter();
+        let error = errors.find(|(part, _)| part.name() == field);
+        error_line(ui, error.map(|(_, error)| error));
+    }
+    if let Some(anchor) = area_rows::anchor(ui, anchor_id, synapse.area.anchor) {
+        synapse.area.anchor = anchor;
+    }
 }
 
 fn variables(ui: &mut Ui, synapse: &mut Synapse, check: &SynapseCheck) {

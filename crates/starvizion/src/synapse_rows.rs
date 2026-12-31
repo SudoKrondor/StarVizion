@@ -14,8 +14,8 @@
 use std::collections::HashSet;
 
 use starvizion_model::{
-    Endpoint, Engram, EngramId, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_FILL,
-    FIELD_FILL_ALPHA, FIELD_OUTER_GLOW_COLOUR, FIELD_OUTLINE, FIELD_OUTLINE_ALIGN,
+    AREA_PROPERTIES, Endpoint, Engram, EngramId, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING,
+    FIELD_FILL, FIELD_FILL_ALPHA, FIELD_OUTER_GLOW_COLOUR, FIELD_OUTLINE, FIELD_OUTLINE_ALIGN,
     FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_POSITION_X,
     FIELD_POSITION_Y, FIELD_ROTATION, FIELD_TEXT, FIELD_VISIBLE, Glia, Gradient, GradientProperty,
     Graph, KINESIS_PROPERTIES, Kinesis, Library, Node, NodeId, NodeKind, PinId, PinType, Port,
@@ -28,9 +28,11 @@ use crate::button_values::ButtonValues;
 use crate::number_box::Numbers;
 use crate::signal_reach::{self, Amount, Reach};
 use crate::starcalc_area::{self, Piece};
-use crate::synapse_check::{PluggedNodes, PluginInput, engram_fields, engram_takes, filled_slots};
+use crate::synapse_check::{
+    PluggedNodes, PluginInput, area_formulas, engram_fields, engram_takes, filled_slots,
+};
 use crate::when_pressed::{self, WHEN_PRESSED};
-use crate::{engram_rows, glia_rows, kinesis_rows, multiplier, pin_names, plugins};
+use crate::{area_rows, engram_rows, glia_rows, kinesis_rows, multiplier, pin_names, plugins};
 
 /// The colour a Signal on a colour row goes to until another is picked.
 const FIRST_PICKED: Rgba = Rgba::opaque(0xFF, 0x00, 0x00);
@@ -175,6 +177,8 @@ impl NodeValue {
 /// Which node a row's own number is on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NodeOf {
+    /// The Synapse itself: its size and place (D108).
+    Synapse,
     Kinesis,
     Glia,
 }
@@ -186,13 +190,13 @@ pub struct RowSignal {
     pub name: String,
 }
 
-/// One of the two rows every Synapse starts with (D66): the Vizlet's width or height, which its
-/// formulas read by name. Nothing plugs into it.
+/// One of the two numbers on the Vizlet's line on a Synapse (D66, D108): its width or height, which formulas read by
+/// name. Nothing plugs into it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SizeRow {
     /// What formulas call it: `VizletWidth`.
     pub name: &'static str,
-    /// What the row is called: "Vizlet Width".
+    /// What it is called: "Vizlet Width".
     pub label: &'static str,
     /// The size now, in logical pixels.
     pub value: f64,
@@ -225,7 +229,8 @@ pub fn size_rows(synapse: &Synapse, size: VizletSize) -> [SizeRow; 2] {
 /// The rows and Variables of `synapse` whose formulas read `name`, as they are called, and its
 /// Multiplier box if one there does.
 fn used_by(synapse: &Synapse, name: &str) -> Vec<String> {
-    let slots = filled_slots(&synapse.slots).into_iter();
+    let area = area_formulas(&synapse.slots).map(|(part, formula)| (part.name(), formula));
+    let slots = area.chain(filled_slots(&synapse.slots));
     let rows = slots
         .filter(|(_, formula)| reads(formula, name))
         .map(|(field, _)| label(field));
@@ -243,6 +248,11 @@ impl PropertyRow {
     /// The part of the Glia's gradient it drives, if it drives one: its rows are one group (D88).
     pub fn gradient_part(&self) -> Option<GradientProperty> {
         GradientProperty::named(&self.field)
+    }
+
+    /// Whether it is one of the Synapse's own size and place: those rows are one group, before all others (D108).
+    pub fn is_area(&self) -> bool {
+        area_rows::is_area(&self.field)
     }
 
     /// The two values a button puts on it at first (D98).
@@ -264,8 +274,13 @@ impl PropertyRow {
     fn first_values(&self, colour: Rgba) -> Option<ButtonValues> {
         let any = Numbers::within(f64::MIN..=f64::MAX);
         let takes = (self.numbers.as_ref().unwrap_or(&any), self.units);
-        let values =
-            ButtonValues::starting(&self.field, (self.now?, self.only_here), takes, colour);
+        // WHY: no formula can read the number set on the Synapse, so Released is that number itself.
+        let set = if self.is_area() {
+            self.now
+        } else {
+            self.only_here
+        };
+        let values = ButtonValues::starting(&self.field, (self.now?, set), takes, colour);
         Some(if self.inverted {
             values.swapped()
         } else {
@@ -291,6 +306,15 @@ impl PropertyRow {
             RowsView::Filled => self.in_use(),
         }
     }
+}
+
+/// The rows of the Synapse's own size and place, which it has whatever is plugged in (D108).
+pub fn area_rows(synapse: &Synapse) -> impl Iterator<Item = PropertyRow> {
+    let row = |field| {
+        let of = (field, ValueType::Number);
+        row(synapse, of, &[], PluggedNodes::default(), false)
+    };
+    AREA_PROPERTIES.into_iter().map(row)
 }
 
 /// The rows for the Engrams reaching a Synapse and the Kinesis and Glia on it: the Kinesis's in
@@ -366,8 +390,17 @@ fn row(
             .or_else(|| plugged.option(field))
             .unwrap_or(options[0]),
     });
-    let on_node = on_node(field, plugged, taking);
-    let units = kinesis.and_then(|kinesis| kinesis.units(field));
+    let of_area = synapse.area.length(field);
+    let on_node = match of_area {
+        Some(length) => Some(OnNode {
+            of: NodeOf::Synapse,
+            name: synapse.name.clone(),
+            value: NodeValue::Number(length.value),
+        }),
+        None => on_node(field, plugged, taking),
+    };
+    let units = (of_area.map(|length| length.units))
+        .or_else(|| kinesis.and_then(|kinesis| kinesis.units(field)));
     let now = match (&on_node, list) {
         (Some(on_node), _) => Some(on_node.value),
         (None, Some(list)) => Some(NodeValue::Option(list.now)),
@@ -376,7 +409,7 @@ fn row(
     // WHY: two numbers typed on an on/off row are in no box of it.
     let made = made.filter(|made| made.values.is_none() || made.row == value_type);
     let only_here = (on_node.as_ref().zip(formula.as_deref()))
-        .filter(|_| signals.is_empty())
+        .filter(|_| signals.is_empty() && of_area.is_none())
         .and_then(|(on_node, formula)| on_node.value.written_in(field, formula));
     PropertyRow {
         field: field.to_owned(),
@@ -460,6 +493,9 @@ fn on_engram(field: &str, value_type: ValueType, engrams: &[&Engram]) -> Option<
 
 /// The numbers the box of the number `field` takes, in `units` if it is a position, as on its node.
 fn numbers(field: &str, units: Option<Units>, engrams: &[&Engram]) -> Numbers {
+    if let Some(units) = units.filter(|_| area_rows::is_area(field)) {
+        return area_rows::numbers(field, units);
+    }
     if KINESIS_PROPERTIES.contains(&field) {
         return kinesis_rows::numbers(field, units);
     }
@@ -534,6 +570,7 @@ pub fn label(field: &str) -> String {
     match field {
         _ if KINESIS_PROPERTIES.contains(&field) => kinesis_rows::label(field),
         _ if is_glia_property(field) => glia_rows::row_label(field),
+        _ if area_rows::is_area(field) => area_rows::label(field),
         _ if point_of_coordinate(field).is_some() => axis_label(field),
         FIELD_COLOUR => "Fill colour".to_owned(),
         FIELD_OUTLINE_ON => "Outline".to_owned(),
@@ -755,7 +792,8 @@ pub fn rows_at(
     synapse: &Synapse,
 ) -> Vec<PropertyRow> {
     let engrams = engrams_reaching(graph, node, library);
-    property_rows(synapse, &engrams, plugged_on(graph, node, library))
+    let rows = property_rows(synapse, &engrams, plugged_on(graph, node, library));
+    area_rows(synapse).chain(rows).collect()
 }
 
 /// The Synapse of the node `node`.
@@ -959,6 +997,9 @@ pub fn shift(
     let before = synapse_at(graph, library, node).ok()?;
     let mut synapse = before.clone();
     for row in rows_at(graph, library, node, &before) {
+        if row.is_area() {
+            continue;
+        }
         let (Some(units), Some(on_node), []) = (row.units, &row.on_node, &row.signals[..]) else {
             continue;
         };
@@ -1178,7 +1219,9 @@ pub fn drop_rows_without_engram(graph: &mut Graph, library: &mut Library) -> Vec
         let plugged = plugged_on(graph, node, library);
         let taken = |field: &str| {
             let mut engrams = engrams.iter();
-            engrams.any(|engram| field == WHEN_PRESSED || engram_takes(field, engram, plugged))
+            area_rows::is_area(field)
+                || engrams
+                    .any(|engram| field == WHEN_PRESSED || engram_takes(field, engram, plugged))
         };
         let switched_off = |field: &str| match plugged.in_synapse(field) {
             Some(on) => !on,
@@ -1425,9 +1468,9 @@ pub fn convert_typed_positions(
     changed
 }
 
-/// The formula of the row driving `field` with `change` made to its number, or to the two of a button. `None`
-/// if it is another formula.
-fn with_numbers_changed(
+/// The formula of the row driving `field` with `change` made to its number, to the two of a button, or to how far
+/// a Signal goes. `None` if it is another formula.
+pub fn with_numbers_changed(
     synapse: &Synapse,
     field: &str,
     change: impl Fn(f64) -> f64,
@@ -1438,8 +1481,15 @@ fn with_numbers_changed(
     }
     let first = synapse.slots.row(field).next()?;
     let input = input_of(synapse, first.input)?;
-    let values = made_from(field, piece_of(input), first.inverted, formula)?.values?;
-    Some(values.map_numbers(change).formula(&input.name, field))
+    let made = made_from(field, piece_of(input), first.inverted, formula)?;
+    if let Some(values) = made.values {
+        return Some(values.map_numbers(change).formula(&input.name, field));
+    }
+    let picked = Picked {
+        amount: Amount::Set(change(made.amount?)),
+        ..Picked::colour(FIRST_PICKED)
+    };
+    auto_formula((field, made.row), piece_of(input), first.inverted, picked)
 }
 
 /// Gives the row driving `field` the formula `text`, typed by hand. Blank text gives a row with
@@ -1764,7 +1814,7 @@ mod tests {
         }
 
         fn row(&self, field: &str) -> PropertyRow {
-            self.rows()
+            rows_at(&self.graph, &self.library, self.synapse, self.synapse())
                 .into_iter()
                 .find(|row| row.field == field)
                 .unwrap()
@@ -2641,6 +2691,49 @@ mod tests {
         let synapse = bench.unplug("Width", 0);
         let made = synapse.slots.formula("Width");
         assert_eq!(made, Some("Fire ? 200 : engram.Width"), "a button's own");
+    }
+
+    #[test]
+    fn a_signal_drives_a_synapses_own_width_from_nothing_to_the_number_set_on_it() {
+        let mut bench = bench(&[]);
+        let mut synapse = bench.synapse().clone();
+        synapse.area.width.value = 0.8;
+        bench.library.insert_synapse(synapse);
+        assert!(
+            bench.row("SynapseWidth").is_area(),
+            "a row without an Engram"
+        );
+        bench.plug("SynapseWidth", bench.axis, "Axis1").unwrap();
+        let row = bench.row("SynapseWidth");
+        assert_eq!(row.formula.as_deref(), Some("(Axis1 + 1) / 2 * 0.8"));
+        assert_eq!((row.amount, row.typed), (Some(0.8), false));
+
+        let mut synapse = bench.synapse().clone();
+        let size = VizletSize {
+            width: 200.0,
+            height: 100.0,
+        };
+        crate::area_rows::switch_units(&mut synapse, "SynapseWidth", size);
+        assert_eq!(synapse.area.width.value, 160.0);
+        let made = synapse.slots.formula("SynapseWidth");
+        assert_eq!(made, Some("(Axis1 + 1) / 2 * 160"));
+    }
+
+    #[test]
+    fn a_button_gives_a_synapses_own_place_two_values_and_released_is_the_number_set() {
+        let mut bench = bench(&[]);
+        let mut synapse = bench.synapse().clone();
+        synapse.area.x.value = -0.25;
+        bench.library.insert_synapse(synapse);
+        bench.plug("SynapseX", bench.button, "Fire").unwrap();
+        let made = bench.formula("SynapseX").unwrap();
+        assert!(
+            made.starts_with("Fire ? ") && made.ends_with(" : -0.25"),
+            "{made}"
+        );
+        assert!(!bench.row("SynapseX").typed);
+        assert!(bench.drop_rows().is_empty(), "it stays without an Engram");
+        assert_eq!(bench.formula("SynapseX"), Some(made));
     }
 
     #[test]

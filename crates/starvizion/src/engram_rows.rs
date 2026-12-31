@@ -10,12 +10,13 @@ use eframe::egui::{
     TextEdit, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 use starvizion_model::{
-    EndCaps, Engram, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_END_CAPS, FIELD_FILL,
-    FIELD_FILL_ALPHA, FIELD_GRID_SIZE, FIELD_GRID_STYLE, FIELD_LINES_ALIGN, FIELD_LINES_GROW,
-    FIELD_OUTLINE, FIELD_OUTLINE_ALIGN, FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR,
-    FIELD_OUTLINE_ON, FIELD_OUTLINE_STYLE, FIELD_TEXT, FIELD_VISIBLE, GridSize, GridStyle, Look,
-    OutlineAlign, OutlineStyle, PRESETS, Preset, Setting, SettingValue, Shape, ShapeKind, Size,
-    Text, TextAlignment, TextGrowth, point_of_coordinate,
+    EndCaps, Engram, EngramId, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_END_CAPS,
+    FIELD_FILL, FIELD_FILL_ALPHA, FIELD_GRID_SIZE, FIELD_GRID_STYLE, FIELD_LINES_ALIGN,
+    FIELD_LINES_GROW, FIELD_OUTLINE, FIELD_OUTLINE_ALIGN, FIELD_OUTLINE_ALPHA,
+    FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_OUTLINE_STYLE, FIELD_TEXT, FIELD_VISIBLE, Graph,
+    GridSize, GridStyle, Look, NodeId, NodeKind, OutlineAlign, OutlineStyle, PRESETS, Preset,
+    Setting, SettingValue, Shape, ShapeKind, Size, Text, TextAlignment, TextGrowth,
+    point_of_coordinate,
 };
 
 use crate::colour_picker::{self, Alpha};
@@ -50,6 +51,41 @@ pub struct EngramRows<'a> {
     fonts: &'a SystemFonts,
     /// The right edge the rows stay inside; infinite in the panel, which is not that narrow.
     right: f32,
+    /// What a Text without a Wrap Width wraps at.
+    edge: Edge,
+}
+
+/// The edge of what an Engram is drawn in (D108).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Edge {
+    Synapse,
+    Vizlet,
+}
+
+impl Edge {
+    /// Of `engram` in `graph`: the Synapse's if it goes into one there.
+    pub fn of(engram: EngramId, graph: &Graph) -> Edge {
+        let is_it = |node: NodeId| {
+            let kind = graph.node(node).map(|node| &node.kind);
+            matches!(kind, Some(NodeKind::Engram(id)) if *id == engram)
+        };
+        let into_a_synapse = |to: NodeId| {
+            let kind = graph.node(to).map(|node| &node.kind);
+            matches!(kind, Some(NodeKind::Synapse(_)))
+        };
+        let mut wires = graph.wires().iter();
+        match wires.any(|wire| is_it(wire.from.node) && into_a_synapse(wire.to.node)) {
+            true => Edge::Synapse,
+            false => Edge::Vizlet,
+        }
+    }
+
+    fn words(self) -> &'static str {
+        match self {
+            Edge::Synapse => "Synapse edge",
+            Edge::Vizlet => "Vizlet edge",
+        }
+    }
 }
 
 /// The settings that are buttons on the Style row, with what each button says.
@@ -62,7 +98,13 @@ impl EngramRows<'_> {
             id: rows_id(engram, place),
             fonts,
             right: f32::INFINITY,
+            edge: Edge::Vizlet,
         }
+    }
+
+    /// The same rows, of an Engram that is drawn inside `edge`.
+    pub fn inside(self, edge: Edge) -> Self {
+        EngramRows { edge, ..self }
     }
 
     /// The same rows, which stay left of `right`.
@@ -550,7 +592,7 @@ impl EngramRows<'_> {
             text,
             error: error.as_deref(),
         });
-        let words = (name == "WrapWidth" && value <= 0.0).then_some("window edge");
+        let words = (name == "WrapWidth" && value <= 0.0).then_some(self.edge.words());
         let mut numbers = if engram.is_added_value(name) {
             added_numbers(value)
         } else {
@@ -618,7 +660,11 @@ impl EngramRows<'_> {
         let style_row = ("Style", FIELD_GRID_STYLE);
         self.choice_row(ui, style_row, &mut grid.style, styles, switches);
         let sizes = [
-            (GridSize::Fill, "fill", "As big as the Vizlet's window"),
+            (
+                GridSize::Fill,
+                "fill",
+                "As big as the Synapse it goes into, or the Vizlet",
+            ),
             (GridSize::Pixels, "pixels", "As big as its Width and Height"),
         ];
         let size_row = ("Size", FIELD_GRID_SIZE);
@@ -1050,8 +1096,8 @@ const TEXT_WIDTH: f32 = 200.0;
 /// The narrowest they get on a node.
 const SMALLEST_TEXT: f32 = 60.0;
 
-const ALIGN_HELP: &str = "Where the lines sit in the Text's box: as wide as WrapWidth, or the \
-                          window when that is 0, placed by its Kinesis.";
+const ALIGN_HELP: &str = "Where the lines sit in the Text's box: as wide as WrapWidth, or as its \
+                          Synapse when that is 0, placed by its Kinesis.";
 
 /// `engram` as it is before its rows are drawn, for a custom shape, whose formula has lines that
 /// follow the boxes.
@@ -1123,7 +1169,7 @@ fn setting_help(name: &str) -> Option<&'static str> {
     Some(match name {
         "WrapWidth" => {
             "How wide a line gets before its words go on to the next, in logical pixels. 0 wraps at \
-             the window's edge, so words never run off it."
+             the edge of the Synapse it goes into, or of the Vizlet, so words never run off it."
         }
         "Steps" => "How many points the outline has. More are smoother and take longer to draw.",
         "Subdivisions" => "How many fainter lines divide each cell, across and down.",

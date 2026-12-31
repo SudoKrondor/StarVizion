@@ -323,7 +323,7 @@ Nodes are wired left to right: **Device → Synapse → Vizlet**, with **Engrams
 - **Pulling off.** Dragging a plugged piece's name off its slot pulls it off and leaves the slot empty, read as its
   default; let go on another slot or socket, it plugs in there. Right-clicking a slot also takes its piece off. × on a
   Synapse's slot removes the slot.
-- **One "+ Synapse" button** adds an empty Synapse: Vizlet Width, Vizlet Height and the socket.
+- **One "+ Synapse" button** adds an empty Synapse: its size and place, folded, the Vizlet's size and the socket.
 - *Render and editor slice 13d, 2026-12-17 ([D48](DECISIONS.md#d48-the-synapse-node-engram-properties-box-outputs-box-fit-and-pixels)):*
   - **Kind tags.** After each node's title, in small spaced capitals as in Mockup E: DEVICE, SIGNAL (a YouTube
     field, until slice 13a made it PLUGIN), ENGRAM, SYNAPSE,
@@ -472,9 +472,10 @@ The text below describes what slice 3 built; where it differs, the list above ho
   drives has two boxes on a line under it, or on two lines on a narrow node: number boxes with the unit, colour boxes or pickers. A value that follows the node
   is grey. Changed there, it counts in this Synapse only, and the × after Released puts the node's value back. The round button of Position X and Y
   swaps the two. Rotation, angles, bends and offsets keep their one box for how far the button goes.
-- **Vizlet Width and Vizlet Height** (*built 2026-12-25, Refactor slice 6*) are the first two rows under WHEN PRESSED, also without an Engram and with
-  "Filled only" on: the size now, and "used by Rotation, Glow" or "not used". The number is dragged onto an empty row, or its
-  name typed in a formula. Nothing plugs into them. Selected Node has them under VIZLET SIZE.
+- **DRAWING SIZE AND PLACE** (*Refactor slice 47, 2026-12-30, [D108](DECISIONS.md#d108-a-synapse-has-a-drawing-size-of-its-own)*) comes first under WHEN PRESSED, also without an Engram: Synapse Width, Synapse Height, Synapse X and Synapse Y, each with
+  Fit or Pixels, and nine dots for the Anchor. It starts folded and says "(whole Vizlet)", "(changed)" or "(in use)". A Signal dropped on the folded title opens it. Selected Node has it too.
+- **The Vizlet's size** (*Refactor slice 6; one line since slice 47*) is under it, also with "Filled only" on: "Vizlet 600 x 300". What reads a number is in its tip. The number is dragged onto an empty row, or its
+  name typed in a formula. Nothing plugs into it. Selected Node has them under VIZLET SIZE.
 - **Several Signals:** each further one has a line of its own under the row, with its hole and its ×.
 - **Another Signal in its place** (*Refactor slice 38, [D97](DECISIONS.md#d97-a-node-can-be-duplicated-and-a-signal-dropped-on-another-takes-its-place)*)**:** a Signal of the same type dropped on the name of
   one, which gets a frame while it is dragged over, replaces it on every row of the Synapse, and the formula stays.

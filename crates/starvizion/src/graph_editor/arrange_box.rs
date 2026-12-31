@@ -66,7 +66,7 @@ impl Viewer<'_> {
         }
     }
 
-    /// Arranges the copies of the Synapse at `model` in `kind`, so that they fit the window. In a ring they turn as in
+    /// Arranges the copies of the Synapse at `model` in `kind`, so that they fit it. In a ring they turn as in
     /// the first one.
     fn arrange(&mut self, model: NodeId, kind: Kind) {
         let engram = self.copied_engram(model);
@@ -75,7 +75,7 @@ impl Viewer<'_> {
             return;
         };
         let count = when_pressed::buttons_on(synapse).count();
-        let arrangement = many_buttons::fitting(kind, count, &engram, self.window.size);
+        let arrangement = many_buttons::fitting(kind, count, &engram, self.sizes_of(model).synapse);
         self.arrange_as(model, arrangement);
     }
 

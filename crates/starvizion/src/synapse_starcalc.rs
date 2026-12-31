@@ -26,7 +26,7 @@ use crate::synapse_check::{
     PluggedNodes, PluginInput, build_with_copies, engram_fields, engram_takes, formula_messages,
     numbered_name,
 };
-use crate::synapse_rows::{self, NodeOf, PropertyRow, property_rows, set_row_formula};
+use crate::synapse_rows::{self, NodeOf, PropertyRow, area_rows, property_rows, set_row_formula};
 
 /// How far in the lines under an Engram start.
 const INDENT: &str = "  ";
@@ -63,7 +63,8 @@ impl<'a> On<'a> {
     }
 
     pub fn rows(&self, synapse: &Synapse) -> Vec<PropertyRow> {
-        property_rows(synapse, &self.reaching, self.plugged)
+        let rows = property_rows(synapse, &self.reaching, self.plugged);
+        area_rows(synapse).chain(rows).collect()
     }
 
     /// What the Engrams that can be copied go by.
@@ -256,6 +257,8 @@ fn by_name(row: &PropertyRow) -> String {
     let owner = match row.on_node.as_ref().map(|on_node| on_node.of) {
         Some(NodeOf::Kinesis) => "kinesis",
         Some(NodeOf::Glia) => "glia",
+        // WHY: every formula but the four of the size and place reads it by its name alone.
+        Some(NodeOf::Synapse) => return row.field.clone(),
         None => "engram",
     };
     format!("{owner}.{}", row.field)
@@ -730,8 +733,8 @@ pub fn pieces(
     });
     let number = ValueType::Number;
     let vizlet = vec![
-        value(VIZLET_WIDTH, number, "the window's width in pixels"),
-        value(VIZLET_HEIGHT, number, "the window's height in pixels"),
+        value(VIZLET_WIDTH, number, "the Vizlet's width in pixels"),
+        value(VIZLET_HEIGHT, number, "the Vizlet's height in pixels"),
         value("time", number, "seconds since the Vizlet opened"),
         value("deltaTime", number, "seconds since the last picture"),
     ];
@@ -759,6 +762,7 @@ pub fn pieces(
         group("GLIA", of(Some(NodeOf::Glia))),
         group("COPIES", copies(&on.names())),
         group("VIZLET AND TIME", vizlet),
+        group("SYNAPSE", of(Some(NodeOf::Synapse))),
         group("FUNCTIONS", calls(&variable)),
         group("SIGNS", signs()),
     ]
@@ -781,7 +785,10 @@ fn property(row: &PropertyRow, on: &On) -> Piece {
     let name = by_name(row);
     Piece {
         label: row.field.clone(),
-        hint: format!("{line}\nInside a formula: {name}"),
+        hint: match row.is_area() {
+            true => format!("{line}\nInside a formula: {name}, in pixels, as it is drawn"),
+            false => format!("{line}\nInside a formula: {name}"),
+        },
         value_type: Some(row.value_type),
         inside: (row.field != FIELD_CANVAS).then_some(name),
         alone: Some(line),
@@ -808,10 +815,10 @@ fn copies(names: &[String]) -> Vec<Piece> {
     let offsets = [
         (
             multiplier::OFFSET_X,
-            "column, columns, VizletWidth",
+            "column, columns, SynapseWidth",
             "across",
         ),
-        (multiplier::OFFSET_Y, "row, rows, VizletHeight", "down"),
+        (multiplier::OFFSET_Y, "row, rows, SynapseHeight", "down"),
     ];
     let offsets = offsets.map(|(name, spread, way)| {
         let hint = format!("{name}: moves each copy {way}, in pixels");

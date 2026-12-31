@@ -224,7 +224,7 @@ fn explained(group: Section) -> &'static str {
         }
         Section::OuterGlow => {
             "A soft light around the outside of each Engram and each letter; size in pixels. Amount 0 is \
-             off, 100% the strongest. It is cut off at the window's edge. In a chain of Synapses the \
+             off, 100% the strongest. It is cut off at the edge of the Synapse. In a chain of Synapses the \
              Glia nearest the Vizlet counts."
         }
         Section::InnerGlow => {

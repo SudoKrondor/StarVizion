@@ -3517,6 +3517,7 @@ mod tests {
         let before = picture(&bench);
         let own_size = bench.app.library.vizlet(id).unwrap().window.size;
         let editor = synapse_editor::editor_id(id, node);
+        assert!(bench.has_text(synapse_preview::TRY_A_SIZE));
         let width = on_screen(&bench, synapse_preview::side_id(editor, "W"));
         // WHY: left of the middle, which is close to the arrows.
         click_at(&mut bench, width - vec2(12.0, 0.0));
@@ -3891,6 +3892,40 @@ mod tests {
         assert_eq!(now(&bench), placed);
         bench.restart();
         assert_eq!(now(&bench), placed);
+    }
+
+    #[test]
+    fn a_synapses_size_is_one_undo_and_lasts_through_a_restart() {
+        let mut bench = Bench::new("synapse-area");
+        let (id, _, node) = a_synapse_in_its_tab(&mut bench);
+        let title = row_of_the_node(&bench, "DRAWING SIZE AND PLACE (whole Vizlet)");
+        click_at(&mut bench, title);
+        bench.frame(Vec::new());
+        let now = |bench: &Bench| {
+            let library = &bench.app.library;
+            let graph = &library.vizlet(id).unwrap().graph;
+            crate::synapse_rows::synapse_at(graph, library, node).unwrap()
+        };
+        let whole = now(&bench);
+        let row = row_of_the_node(&bench, "Synapse Width");
+        let boxes =
+            (bench.texts.iter()).filter(|(text, at)| text == "100" && (at.y - row.y).abs() < 6.0);
+        let number = boxes.min_by(|a, b| a.1.x.total_cmp(&b.1.x)).unwrap().1;
+        click_at(&mut bench, number);
+        bench.frame(vec![Event::Text("40".to_owned())]);
+        bench.press(Modifiers::NONE, Key::Enter);
+        let narrow = now(&bench);
+        assert_eq!(narrow.area.width.value, 0.4);
+        let size = bench.app.library.vizlet(id).unwrap().window.size;
+        let drawn = bench.app.runtime.area(id, node).unwrap();
+        assert!((drawn.size.width - f64::from(size.width()) * 0.4).abs() < 1e-3);
+
+        bench.undo();
+        assert_eq!(now(&bench), whole);
+        bench.press(Modifiers::COMMAND, Key::Y);
+        assert_eq!(now(&bench), narrow);
+        bench.restart();
+        assert_eq!(now(&bench), narrow);
     }
 
     #[test]

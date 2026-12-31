@@ -32,7 +32,10 @@ mod synapse;
 
 pub use color::Color;
 pub use compile::{CompiledExpr, Expect, compile};
-pub use context::{Context, PRESSED, VIZLET_HEIGHT, VIZLET_WIDTH, ValueType, VizletSize};
+pub use context::{
+    AreaPart, Context, PRESSED, SYNAPSE_HEIGHT, SYNAPSE_WIDTH, SYNAPSE_X, SYNAPSE_Y, SynapseArea,
+    VIZLET_HEIGHT, VIZLET_WIDTH, ValueType, VizletSize,
+};
 pub use copies::{
     CopiesError, CopiesErrorKind, CopyBlock, CopyCount, MOST_COPIES, copy_blocks, rename_copied,
     rename_in_copies,
@@ -49,4 +52,4 @@ pub use rename::{rename_fields, rename_names};
 pub use shape_formula::{
     Outline, ShapeError, ShapeErrorKind, ShapeFailure, ShapeFormula, ShapeLine, shape_lines,
 };
-pub use synapse::{Clock, CompiledSynapse, CopyOf, CopyTarget, SynapseBuilder, SynapseState};
+pub use synapse::{Clock, CompiledSynapse, CopyOf, CopyTarget, Room, SynapseBuilder, SynapseState};

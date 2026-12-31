@@ -10,6 +10,7 @@ use starvizion_model::{Engram, Synapse, Units, WindowSize};
 
 use crate::arrangement::{Arrangement, Kind};
 use crate::button_blocks::{Block, Blocks, Placed, Turned, angle_around, in_pixels, in_units};
+use crate::synapse_area::Sizes;
 use crate::{many_buttons, multiplier};
 
 /// Why nothing is changed while the copies are off.
@@ -55,9 +56,11 @@ pub enum Change {
     Arrange(Arrangement, [f64; 2]),
 }
 
-/// The buttons called `names` of `synapse`, in a window of `size`; `None` if it draws no copy for each.
-pub fn read(synapse: &Synapse, names: &[&str], size: WindowSize) -> Option<Buttons> {
-    let blocks = Blocks::read(&synapse.copies.text);
+/// The buttons called `names` of `synapse`, in these `sizes`; `None` if it draws no copy for each.
+pub fn read(synapse: &Synapse, names: &[&str], sizes: impl Into<Sizes>) -> Option<Buttons> {
+    let sizes = sizes.into();
+    let size = sizes.synapse;
+    let blocks = Blocks::read_in(&synapse.copies.text, sizes);
     if blocks.blocks.is_empty() {
         return None;
     }
@@ -104,8 +107,9 @@ fn units(blocks: &Blocks) -> Units {
 
 /// The middle of the buttons called `names`, from the leftmost to the rightmost and from the top one to the bottom
 /// one, in pixels.
-pub fn middle(synapse: &Synapse, names: &[&str], size: WindowSize) -> [f64; 2] {
-    let Some(buttons) = read(synapse, names, size) else {
+pub fn middle(synapse: &Synapse, names: &[&str], sizes: Sizes) -> [f64; 2] {
+    let size = sizes.synapse;
+    let Some(buttons) = read(synapse, names, sizes) else {
         return [0.0; 2];
     };
     let places = buttons.copies.iter().filter_map(|copy| copy.place.ok());
@@ -125,7 +129,7 @@ pub fn middle(synapse: &Synapse, names: &[&str], size: WindowSize) -> [f64; 2] {
     })
 }
 
-/// `kind` for `count` of the buttons, with the largest of their `engrams`, so that they fit a window of `size`.
+/// `kind` for `count` of the buttons, with the largest of their `engrams`, so that they fit a Synapse of `size`.
 pub fn fitting(kind: Kind, count: usize, engrams: &[&Engram], size: WindowSize) -> Arrangement {
     let drawn = engrams
         .iter()
@@ -134,10 +138,12 @@ pub fn fitting(kind: Kind, count: usize, engrams: &[&Engram], size: WindowSize) 
     kind.fitting(count, largest.unwrap_or_default(), size)
 }
 
-/// Puts the places of all the buttons of `synapse` in `units`, where they are in a window of `size`. In Fit they go
-/// along when the window is resized. The user's own offsets stay as they are.
-pub fn set_units(synapse: &mut Synapse, units: Units, size: WindowSize) {
-    let mut blocks = Blocks::read(&synapse.copies.text);
+/// Puts the places of all the buttons of `synapse` in `units`, where they are in these `sizes`. In Fit they go
+/// along when the Synapse is resized. The user's own offsets stay as they are.
+pub fn set_units(synapse: &mut Synapse, units: Units, sizes: impl Into<Sizes>) {
+    let sizes = sizes.into();
+    let size = sizes.synapse;
+    let mut blocks = Blocks::read_in(&synapse.copies.text, sizes);
     let before = blocks.blocks.clone();
     for block in &mut blocks.blocks {
         block.settle(units, size);
@@ -147,8 +153,8 @@ pub fn set_units(synapse: &mut Synapse, units: Units, size: WindowSize) {
     }
 }
 
-/// Changes the buttons called `names` of `synapse`, whose Engrams plugged straight in are `engrams`, in a window of
-/// `size`.
+/// Changes the buttons called `names` of `synapse`, whose Engrams plugged straight in are `engrams`, in these
+/// `sizes`.
 ///
 /// # Errors
 ///
@@ -157,12 +163,14 @@ pub fn change(
     synapse: &mut Synapse,
     names: &[&str],
     change: &Change,
-    (engrams, size): (&[&Engram], WindowSize),
+    (engrams, sizes): (&[&Engram], impl Into<Sizes>),
 ) -> Result<(), String> {
+    let sizes = sizes.into();
+    let size = sizes.synapse;
     if !synapse.copies.on {
         return Err(OFF.to_owned());
     }
-    let mut blocks = Blocks::read(&synapse.copies.text);
+    let mut blocks = Blocks::read_in(&synapse.copies.text, sizes);
     let units = units(&blocks);
     let mut copies = Vec::with_capacity(names.len());
     for name in names {
@@ -461,7 +469,7 @@ mod tests {
         let mut synapse = four();
         let ring = places(&synapse);
         let picked = ["A", "B"];
-        let middle = middle(&synapse, &picked, window());
+        let middle = middle(&synapse, &picked, window().into());
         assert_eq!(middle, [60.0, -60.0]);
         let row = Arrangement::Row { spacing: 40.0 };
         changed(&mut synapse, &picked, Change::Arrange(row, middle)).unwrap();
@@ -492,7 +500,7 @@ mod tests {
             synapse
                 .copies
                 .text
-                .contains("VizletWidth / 2 * pick(copy, 0, 0.5, 0, -0.8)")
+                .contains("SynapseWidth / 2 * pick(copy, 0, 0.5, 0, -0.8)")
         );
         set_units(&mut synapse, Units::Pixels, window());
         assert_eq!(places(&synapse)[1], [75.0, 0.0]);
@@ -545,5 +553,26 @@ mod tests {
         own_place(&mut synapse);
         let buttons = read(&synapse, &NAMES, window()).unwrap();
         assert!(buttons.copies.iter().all(|copy| copy.place.is_err()));
+    }
+
+    #[test]
+    fn in_a_synapse_smaller_than_its_vizlet_the_buttons_are_placed_in_that() {
+        let sizes = Sizes {
+            vizlet: window(),
+            synapse: WindowSize::new(150.0, 150.0).unwrap(),
+        };
+        let mut synapse = Synapse::new("Keys");
+        let [capsule, triangle] = engrams();
+        let engrams = [&capsule, &triangle];
+        many_buttons::write(&mut synapse, &NAMES, &engrams, sizes).unwrap();
+        for copy in read(&synapse, &NAMES, sizes).unwrap().copies {
+            let [x, y] = copy.place.unwrap();
+            assert!(x.abs() <= 75.0 && y.abs() <= 75.0, "{x}, {y}");
+        }
+        let right = Change::Places(vec![[75.0, 0.0]]);
+        change(&mut synapse, &["A"], &right, (&engrams, sizes)).unwrap();
+        set_units(&mut synapse, Units::Fit, sizes);
+        let text = &synapse.copies.text;
+        assert!(text.contains("SynapseWidth / 2 * pick(copy, 1, "), "{text}");
     }
 }

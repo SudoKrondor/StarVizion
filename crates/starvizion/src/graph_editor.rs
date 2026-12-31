@@ -78,6 +78,7 @@ use starvizion_starcalc::VizletSize;
 use crate::device_names::DeviceNames;
 use crate::devices::Devices;
 use crate::editor_tab::EditorTab;
+use crate::engram_rows::Edge;
 use crate::fonts::SystemFonts;
 use crate::graph_view::{
     self, DropEdit, GraphNode, Kind, NameOf, Nib, Piece, PinRole, Source, Tint, Unwire,
@@ -90,6 +91,7 @@ use crate::plugins::{self, Plugins};
 use crate::runtime::Runtime;
 use crate::signal_table::SignalTable;
 use crate::starcalc_area;
+use crate::synapse_area::Sizes;
 use crate::synapse_check::CheckCache;
 use crate::synapse_rows;
 use crate::vizlet_windows::Readout;
@@ -1268,7 +1270,8 @@ impl Tabs<'_> {
         };
         let editor = self.engram_editors.entry(id).or_default();
         let mut engram = before.clone();
-        let renumbered = editor.show(ui, &mut engram, self.fonts);
+        let edge = Edge::of(id, &document.vizlet.graph);
+        let renumbered = editor.show(ui, (&mut engram, edge), self.fonts);
         if engram == before {
             return;
         }
@@ -1845,7 +1848,8 @@ fn edit_node(
             };
             let mut engram = before.clone();
             let used_by = node_panel::fed_by(graph, node, library);
-            node_panel::engram(ui, &mut engram, &used_by, fonts);
+            let edge = Edge::of(*item, graph);
+            node_panel::engram(ui, &mut engram, (&used_by, edge), fonts);
             (engram != *before).then_some(Item::Engram(engram))
         }
         NodeKind::Kinesis(item) => {
@@ -2460,6 +2464,15 @@ impl Viewer<'_> {
         synapse_rows::vizlet_size(self.window.size)
     }
 
+    /// How large the Synapse at `model` is, as it is drawn now, and the Vizlet.
+    fn sizes_of(&self, model: NodeId) -> Sizes {
+        let vizlet = self.window.size;
+        match synapse_at(self.graph, self.library, model) {
+            Some(synapse) => Sizes::of(synapse, vizlet, self.runtime.area(self.vizlet, model)),
+            None => vizlet.into(),
+        }
+    }
+
     /// The id of the piece or name field at `field`: the same every frame, and apart from
     /// another graph's.
     fn id(&self, what: &str, field: NameField) -> Id {
@@ -2902,7 +2915,8 @@ impl Viewer<'_> {
             let rows: Vec<&str> = view
                 .rows
                 .iter()
-                .filter(|row| row.row.list.is_none())
+                // WHY: what it draws is the likelier wish than its own size and place.
+                .filter(|row| row.row.list.is_none() && !row.row.is_area())
                 .take(3)
                 .map(|row| row.row.label.as_str())
                 .collect();
@@ -5613,8 +5627,9 @@ mod tests {
                 .as_ref()
                 .unwrap()
                 .rows
-                .is_empty(),
-            "no Engram, no properties box"
+                .iter()
+                .all(|row| row.row.is_area()),
+            "no Engram, so only its own size and place"
         );
 
         plug_engram(&mut bench, xy);
@@ -7204,31 +7219,33 @@ mod tests {
 
     /// The "Synapse properties" heading of the Synapse at `node`, above WHEN PRESSED if that is there.
     fn heading_of(bench: &Bench, node: NodeId) -> Pos2 {
-        let (_, first) = size_rects(bench, node, "VizletWidth");
+        let title = engram_node::section_id(bench.document.vizlet.id(), node, Section::Area);
+        let title = bench.context.read_response(title).expect("the title");
+        let first = bench.document.view.to_screen() * title.rect;
         let snarl = &bench.document.snarl;
         let mut nodes = snarl.node_ids();
         let shown = nodes.find(|(_, shown)| shown.source == Source::Node(node));
         let button = shown.and_then(|(id, shown)| when_pressed_box::pin(shown, id));
         let Some(button) = button else {
-            return pos2(first.center().x, first.top() - 8.0);
+            return pos2(first.center().x, first.top() - 16.0);
         };
         // WHY: the group's own title is between the heading and the button's row.
         let over = 42.0 * bench.document.view.to_screen().scaling;
         pos2(first.center().x, bench.row_rect(button).top() - over)
     }
 
-    /// The number on the row of the Vizlet size `name` on the Synapse at `node`, and the row.
+    /// The number of the Vizlet size `name` on the Synapse at `node`, and the line both are on.
     fn size_rects(bench: &Bench, node: NodeId, name: &str) -> (Rect, Rect) {
-        let id = Id::unique(("vizlet_size", bench.document.vizlet.id(), node, name));
+        let id = |name| Id::unique(("vizlet_size", bench.document.vizlet.id(), node, name));
         let rect = |id| {
             let response = bench.context.read_response(id);
-            bench.document.view.to_screen() * response.expect("the row was drawn").rect
+            bench.document.view.to_screen() * response.expect("the line was drawn").rect
         };
-        (rect(id), rect(id.with("row")))
+        (rect(id(name)), rect(id("row")))
     }
 
     /// Where `words` was last drawn on screen, on top of all else, if it was.
-    fn words_at(bench: &mut Bench, words: &str) -> Option<Pos2> {
+    pub(super) fn words_at(bench: &mut Bench, words: &str) -> Option<Pos2> {
         let (_, output) = bench.frame_as(Vec::new(), |_| {});
         let shapes = output.shapes.iter().rev();
         shapes
@@ -7375,7 +7392,10 @@ mod tests {
             modifiers: Modifiers::NONE,
         }]);
         let reason = edits.refused.expect("refused, with the reason");
-        assert!(reason.starts_with("Vizlet Height is only read"), "{reason}");
+        assert!(
+            reason.starts_with("The Vizlet's size is only read"),
+            "{reason}"
+        );
         assert!(synapse(&bench, xy).inputs().is_empty());
     }
 
@@ -7435,8 +7455,7 @@ mod tests {
         let [xy, _, _, _] = bench_nodes(&bench);
         plug_engram(&mut bench, xy);
         clear_around(&mut bench, xy);
-        // WHY: with every other row hidden, Vizlet Width is most of the node, and where a Signal
-        // is likely let go.
+        // WHY: with every other row hidden, the Vizlet's size is where a Signal is likely let go.
         let size = size_rects(&bench, xy, "VizletWidth").1.right_center() - vec2(4.0, 0.0);
         for at in [heading_of(&bench, xy), size] {
             bench.show_rows(xy, RowsView::Filled);

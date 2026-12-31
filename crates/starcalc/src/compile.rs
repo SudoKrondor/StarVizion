@@ -55,6 +55,13 @@ impl CompiledExpr {
         self.root.reads(Variable::Input(index))
     }
 
+    /// Whether it reads the Synapse's own size or place, itself or through one of the locals of `context`.
+    pub(crate) fn is_after_area(&self, context: &Context) -> bool {
+        let reads =
+            |node: &Node| matches!(node, Node::Variable(read) if context.is_after_area(*read));
+        self.root.any(&reads)
+    }
+
     /// Evaluates the expression against `frame`. The value has [`CompiledExpr::result_type`]'s
     /// type. Its `smooth()`, `rising()` and `spin()` calls read and update `memory`; a call in a branch that
     /// is not taken leaves its slot as it was. Text it builds with `+` or `format()` is written
@@ -306,8 +313,9 @@ impl Checker<'_> {
     fn name(&self, name: String, span: Span) -> Checked {
         let number = |variable| Ok((Node::Variable(variable), ValueType::Number));
         if self.context.is_synapse()
-            && let Some(variable) = context::vizlet_variable(&name)
+            && let Some(variable) = context::size_variable(&name)
         {
+            self.check_no_circle(variable, &name, span)?;
             return number(variable);
         }
         if self.context.is_shape() && name == "t" {
@@ -363,6 +371,7 @@ impl Checker<'_> {
             ));
         }
         if let Some((variable, value_type)) = self.context.find(&name) {
+            self.check_no_circle(variable, &name, span)?;
             return Ok((Node::Variable(variable), value_type));
         }
         // WHY: an input or a Variable called `Solid` comes first (Refactor 7b).
@@ -382,6 +391,21 @@ impl Checker<'_> {
             None => CompileErrorKind::UnknownName(name),
         };
         Err(CompileError::new(kind, span))
+    }
+
+    /// Refuses `variable`, called `name`, in a formula of the Synapse's own size and place that it is worked out
+    /// from.
+    fn check_no_circle(
+        &self,
+        variable: Variable,
+        name: &str,
+        span: Span,
+    ) -> Result<(), CompileError> {
+        if self.context.is_area() && self.context.is_after_area(variable) {
+            let kind = CompileErrorKind::AreaReadsItself(name.to_owned());
+            return Err(CompileError::new(kind, span));
+        }
+        Ok(())
     }
 
     /// `engram.<name>`, `kinesis.<name>` or `glia.<name>`: a value the slot's Engram, the Kinesis or
@@ -743,6 +767,8 @@ mod tests {
             ("deltaTime", Number),
             ("VizletWidth", Number),
             ("VizletHeight", Number),
+            ("SynapseWidth", Number),
+            ("SynapseY", Number),
             ("wheel", Number),
             ("fire", Boolean),
             ("tint", Color),

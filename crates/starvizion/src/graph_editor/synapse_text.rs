@@ -93,7 +93,9 @@ impl SynapseText {
             .show(ui, |ui| {
                 self.tabs(ui, has_buttons);
                 if self.tab == Tab::Buttons {
-                    let view = buttons_tab::View::of((document, node), library, is_pressed);
+                    let drawn = previewed.area(document.vizlet.id(), node);
+                    let on = (&*document, node);
+                    let view = buttons_tab::View::of(on, library, drawn, is_pressed);
                     change = view.and_then(|view| self.buttons.show(ui, editor, &view));
                     return (false, None);
                 }

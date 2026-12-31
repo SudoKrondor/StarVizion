@@ -11,6 +11,9 @@
 //! With a blend mode each Engram goes into a picture of its own first, with its shadow and all its effects, and
 //! that is mixed with what the window has by then. So it never mixes with what is behind the window.
 //!
+//! What is in a Synapse smaller than its Vizlet goes into such a picture too, and only what of that is inside the
+//! Synapse goes on into the window (D108).
+//!
 //! [`paint_picture`](crate::vizlet_windows::paint_picture) puts a [`Mark`] before each part of a drawing that
 //! has any; [`split`] finds them again among what egui made of the shapes. A window in which nothing has
 //! makes no picture and draws as if none of this were here.
@@ -32,11 +35,12 @@ use eframe::egui_glow::{self, ShaderVersion};
 use eframe::glow::{self, HasContext as _, PixelPackData, PixelUnpackData};
 
 use starvizion_model::{BlendMode, Rgba};
+use starvizion_render::Cut;
 
 use crate::vizlet_picture::{Glow, InnerGlow, SoftEffects};
 
 /// A place among a window's shapes, and what comes after it.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Mark {
     /// Drawings that share these.
     Begin(SoftEffects),
@@ -50,9 +54,15 @@ pub enum Mark {
     Drawing,
     /// Drawings without any.
     End,
-    /// One Engram that is mixed with what is behind it, with its shadow, up to [`Mark::Blended`].
-    Blend(BlendMode),
-    Blended,
+    /// Drawings with their shadows that go into a picture of their own first, up to [`Mark::Together`]: one Engram
+    /// that is mixed with what is behind it, or all of a Synapse smaller than its Vizlet.
+    Apart {
+        mode: BlendMode,
+        /// What of the picture is shown, in parts of the window: 0 to 1 from its top left corner.
+        // WHY: the mark is moved and enlarged with all that is painted, and its box says how.
+        cut: Option<Cut>,
+    },
+    Together,
 }
 
 /// The shape that says what comes after it. `window` is all of the window.
@@ -69,16 +79,19 @@ pub fn mark(window: Rect, mark: Mark) -> Shape {
 #[derive(Debug)]
 pub struct Run<'a> {
     pub soft: Option<SoftEffects>,
-    /// The Engram it is a part of, if that is mixed with what is behind it.
-    pub blended: Option<Blended>,
+    /// The picture of its own that it goes into first, if it does.
+    pub apart: Option<Apart>,
     /// Back to front: with a glow each Engram by itself, else all of them as one.
     pub drawings: Vec<Drawing<'a>>,
 }
 
-/// An Engram that is mixed with what is behind it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Blended {
+/// Drawings that go into a picture of their own first.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Apart {
+    /// How that picture is mixed with what is behind it.
     pub mode: BlendMode,
+    /// What of it is shown, in the points of the window.
+    cut: Option<Cut>,
     /// Which of the window's it is, from the back: its shadow and its drawing are two runs.
     nth: usize,
 }
@@ -115,36 +128,48 @@ impl<'a> Drawing<'a> {
     }
 }
 
+/// The mark `primitive` is, with the box it was painted in.
+fn mark_of(primitive: &ClippedPrimitive) -> Option<(Rect, &Mark)> {
+    match &primitive.primitive {
+        Primitive::Callback(callback) => {
+            let mark = callback.callback.downcast_ref::<Mark>()?;
+            Some((callback.rect, mark))
+        }
+        Primitive::Mesh(_) => None,
+    }
+}
+
 /// What a window draws, back to front, cut at the marks. `None` if there are none.
 pub fn split(primitives: &[ClippedPrimitive]) -> Option<Vec<Run<'_>>> {
-    let mark_of = |primitive: &ClippedPrimitive| match &primitive.primitive {
-        Primitive::Callback(callback) => callback.callback.downcast_ref::<Mark>().copied(),
-        Primitive::Mesh(_) => None,
-    };
     let marks = primitives.iter().enumerate();
     let marks = marks.filter_map(|(at, primitive)| Some((at, mark_of(primitive)?)));
-    let marks: Vec<(usize, Mark)> = marks.collect();
+    let marks: Vec<(usize, (Rect, &Mark))> = marks.collect();
     let (first, _) = marks.first()?;
     let mut runs = vec![Run {
         soft: None,
-        blended: None,
+        apart: None,
         drawings: vec![Drawing::without_glows(&primitives[..*first])],
     }];
-    let mut blended = None;
-    let mut engrams = 0;
+    let mut apart = None;
+    let mut pictures = 0;
     let ends = marks.iter().skip(1).map(|(at, _)| *at);
-    for (&(at, mark), end) in marks.iter().zip(ends.chain([primitives.len()])) {
+    for (&(at, (window, mark)), end) in marks.iter().zip(ends.chain([primitives.len()])) {
         let part = &primitives[at + 1..end];
         let soft = match mark {
-            Mark::Begin(soft) => Some(soft),
+            Mark::Begin(soft) => Some(*soft),
             Mark::End => None,
-            Mark::Blend(mode) => {
-                blended = Some(Blended { mode, nth: engrams });
-                engrams += 1;
+            Mark::Apart { mode, cut } => {
+                let placed = |corner: Pos2| window.min + corner.to_vec2() * window.size();
+                apart = Some(Apart {
+                    mode: *mode,
+                    cut: cut.as_ref().map(|cut| cut.moved(placed)),
+                    nth: pictures,
+                });
+                pictures += 1;
                 None
             }
-            Mark::Blended => {
-                blended = None;
+            Mark::Together => {
+                apart = None;
                 None
             }
             Mark::Silhouette { .. } | Mark::Inside | Mark::Drawing => {
@@ -155,7 +180,7 @@ pub fn split(primitives: &[ClippedPrimitive]) -> Option<Vec<Run<'_>>> {
         };
         runs.push(Run {
             soft,
-            blended,
+            apart: apart.clone(),
             drawings: vec![Drawing::without_glows(part)],
         });
     }
@@ -167,8 +192,8 @@ pub fn split(primitives: &[ClippedPrimitive]) -> Option<Vec<Run<'_>>> {
 }
 
 /// Puts the `part` of an Engram that comes after `mark` where it belongs.
-fn put<'a>(drawings: &mut Vec<Drawing<'a>>, mark: Mark, part: &'a [ClippedPrimitive]) {
-    if let Mark::Silhouette { opacity } = mark {
+fn put<'a>(drawings: &mut Vec<Drawing<'a>>, mark: &Mark, part: &'a [ClippedPrimitive]) {
+    if let &Mark::Silhouette { opacity } = mark {
         drawings.push(Drawing {
             opacity,
             silhouette: part,
@@ -267,8 +292,13 @@ impl Effects {
             Effects::Ready(effects) => effects.draw_all(painter, runs, pixels_per_point),
             // WHY: a drawing without its effects beats none at all.
             Effects::NotNeeded | Effects::Failed => {
-                for drawing in runs.iter().flat_map(|run| &run.drawings) {
-                    painter.paint_primitives(size, pixels_per_point, drawing.shapes);
+                for run in runs {
+                    let cut = run.apart.as_ref().and_then(|apart| apart.cut.as_ref());
+                    for drawing in &run.drawings {
+                        let shapes = cut.map(|cut| cut_at(drawing.shapes, cut.bounds()));
+                        let shapes = shapes.as_deref().unwrap_or(drawing.shapes);
+                        painter.paint_primitives(size, pixels_per_point, shapes);
+                    }
                 }
             }
         }
@@ -309,6 +339,15 @@ impl Effects {
             effects.destroy();
         }
     }
+}
+
+/// `shapes` that stop at the edges of `bounds`.
+fn cut_at(shapes: &[ClippedPrimitive], bounds: Rect) -> Vec<ClippedPrimitive> {
+    let mut shapes = shapes.to_vec();
+    for shape in &mut shapes {
+        shape.clip_rect = shape.clip_rect.intersect(bounds);
+    }
+    shapes
 }
 
 /// A picture to draw into in place of a window, and to read back. As in [`GpuEffects`], every method needs the
@@ -378,8 +417,8 @@ pub struct Needs {
     edges: bool,
     /// For drawings with glows that fade or blur together after that.
     together: bool,
-    /// For an Engram that is mixed with what is behind it.
-    blend: bool,
+    /// For drawings that go into a picture of their own first.
+    apart: bool,
 }
 
 impl Needs {
@@ -389,19 +428,19 @@ impl Needs {
             glows: soft.has_glows(),
             edges: soft.inner_glow.is_some() || soft.edge_fade.is_some(),
             together: soft.has_glows() && softened,
-            blend: soft.blend != BlendMode::Normal,
+            apart: soft.blend != BlendMode::Normal,
         }
     }
 
     /// `None` for one that is drawn without them.
     fn of_run(run: &Run) -> Option<Needs> {
-        let blend = Needs {
-            blend: true,
+        let of_apart = Needs {
+            apart: true,
             ..Needs::default()
         };
         let soft = run.soft.as_ref().map(Needs::of);
-        let blend = run.blended.map(|_| blend);
-        soft.into_iter().chain(blend).reduce(Needs::and)
+        let apart = run.apart.as_ref().map(|_| of_apart);
+        soft.into_iter().chain(apart).reduce(Needs::and)
     }
 
     pub fn and(self, other: Needs) -> Needs {
@@ -409,7 +448,7 @@ impl Needs {
             glows: self.glows || other.glows,
             edges: self.edges || other.edges,
             together: self.together || other.together,
-            blend: self.blend || other.blend,
+            apart: self.apart || other.apart,
         }
     }
 }
@@ -458,6 +497,28 @@ impl Blur {
 struct Region([i32; 4]);
 
 impl Region {
+    /// The pixels in the upright box `bounds` of a window `size` pixels large, rounded as egui's painter rounds
+    /// what it cuts at.
+    fn of_box(bounds: Rect, size: [i32; 2], scale: f32) -> Region {
+        let bounds = (bounds * scale).round();
+        // WHY: casting a float that is too large gives the largest number there is, which is cut here.
+        let [across, down] = [0, 1].map(|side| move |at: f32| (at as i32).clamp(0, size[side]));
+        Region([
+            across(bounds.left()),
+            size[1] - down(bounds.bottom()),
+            across(bounds.right()),
+            size[1] - down(bounds.top()),
+        ])
+    }
+
+    /// What both have; `None` for no pixel at all.
+    fn within(self, Region(other): Region) -> Option<Region> {
+        let Region([left, bottom, right, top]) = self;
+        let (left, bottom) = (left.max(other[0]), bottom.max(other[1]));
+        let (right, top) = (right.min(other[2]), top.min(other[3]));
+        (left < right && bottom < top).then_some(Region([left, bottom, right, top]))
+    }
+
     /// The part of a window of `size` pixels that `primitives` touch; `None` if it is nothing.
     fn drawn(primitives: &[ClippedPrimitive], size: [i32; 2], scale: f32) -> Option<Region> {
         let mut bounds = Rect::NOTHING;
@@ -616,9 +677,10 @@ struct Objects {
     // For what `Needs::together` says only.
     under: Option<glow::Program>,
     together: Option<Together>,
-    // For what `Needs::blend` says only.
+    // For what `Needs::apart` says only.
     glass: Option<glow::Program>,
-    /// An Engram with its shadow and its light before it is mixed with what is behind it.
+    side: Option<glow::Program>,
+    /// Drawings with their shadows and their light before they are cut and mixed with what is behind them.
     alone: Option<Picture>,
 }
 
@@ -692,8 +754,9 @@ impl GpuEffects {
                 light_beneath: picture(gl, aligned)?,
             });
         }
-        if self.needs.blend {
+        if self.needs.apart {
             objects.glass = Some(program(gl, GLASS)?);
+            objects.side = Some(program(gl, SIDE)?);
             objects.alone = Some(picture(gl, aligned)?);
         }
         Ok(())
@@ -702,9 +765,9 @@ impl GpuEffects {
     /// Draws `runs`, back to front, into the window, each with its effects. `scale` is how many pixels a point
     /// has.
     fn draw_all(&self, painter: &mut egui_glow::Painter, runs: &[Run], scale: f32) {
-        for runs in runs.chunk_by(|one, next| one.blended == next.blended) {
-            match runs[0].blended {
-                Some(blended) => self.draw_blended(painter, runs, blended.mode, scale),
+        for runs in runs.chunk_by(|one, next| one.apart == next.apart) {
+            match &runs[0].apart {
+                Some(apart) => self.draw_apart(painter, runs, apart, scale),
                 None => self.draw_runs(painter, runs, scale),
             }
         }
@@ -722,12 +785,12 @@ impl GpuEffects {
         }
     }
 
-    /// Draws `runs`, all of one Engram, mixed as `mode` says with what is there.
-    fn draw_blended(
+    /// Draws `runs`, all of them in `apart`, cut and mixed with what is there as that says.
+    fn draw_apart(
         &self,
         painter: &mut egui_glow::Painter,
         runs: &[Run],
-        mode: BlendMode,
+        apart: &Apart,
         scale: f32,
     ) {
         let touched = runs.iter().filter_map(|run| self.touched(run, scale));
@@ -735,16 +798,52 @@ impl GpuEffects {
             return;
         };
         let Some(alone) = &self.objects.alone else {
-            debug_assert!(false, "made without what a blend mode needs");
+            debug_assert!(false, "made without what a picture apart needs");
+            return;
+        };
+        let bounds = (apart.cut.as_ref()).map(|cut| self.shown_of(cut, scale));
+        let Some(shown) = bounds.map_or(Some(region), |bounds| region.within(bounds)) else {
             return;
         };
         self.clear(alone, region);
         let window = self.onto.replace(Some(alone.framebuffer));
         self.draw_runs(painter, runs, scale);
         self.onto.set(window);
-        self.target_window(region);
-        self.mix(mode);
+        if let Some(cut) = apart.cut.as_ref().filter(|cut| cut.upright().is_none()) {
+            self.target(alone, shown);
+            self.cut_sides(cut, scale);
+        }
+        self.target_window(shown);
+        self.mix(apart.mode);
         self.leave();
+    }
+
+    /// The pixels of the window that `cut` may leave something in.
+    fn shown_of(&self, cut: &Cut, scale: f32) -> Region {
+        let size = self.size.map(|side| side as i32);
+        match cut.upright() {
+            Some(upright) => Region::of_box(upright, size, scale),
+            // WHY: a pixel more, as `cut_sides` leaves half of one along each side.
+            None => Region::of_box(cut.bounds().expand(1.0 / scale), size, scale),
+        }
+    }
+
+    /// Takes what is outside of `cut` off the target, a picture as large as the window.
+    fn cut_sides(&self, cut: &Cut, scale: f32) {
+        let height = self.size[1] as f32;
+        for (from, to) in cut.sides() {
+            let along = (to - from).normalized();
+            // How many pixels a point is inside of this side: across * x + up * y + from_start, counted from the
+            // bottom left as OpenGL counts.
+            let (across, up) = (-along.y, -along.x);
+            let start = from * scale;
+            let from_start = -(across * start.x + up * (height - start.y));
+            self.pass(self.objects.side, &[], |gl, at| {
+                // SAFETY: as in `make`.
+                unsafe { gl.uniform_3_f32(at("side").as_ref(), across, up, from_start) }
+                blend_keep(gl);
+            });
+        }
     }
 
     /// The part of the window `run` touches with its light and its blur; `None` if it is nothing.
@@ -758,7 +857,7 @@ impl GpuEffects {
         Some(drawn.reduce(Region::with)?.grown(reach, size))
     }
 
-    /// Mixes the Engram drawn alone with what the target has, both premultiplied. No colour gets above its alpha, so
+    /// Mixes what was drawn alone with what the target has, both premultiplied. No colour gets above its alpha, so
     /// what is behind the window gets no brighter.
     fn mix(&self, mode: BlendMode) {
         let Some(alone) = &self.objects.alone else {
@@ -1172,6 +1271,7 @@ impl GpuEffects {
                 objects.fade,
                 objects.under,
                 objects.glass,
+                objects.side,
             ] {
                 program.inspect(|&program| gl.delete_program(program));
             }
@@ -1244,6 +1344,16 @@ fn blend_through(gl: &glow::Context) {
         gl.enable(glow::BLEND);
         gl.blend_equation(glow::FUNC_ADD);
         gl.blend_func_separate(glow::ZERO, glow::SRC_COLOR, glow::ZERO, glow::ONE);
+    }
+}
+
+/// Leaves as much of what is there as what is drawn next is solid.
+fn blend_keep(gl: &glow::Context) {
+    // SAFETY: as in `GpuEffects::make`.
+    unsafe {
+        gl.enable(glow::BLEND);
+        gl.blend_equation(glow::FUNC_ADD);
+        gl.blend_func(glow::ZERO, glow::SRC_ALPHA);
     }
 }
 
@@ -1383,6 +1493,14 @@ out vec4 colour;
 void main() {
     vec4 glass = texture(picture, uv);
     colour = vec4(1.0 - glass.a + glass.rgb, 1.0);
+}";
+
+/// Solid on the inside of a straight side, with half a pixel of a soft edge each way.
+const SIDE: &str = "
+uniform vec3 side;
+out vec4 colour;
+void main() {
+    colour = vec4(clamp(dot(side, vec3(gl_FragCoord.xy, 1.0)) + 0.5, 0.0, 1.0));
 }";
 
 const BLUR: &str = "
@@ -1557,6 +1675,7 @@ pub(crate) mod tests {
             transform: None,
             shadow: None,
             motion: Motion::NONE,
+            cut: None,
         }
     }
 
@@ -1677,15 +1796,38 @@ pub(crate) mod tests {
                 .any(|one| one.drawn([200, 200], 1.0).is_some())
         };
         let shown: Vec<_> = (runs.iter().filter(|run| drawn(run)))
-            .map(|run| (run.blended.unwrap(), run.soft.is_some()))
+            .map(|run| (run.apart.clone().unwrap(), run.soft.is_some()))
             .collect();
-        let of = |nth| Blended {
+        let of = |nth| Apart {
             mode: BlendMode::Add,
+            cut: None,
             nth,
         };
         assert_eq!(shown, [(of(0), true), (of(0), false), (of(1), false)]);
         let needs = runs.iter().filter_map(Needs::of_run).reduce(Needs::and);
-        assert!(needs.unwrap().blend);
+        assert!(needs.unwrap().apart);
+    }
+
+    #[test]
+    fn what_glows_in_a_smaller_synapse_goes_into_a_picture_that_is_cut_there() {
+        let glows = SoftEffects {
+            glow: glow(8.0, None),
+            ..SoftEffects::NONE
+        };
+        let frame = Rect::from_min_max(pos2(20.0, 30.0), pos2(120.0, 80.0));
+        let mut layers = vec![square(30.0, 40.0, ORANGE), square(60.0, 70.0, ORANGE)];
+        for layer in &mut layers {
+            layer.cut = Some(Cut::rect(frame));
+        }
+        let primitives = made_of(&picture_of(layers, glows));
+        let runs = split(&primitives).unwrap();
+        let lit: Vec<&Run> = runs.iter().filter(|run| run.soft.is_some()).collect();
+        assert_eq!(lit.len(), 1, "both share one picture");
+        let apart = lit[0].apart.as_ref().unwrap();
+        assert_eq!(apart.mode, BlendMode::Normal);
+        let cut = apart.cut.as_ref().unwrap().upright().unwrap();
+        assert!((cut.min - frame.min).length() < 1e-3 && (cut.max - frame.max).length() < 1e-3);
+        assert!(Needs::of_run(lit[0]).unwrap().apart);
     }
 
     #[test]
@@ -2451,6 +2593,52 @@ pub(crate) mod tests {
                     let alone = screen.pixel(130, 130);
                     assert!(near(alone, colour.to_array()), "{mode:?}: {alone:?}");
                     assert_eq!(screen.pixel(170, 170), NOTHING);
+                }
+            }
+            effects.destroy();
+        }
+
+        #[test]
+        #[ignore = "needs a graphics card, which the build server has none of"]
+        fn a_glow_and_a_blend_mode_stop_at_the_edges_of_their_synapse_upright_and_turned() {
+            let lights = glows(glow(30.0, None), None);
+            let add = blending(BlendMode::Add);
+            let (mut screen, effects) = screen_for(&[lights, add]);
+            let frame = Rect::from_min_max(pos2(60.0, 60.0), pos2(140.0, 140.0));
+            let middle = frame.center();
+            let turned = Cut::rect(frame).moved(|corner| {
+                let turn = eframe::egui::emath::Rot2::from_angle(std::f32::consts::FRAC_PI_4);
+                middle + turn * (corner - middle)
+            });
+            for soft in [lights, add] {
+                let show = |screen: &mut OffScreen, cut: Option<Cut>| {
+                    let mut inside = square(85.0, 115.0, ORANGE);
+                    if soft == add {
+                        inside = square(20.0, 180.0, ORANGE);
+                    }
+                    inside.cut = cut;
+                    screen.show(&effects, inside, soft);
+                };
+                show(&mut screen, None);
+                let whole = [screen.pixel(70, 100), screen.pixel(100, 100)];
+                assert!(
+                    screen.pixel(57, 100)[3] > 0,
+                    "without a cut it goes further"
+                );
+
+                show(&mut screen, Some(Cut::rect(frame)));
+                let cut = [screen.pixel(70, 100), screen.pixel(100, 100)];
+                assert_eq!(cut, whole, "inside nothing changes");
+                for (x, y) in [(58, 100), (142, 100), (100, 58), (100, 142), (20, 20)] {
+                    assert_eq!(screen.pixel(x, y), NOTHING, "{x}, {y}");
+                }
+
+                // Its corners are now 56.6 from the middle, straight up, down and to the sides.
+                show(&mut screen, Some(turned.clone()));
+                assert_eq!(screen.pixel(70, 100), whole[0]);
+                assert!(screen.pixel(55, 100)[3] > 0, "into its corner");
+                for (x, y) in [(66, 66), (134, 66), (66, 134), (134, 134), (41, 100)] {
+                    assert_eq!(screen.pixel(x, y), NOTHING, "{x}, {y}");
                 }
             }
             effects.destroy();

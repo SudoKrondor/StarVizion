@@ -25,7 +25,7 @@ use eframe::egui::{
 
 use crate::own_window::{OwnWindowsLink, Wanted};
 use starvizion_model::{BlendMode, Library, Vizlet, VizletId, WindowPosition};
-use starvizion_render::{Face, Layer, Part, TextFont};
+use starvizion_render::{Cut, Face, Layer, Part, TextFont};
 
 use crate::fonts::{self, SystemFonts};
 use crate::gpu_effects::{self, Mark};
@@ -391,18 +391,32 @@ pub(crate) fn paint_picture(
         let mark = |mark| {
             painter.add(gpu_effects::mark(whole_window, mark));
         };
-        if soft.blend == BlendMode::Normal {
-            paint_soft((soft, layers), &mark, &paint);
+        let cut = layers.first().and_then(|layer| layer.cut.as_ref());
+        if cut.is_some_and(Cut::is_empty) {
             continue;
         }
-        // WHY: each by itself, so those on each other are mixed too (Refactor 19, D70).
-        for layer in layers {
-            mark(Mark::Blend(soft.blend));
-            paint_soft((soft, std::slice::from_ref(layer)), &mark, &paint);
-            mark(Mark::Blended);
+        let apart = |layers| {
+            mark(Mark::Apart {
+                mode: soft.blend,
+                cut: cut.map(|cut| cut.moved(|corner| within(whole_window, corner))),
+            });
+            paint_soft((soft, layers), &mark, &paint);
+            mark(Mark::Together);
+        };
+        match (soft.blend, cut) {
+            (BlendMode::Normal, None) => paint_soft((soft, layers), &mark, &paint),
+            // WHY: cut only once their light is there, or it would shine along the cut.
+            (BlendMode::Normal, Some(_)) => apart(layers),
+            // WHY: each by itself, so those on each other are mixed too (Refactor 19, D70).
+            _ => layers.iter().map(std::slice::from_ref).for_each(apart),
         }
     }
     lines_go_by.get()
+}
+
+/// Where `point` is in `window`, 0 to 1 from its top left corner, as [`Mark::Apart`] has it.
+fn within(window: Rect, point: Pos2) -> Pos2 {
+    ((point - window.min) / window.size()).to_pos2()
 }
 
 /// Draws `layers`, which share the effects `soft`, with `paint`, and a `mark` before each part that has any.

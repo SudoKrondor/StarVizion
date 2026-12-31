@@ -75,7 +75,7 @@ pub fn draw(
     };
     for primitive in context.tessellate(drawn, scale) {
         if let Primitive::Mesh(mesh) = primitive.primitive {
-            canvas.mesh(&mesh);
+            canvas.mesh(&mesh, primitive.clip_rect);
         }
     }
     canvas.image
@@ -191,15 +191,18 @@ struct Canvas {
 }
 
 impl Canvas {
-    fn mesh(&mut self, mesh: &Mesh) {
+    /// Draws `mesh`, only what of it is in `within`.
+    fn mesh(&mut self, mesh: &Mesh, within: Rect) {
+        // WHY: to whole pixels as egui's own painter has it, so a still is cut where the window is.
+        let within = (within * self.scale).round();
         for corners in mesh.indices.as_chunks::<3>().0 {
-            self.triangle(corners.map(|index| mesh.vertices[index as usize]));
+            self.triangle(corners.map(|index| mesh.vertices[index as usize]), within);
         }
     }
 
-    /// Fills the pixels whose centre is in the triangle. One on an edge two triangles share is
+    /// Fills the pixels `within` whose centre is in the triangle. One on an edge two triangles share is
     /// filled by one of them, or a see-through shape would show its seams.
-    fn triangle(&mut self, mut corners: [Vertex; 3]) {
+    fn triangle(&mut self, mut corners: [Vertex; 3], within: Rect) {
         let scale = self.scale;
         let mut at = corners.map(|corner| corner.pos * scale);
         let area = cross(at[0], at[1], at[2]);
@@ -212,7 +215,7 @@ impl Canvas {
             at.swap(1, 2);
         }
         let area = area.abs();
-        let bounds = Rect::from_points(&at);
+        let bounds = Rect::from_points(&at).intersect(within);
         let [width, height] = self.image.size;
         // WHY: casting a negative float to usize gives 0, and one too large is cut to the image.
         let rows = bounds.top() as usize..(bounds.bottom().ceil() as usize).min(height);
@@ -312,8 +315,8 @@ impl std::error::Error for StillError {}
 
 #[cfg(test)]
 mod tests {
-    use eframe::egui::Align2;
-    use starvizion_render::{Layer, Paint, TextFont};
+    use eframe::egui::{Align2, pos2, vec2};
+    use starvizion_render::{Cut, Layer, Paint, TextFont};
 
     use super::*;
 
@@ -327,6 +330,7 @@ mod tests {
             transform: None,
             shadow: None,
             motion: Motion::NONE,
+            cut: None,
         }
     }
 
@@ -369,6 +373,63 @@ mod tests {
         // The circle is 30 of 200 points across each way: 39.6 pixels.
         assert_eq!(pixel(&image, 132 + 37, 66), Color32::RED);
         assert_eq!(pixel(&image, 132 + 43, 66), Color32::TRANSPARENT);
+    }
+
+    #[test]
+    fn nothing_is_drawn_past_the_edges_a_drawing_is_cut_at_also_when_those_are_turned() {
+        let frame = Rect::from_center_size(pos2(100.0, 50.0), vec2(40.0, 20.0));
+        let mut cut = circle(45.0, Color32::RED);
+        cut.shadow = Some(starvizion_render::Shadow {
+            offset: vec2(8.0, 0.0),
+            color: Color32::BLUE,
+        });
+        cut.cut = Some(Cut::rect(frame));
+        // The picture has 1.32 pixels to a point; the frame is 26.4 pixels each way from the middle, and 13.2 down.
+        let image = still(vec![cut.clone()], Color32::TRANSPARENT);
+        for (x, y) in [(132, 66), (132 + 24, 66), (132 - 24, 66), (132, 66 + 11)] {
+            assert_eq!(pixel(&image, x, y), Color32::RED, "{x}, {y}");
+        }
+        for (x, y) in [
+            (132 + 29, 66),
+            (132 - 29, 66),
+            (132, 66 + 16),
+            (132, 66 - 16),
+        ] {
+            assert_eq!(pixel(&image, x, y), Color32::TRANSPARENT, "{x}, {y}");
+        }
+
+        let middle = frame.center();
+        let turned = |corner: Pos2| middle + (corner - middle).rot90();
+        cut.cut = Some(Cut::rect(frame).moved(turned));
+        let image = still(vec![cut], Color32::TRANSPARENT);
+        assert_eq!(pixel(&image, 132, 66 + 24), Color32::RED);
+        assert_eq!(pixel(&image, 132 + 16, 66), Color32::TRANSPARENT);
+
+        let mut words = layer(
+            Drawn::Text {
+                anchor: middle,
+                alignment: eframe::egui::Align2::CENTER_CENTER,
+                content: "MMMMMMMMMMMM".to_owned(),
+                size: 30.0,
+                font: starvizion_render::TextFont::default(),
+                letters: starvizion_render::Letters::default(),
+                wrap: f32::INFINITY,
+            },
+            Color32::RED,
+        );
+        words.cut = Some(Cut::rect(frame));
+        let image = still(vec![words], Color32::TRANSPARENT);
+        let is_inside = |x: usize, y: usize| x.abs_diff(132) <= 28 && y.abs_diff(66) <= 15;
+        let mut drawn = 0;
+        for y in 0..image.height() {
+            for x in 0..image.width() {
+                if pixel(&image, x, y) != Color32::TRANSPARENT {
+                    assert!(is_inside(x, y), "{x}, {y}");
+                    drawn += 1;
+                }
+            }
+        }
+        assert!(drawn > 200, "the words that are inside are there: {drawn}");
     }
 
     #[test]
@@ -434,7 +495,7 @@ mod tests {
                     effects: crate::effects::Effects::NONE,
                     dimming: crate::effects::Dimming::NONE,
                     here,
-                    window: Vec2::new(200.0, 100.0),
+                    room: Rect::from_min_size(Pos2::ZERO, Vec2::new(200.0, 100.0)),
                 }],
                 soft: Vec::new(),
             };

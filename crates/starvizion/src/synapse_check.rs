@@ -15,8 +15,8 @@ use starvizion_model::{
     SettingValue, Slots, Synapse, ValueType, is_glia_property, list_options,
 };
 use starvizion_starcalc::{
-    self as starcalc, CompileError, CompiledSynapse, Context, Expect, FieldOwner, LocalError,
-    NameError, SlotError, SynapseBuilder, compile,
+    self as starcalc, AreaPart, CompileError, CompiledSynapse, Context, Expect, FieldOwner,
+    LocalError, NameError, SlotError, SynapseBuilder, compile,
 };
 
 use crate::multiplier::{LineError, Plan, Status};
@@ -29,6 +29,8 @@ pub struct SynapseCheck {
     /// The plugin items it reads, in the order they were given: a name another input has.
     pub plugins: Vec<Option<NameError>>,
     pub locals: Vec<Option<LocalError>>,
+    /// What is wrong with the formulas of its own size and place.
+    pub area: Vec<(AreaPart, CompileError)>,
     /// The filled slots, in the order of [`filled_slots`].
     pub slots: Vec<Option<SlotError>>,
     /// The lines of the Multiplier box that are wrong, top to bottom.
@@ -361,6 +363,9 @@ pub fn formula_messages(
     let slots = filled_slots(&synapse.slots);
     let fields = engram_fields(engrams.iter().copied(), plugged);
     let (_, check) = build(synapse, &fields, plugins);
+    for (part, error) in &check.area {
+        messages.insert(part.name().to_owned(), error.to_string());
+    }
     for ((field, _), error) in slots.iter().zip(&check.slots) {
         if let Some(error) = error {
             messages.insert((*field).to_owned(), error.to_string());
@@ -452,7 +457,15 @@ impl ErrorCache {
     }
 }
 
-/// The slots that hold a formula, each with the name of the field it drives.
+/// The formulas of the Synapse's own size and place, which are worked out once and not for each Engram.
+pub fn area_formulas(slots: &Slots) -> impl Iterator<Item = (AreaPart, &str)> {
+    AreaPart::ALL.into_iter().filter_map(|part| {
+        let formula = slots.formula(part.name())?;
+        (!formula.trim().is_empty()).then_some((part, formula))
+    })
+}
+
+/// The slots of the Engrams that hold a formula, each with the name of the field it drives.
 pub fn filled_slots(slots: &Slots) -> Vec<(&str, &str)> {
     let common = [("Colour", &slots.color), ("Text", &slots.text)]
         .into_iter()
@@ -463,7 +476,7 @@ pub fn filled_slots(slots: &Slots) -> Vec<(&str, &str)> {
         .map(|slot| (slot.name.as_str(), slot.formula.as_str()));
     common
         .chain(settings)
-        .filter(|(_, formula)| !formula.trim().is_empty())
+        .filter(|(name, formula)| !formula.trim().is_empty() && AreaPart::named(name).is_none())
         .collect()
 }
 
@@ -512,6 +525,9 @@ pub fn build_with_copies(
         .iter()
         .map(|local| builder.add_local(&local.name, &local.expression).err())
         .collect();
+    let area = area_formulas(&synapse.slots)
+        .filter_map(|(part, formula)| Some((part, builder.add_area(part, formula).err()?)))
+        .collect();
     for field in fields {
         let (owner, name) = (field.kind.owner(), field.kind.name());
         let options = match &field.kind {
@@ -535,6 +551,7 @@ pub fn build_with_copies(
         inputs,
         plugins,
         locals,
+        area,
         slots,
         copies: plan.compile(&mut builder),
     };

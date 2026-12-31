@@ -13,7 +13,7 @@ use egui_snarl::{OutPinId, Snarl};
 use starvizion_model::{Engram, Graph, Item, Library, NodeId, NodeKind, Section};
 
 use super::{Edits, Viewer};
-use crate::engram_rows::{EngramRows, Place};
+use crate::engram_rows::{Edge, EngramRows, Place};
 use crate::graph_view::{GraphNode, Source};
 use crate::pieces::PieceLook;
 use crate::synapse_rows;
@@ -82,7 +82,9 @@ impl Viewer<'_> {
         engram: &mut Engram,
         summary: Option<&str>,
     ) {
-        let rows = EngramRows::new(engram, Place::Node, self.fonts).up_to(right);
+        let edge = Edge::of(engram.id(), self.graph);
+        let rows = EngramRows::new(engram, Place::Node, self.fonts);
+        let rows = rows.up_to(right).inside(edge);
         if !engram.is_drawn() {
             rows.what_it_draws(ui, engram);
             return;
@@ -155,8 +157,9 @@ pub(super) struct Fold {
 
 /// A line that folds what is under it when clicked, with the arrow that says whether it is open.
 pub(super) fn fold_line(ui: &mut Ui, id: egui::Id, open: bool, title: RichText) -> egui::Response {
+    // WHY: cut short, a long title does not hold a node wider than the user drags it.
     fold_line_of(ui, id, open, |ui| {
-        ui.label(title);
+        ui.add(egui::Label::new(title).truncate());
     })
 }
 
@@ -183,6 +186,7 @@ pub(super) fn fold_line_of(
 
 pub fn title(section: Section) -> &'static str {
     match section {
+        Section::Area => "DRAWING SIZE AND PLACE",
         Section::Draws => "WHAT IT DRAWS",
         Section::Look => "LOOK",
         Section::StarCalc => "STARCALC",

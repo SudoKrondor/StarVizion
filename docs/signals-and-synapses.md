@@ -40,7 +40,7 @@ Vizlet        a window holding the drawings, the top one of its list in front, r
 
 - **A Device is one node** and its Signals are the pull-offs on it. **A Plugin is one node** and its items are rows on it.
 - **The In Synapse switch.** Engram, Kinesis, Glia and Plugin nodes list their own properties. One switched on becomes a
-  **property row** in the box **Synapse properties**, after Vizlet Width and Vizlet Height, which are always there. One
+  **property row** in the box **Synapse properties**, after the Synapse's own size and place and the Vizlet's size, which are always there. One
   switched off keeps the value on its node, which applies to the drawing. That goes for the effects
   of a Kinesis and a Glia too, and what the Synapse says counts in that Synapse only (*Alan, 2026-12-27, [D88](DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse); built in slice 17a*).
 - **Signals are dropped on property rows,** several to a row if a formula needs them: `Rotation = deg(atan2(StickY, StickX))`.
@@ -261,6 +261,8 @@ into an XY position, turning a fuel percentage into a warning colour. It shows i
 - **Synapses chain.** A drawing goes from one Synapse into another. A loop is an error shown in the editor, never at run time.
 - **The window.** A Synapse reads `VizletWidth` and `VizletHeight`, in logical pixels
   ([D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box)). It also reads `time` and `deltaTime`.
+- **Its own size and place** (*Krondor and Alan, built 2026-12-30, Refactor slice 47, [D108](DECISIONS.md#d108-a-synapse-has-a-drawing-size-of-its-own)*). A Synapse is as large as the Vizlet until it is given a width, a height, an X and a Y, and an anchor: the point of it that X
+  and Y place. It is always wholly inside the Vizlet. Inside, everything works as in a window of that size, and nothing it draws goes past its edges. Formulas read `SynapseWidth`, `SynapseHeight`, `SynapseX` and `SynapseY`.
 - **State.** Stateful functions such as `smooth()`, `rising()` and `spin()` keep their state per Synapse. A Variable never
   remembers its own last value (*Alan, 2026-12-06, [D33](DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings)*): where memory is needed it lives in the
   source (a chat Signal keeps its last lines) or inside a built-in function.
@@ -353,13 +355,13 @@ no input pins. A Synapse is where it is moved and changed:
   have fails for that Engram only, with a warning in Problems. An Engram has one colour since
   Refactor slice 17b (2026-12-27), so the rule for reading a gradient's `engram.Colour` is gone.
 - **Position units.** Position X and Position Y have a button each, on the row and on the Kinesis, one setting in two places ([D48](DECISIONS.md#d48-the-synapse-node-engram-properties-box-outputs-box-fit-and-pixels)). **Fit** (the default): 1
-  is the window's edge, −1 the opposite edge, 0 the centre, each axis to its own edge, so a window that is not square
+  is the Synapse's edge, which is the window's until it has a size of its own, −1 the opposite edge, 0 the centre, each axis to its own edge, so a window that is not square
   turns a stick's circle into an oval. **Pixels**: 1 is one logical pixel from the centre (`PositionX = Axis1 * 200`).
   In Fit the number box shows 100% for 1. Switching converts a plain number, so the drawing stays where it is.
   Filling only X, or only Y, locks movement to one direction. Positive X is right, positive Y is down. Shape settings
   are in logical pixels.
 - **The edge is the limit** (*Alan, 2026-12-12, [D42](DECISIONS.md#d42-live-positions-stop-at-the-window-edge-and-engramx-is-in-the-readers-units)).
-  After the last Synapse, the pivot, which is the point the position places, stops at the window's edge. Between chained
+  After the last Synapse, the pivot, which is the point the position places, stops at the Synapse's edge. Between chained
   Synapses it is not limited.
 - **Bars** (*D33*). A bar is a shape preset whose length a Synapse drives. A gradient over the shape is the Glia's
   (*Refactor slice 17b*), and a Synapse can change it (*slice 17c*).

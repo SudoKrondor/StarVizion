@@ -22,6 +22,7 @@
 #![forbid(unsafe_code)]
 
 mod analysis;
+mod area;
 mod autosave;
 mod backup;
 mod color;
@@ -51,6 +52,10 @@ mod user_library;
 mod vizlet;
 
 pub use analysis::Analysis;
+pub use area::{
+    AREA_PROPERTIES, Anchor, Area, FIELD_SYNAPSE_HEIGHT, FIELD_SYNAPSE_WIDTH, FIELD_SYNAPSE_X,
+    FIELD_SYNAPSE_Y, Length,
+};
 pub use autosave::{Autosave, Delays, Loaded, LoadedPicture, LoadedSaved, SaveStatus};
 pub use backup::{
     Backup, BackupContents, BackupError, BackupKind, Backups, MadeBackup, OpenedBackup,

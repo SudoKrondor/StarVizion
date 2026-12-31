@@ -628,15 +628,27 @@ impl Place<'_> {
 
     fn synapse(&self, synapse: &Synapse) -> Written {
         let (item, node) = (self.item, self.node);
+        let area = &synapse.area;
         self.execute(
-            "INSERT INTO synapses (item_id, node, next_pin, copies_on, copies_text) \
-             VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT INTO synapses (item_id, node, next_pin, copies_on, copies_text, width, \
+             width_units, height, height_units, x, x_units, y, y_units, anchor_x, anchor_y) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
             params![
                 item,
                 node,
                 synapse.next_pin,
                 synapse.copies.on,
-                synapse.copies.text
+                synapse.copies.text,
+                area.width.value,
+                area.width.units.word(),
+                area.height.value,
+                area.height.units.word(),
+                area.x.value,
+                area.x.units.word(),
+                area.y.value,
+                area.y.units.word(),
+                area.anchor.x,
+                area.anchor.y
             ],
         )?;
         for (at, input) in synapse.inputs().iter().enumerate() {

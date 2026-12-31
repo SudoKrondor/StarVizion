@@ -24,6 +24,7 @@ use starvizion_starcalc::MOST_COPIES;
 use crate::arrangement::{APART, APART_AT_LEAST, Arrangement, Kind};
 use crate::button_blocks::{AROUND, Block, Blocks, Placed, Turned, in_units};
 use crate::multiplier;
+use crate::synapse_area::Sizes;
 use crate::synapse_check::suggest_name;
 use crate::{engram_formulas, vizlet_picture};
 
@@ -98,8 +99,8 @@ pub fn put(synapse: &mut Synapse, blocks: &Blocks) {
 }
 
 /// Makes the box of `synapse` draw one copy for each of the buttons called `names`. Without a block for them it
-/// gets one, for the first drawn one of `engrams`, which are those plugged straight in, in a ring that fits a window of
-/// `size`.
+/// gets one, for the first drawn one of `engrams`, which are those plugged straight in, in a ring that fits a Synapse of
+/// these `sizes`.
 ///
 /// # Errors
 ///
@@ -108,8 +109,10 @@ pub fn write(
     synapse: &mut Synapse,
     names: &[&str],
     engrams: &[&Engram],
-    size: WindowSize,
+    sizes: impl Into<Sizes>,
 ) -> Result<(), String> {
+    let sizes = sizes.into();
+    let size = sizes.synapse;
     if names.len() > MOST_COPIES as usize {
         return Err(format!(
             "that makes {} buttons, and a Synapse draws at most {MOST_COPIES} copies",
@@ -117,7 +120,7 @@ pub fn write(
         ));
     }
     let copies = &synapse.copies;
-    let mut blocks = Blocks::read(&copies.text);
+    let mut blocks = Blocks::read_in(&copies.text, sizes);
     if !blocks.blocks.is_empty() {
         add_new(&mut blocks, names, engrams, size);
         keep_only(&mut blocks, names);
@@ -281,7 +284,7 @@ pub fn has_rotation(synapse: &Synapse) -> bool {
     slots.formula(FIELD_ROTATION).is_some() || slots.row(FIELD_ROTATION).next().is_some()
 }
 
-/// `kind` for `count` copies of `engram`, so that they fit a window of `size`.
+/// `kind` for `count` copies of `engram`, so that they fit a Synapse of `size`.
 pub fn fitting(kind: Kind, count: usize, engram: &Engram, size: WindowSize) -> Arrangement {
     kind.fitting(count, size_of(engram, size), size)
 }

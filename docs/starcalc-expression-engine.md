@@ -17,6 +17,7 @@ StarCalc is used in two places, a **Synapse** and an **Engram**:
 | For | making shapes | changing things over time and from input |
 | Its own properties | yes | yes, those of what is plugged in |
 | `VizletWidth`, `VizletHeight` | no, with a message that says to use a Synapse (*Alan, 2026-12-27, [D86](DECISIONS.md#d86-the-engram-editor-previews-the-engram-alone-and-an-engram-does-not-read-the-vizlets-size)*) | yes |
+| `SynapseWidth`, `SynapseHeight`, `SynapseX`, `SynapseY` (*Refactor slice 47, 2026-12-30, [D108](DECISIONS.md#d108-a-synapse-has-a-drawing-size-of-its-own)*) | no, with the same message | yes, but not in the formulas of those four rows |
 | Signals and plugin items | no | yes, those plugged in |
 | `time`, `smooth()`, `rising()`, `spin()` | no, with a message that says to use a Synapse | yes |
 | Maths functions and signs, `? :` included | yes | yes |
@@ -43,7 +44,7 @@ StarCalc is used in two places, a **Synapse** and an **Engram**:
   Half = Axis1 / 2
   Width = Half * 40
   Dot * 4
-    OffsetX = spread(column, columns, VizletWidth)
+    OffsetX = spread(column, columns, SynapseWidth)
   ```
 - **The Engram's StarCalc area** (*built 2026-12-26, Refactor slice 23b; D76, "How the StarCalc area is built"*): a line per
   property of the Engram, its look included (`OutlineStyle = Dashed`, `Colour = #4FB3FF`, `Text = "Speed"`), a Line's
@@ -125,7 +126,7 @@ Type errors are found as the expression is typed, not while it runs.
   expression could refer to it (*settled by Krondor, 2026-12-04, StarCalc slice 2*).
 - A function's name used without a call (`sin + 1`) is an error that says to call it, not "unknown name"
   (*settled by Krondor, 2026-12-04, StarCalc slice 2*).
-- In a Synapse, a window variable other than `VizletWidth` and `VizletHeight`, or `t`, is a "not available in a Synapse"
+- In a Synapse, a window variable other than `VizletWidth`, `VizletHeight` and the Synapse's own four, or `t`, is a "not available in a Synapse"
   error. An Engram's box reads those two and the Engram's own settings, and
   the error says so and names a Synapse for the rest (*Refactor slice 22a, 2026-12-25*). The formula of a Custom formula shape reads the
   same and `t` (*Refactor slice 22b, 2026-12-26*).
@@ -322,7 +323,7 @@ In addition to the standard math functions above, StarCalc provides:
 | `dark(colour, amount)` | A darker shade of a color: `amount` 0 leaves it unchanged, 1 is black |
 | `walkx(t, x1, y1, x2, y2, ...)` | The X of the place `t` of the way around these points, in straight lines and back to the first. Two or more points (*Refactor slice 22b, 2026-12-26*) |
 | `walky(t, x1, y1, x2, y2, ...)` | The Y of the same place |
-| `spread(which, how many, distance)` | An even space between things around the middle: `(which - (how many + 1) / 2) * distance / how many`. `spread(column, columns, VizletWidth)` spaces columns over the Vizlet (*Refactor slice 20, 2026-12-27*) |
+| `spread(which, how many, distance)` | An even space between things around the middle: `(which - (how many + 1) / 2) * distance / how many`. `spread(column, columns, SynapseWidth)` spaces columns over the Synapse (*Refactor slice 20, 2026-12-27*) |
 | `pick(which, first, second, ...)` | The value at that place, from 1: `pick(copy, Button1, Button2)`. Numbers, on/off, colours or text, all of one type. Only the one picked is worked out. Any other `which`, 1.5 too, is an error while it runs (`EvalError::NothingToPick`) (*Refactor slice 40a, 2026-12-28*) |
 | `spin(value, speed)` | An angle that keeps turning while `value` is not 0, `speed` degrees a second when `value` is 1 (see below) (*Refactor slice 22c, 2026-12-29*) |
 | `deadzone(value, size)` | 0 while `value` is within `size` of 0, then growing evenly to 1 where `value` is 1: for a stick that does not rest at exactly 0 (see below) (*Refactor slice 22c, 2026-12-29*) |
@@ -374,7 +375,7 @@ that changed is redrawn (D21).
 
 ### Reserved Names
 
-`width`, `height`, `centerX`, `centerY`, `aspectRatio`, `VizletWidth`, `VizletHeight`, `time`, `deltaTime`, `t`, `pi`, `e`, `true`, `false` cannot be used as input-binding or local names (locals too: *settled by Krondor, 2026-12-04, StarCalc slice 2*, following "Names are strict"). Function names cannot either. `t` is how far along the outline of a Custom formula shape a step is. `engram` is reserved too (*D33, 2026-12-06*): it starts the `engram.<name>` names in Synapse slots. So are `copy`, `copies`,
+`width`, `height`, `centerX`, `centerY`, `aspectRatio`, `VizletWidth`, `VizletHeight`, `SynapseWidth`, `SynapseHeight`, `SynapseX`, `SynapseY`, `time`, `deltaTime`, `t`, `pi`, `e`, `true`, `false` cannot be used as input-binding or local names (locals too: *settled by Krondor, 2026-12-04, StarCalc slice 2*, following "Names are strict"). Function names cannot either. `t` is how far along the outline of a Custom formula shape a step is. `engram` is reserved too (*D33, 2026-12-06*): it starts the `engram.<name>` names in Synapse slots. So are `copy`, `copies`,
 `column`, `columns`, `row` and `rows` (*Refactor slice 20, 2026-12-27*), which have a value only in the Multiplier box; elsewhere they
 are an error that says so (`CompileErrorKind::OnlyInCopies`). So is `Pressed` (*Refactor slice 40a, 2026-12-28,
 [D100](DECISIONS.md#d100-one-look-for-many-buttons)*): the line of that name in the Multiplier box, which a property row can read too. In a Variable it is an error

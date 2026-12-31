@@ -7,12 +7,13 @@
 use starvizion_model::{
     FIELD_BLUR, FIELD_DASH_SPACING, FIELD_EDGE_FADE, FIELD_FILL_ALPHA, FIELD_GRADIENT_ANGLE,
     FIELD_INNER_GLOW_SIZE, FIELD_OUTER_GLOW_SIZE, FIELD_OUTLINE, FIELD_OUTLINE_ALPHA,
-    FIELD_ROTATION, FIELD_SHADOW_BLUR, KINESIS_PROPERTIES, is_glia_property,
+    FIELD_ROTATION, FIELD_SHADOW_BLUR, FIELD_SYNAPSE_HEIGHT, FIELD_SYNAPSE_WIDTH,
+    KINESIS_PROPERTIES, is_glia_property,
 };
 
 use crate::number_box::Numbers;
 use crate::synapse_rows::NodeValue;
-use crate::{engram_rows, glia_rows, kinesis_rows};
+use crate::{area_rows, engram_rows, glia_rows, kinesis_rows};
 
 /// How many degrees a Signal turns something until another amount is set.
 const FIRST_TURN: f64 = 90.0;
@@ -85,7 +86,9 @@ impl Reach {
             | FIELD_INNER_GLOW_SIZE
             | FIELD_SHADOW_BLUR
             | FIELD_EDGE_FADE
-            | FIELD_BLUR => Reach::Grow,
+            | FIELD_BLUR
+            | FIELD_SYNAPSE_WIDTH
+            | FIELD_SYNAPSE_HEIGHT => Reach::Grow,
             _ => return None,
         })
     }
@@ -134,6 +137,14 @@ impl Reach {
             Reach::Turn => FIRST_TURN,
             Reach::Swing if is_angle(field) => FIRST_TURN,
             Reach::Swing => FIRST_SHIFT,
+            // WHY: in Fit 1 is all of the Vizlet, so the least that is seen is no number of pixels.
+            Reach::Grow if area_rows::is_area(field) => {
+                if own > 0.0 {
+                    own
+                } else {
+                    1.0
+                }
+            }
             Reach::Grow => grown(own),
         };
         let range = numbers(field).range;
@@ -174,6 +185,7 @@ pub fn numbers(field: &str) -> Numbers {
         FIELD_OUTLINE | FIELD_DASH_SPACING => Numbers::within(0.0..=engram_rows::LONGEST),
         FIELD_FILL_ALPHA | FIELD_OUTLINE_ALPHA => Numbers::fraction(),
         _ if is_glia_property(field) => glia_rows::numbers(field),
+        _ if area_rows::is_area(field) => area_rows::amounts(),
         _ => engram_rows::setting_numbers(field),
     }
 }

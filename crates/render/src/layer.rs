@@ -13,8 +13,9 @@ use eframe::egui::{
     text::LayoutJob,
 };
 
+use crate::cut::CutPainter;
 use crate::figure::{EdgeStyle, closed_edge};
-use crate::{Figure, Gradient, GradientStop, Transform, gradient};
+use crate::{Cut, Figure, Gradient, GradientStop, Transform, gradient};
 
 /// One Engram as a Vizlet window draws it, with its values already worked out, in window
 /// coordinates (egui points). An Engram that is not shown is not given to `render` at all.
@@ -36,6 +37,8 @@ pub struct Layer {
     pub shadow: Option<Shadow>,
     /// What a Kinesis's effects do to all of it this frame: [`Motion::NONE`] as drawn.
     pub motion: Motion,
+    /// What it is not drawn outside of, however it moves; `None` for all of the window.
+    pub cut: Option<Cut>,
 }
 
 impl Layer {
@@ -111,17 +114,17 @@ pub struct Motion {
     pub slide: Option<Slide>,
 }
 
-/// A layer on its way in from outside the window, or out.
+/// A layer on its way in from outside the room it is drawn in, or out.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Slide {
     pub side: Side,
-    /// 1 (just outside the window) to 0 (in its place).
+    /// 1 (just outside the room) to 0 (in its place).
     pub away: f32,
-    /// The window's size.
-    pub window: Vec2,
+    /// What it slides into: the window, or the part of it that it is drawn in.
+    pub room: Rect,
 }
 
-/// A side of the window.
+/// A side of that room.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Side {
     Left,
@@ -137,11 +140,12 @@ impl Slide {
         if !drawn.is_finite() {
             return Vec2::ZERO;
         }
+        let room = self.room;
         let outside = match self.side {
-            Side::Left => Vec2::new(-drawn.right().max(0.0), 0.0),
-            Side::Right => Vec2::new((self.window.x - drawn.left()).max(0.0), 0.0),
-            Side::Top => Vec2::new(0.0, -drawn.bottom().max(0.0)),
-            Side::Bottom => Vec2::new(0.0, (self.window.y - drawn.top()).max(0.0)),
+            Side::Left => Vec2::new(-(drawn.right() - room.left()).max(0.0), 0.0),
+            Side::Right => Vec2::new((room.right() - drawn.left()).max(0.0), 0.0),
+            Side::Top => Vec2::new(0.0, -(drawn.bottom() - room.top()).max(0.0)),
+            Side::Bottom => Vec2::new(0.0, (room.bottom() - drawn.top()).max(0.0)),
         };
         outside * self.away
     }
@@ -350,6 +354,9 @@ pub enum Paint {
 }
 
 /// Which parts of a layer to draw. The light of a glow is not drawn here, but what it goes by is.
+///
+/// Only [`Part::Whole`] stops at the layer's [`Cut`]. The others are what the light and the blur of a Glia are worked
+/// out from, and cut before that they would shine along the cut: whoever draws those cuts them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Part {
     /// All of it, its shadow first.
@@ -383,15 +390,19 @@ pub fn paint_part(
     if layer.transform.is_some_and(Transform::is_flat) || layer.shown_opacity() <= 0.0 {
         return false;
     }
+    let cut = layer.cut.as_ref().filter(|_| part == Part::Whole);
+    let Some(painter) = CutPainter::new(painter, cut) else {
+        return false;
+    };
     if let Primitive::Text { .. } = &layer.primitive {
-        return paint_text(painter, layer, part, face_of);
+        return paint_text(&painter, layer, part, face_of);
     }
-    paint_shape(painter, layer, part);
+    paint_shape(&painter, layer, part);
     false
 }
 
 /// Draws `part` of any `layer` but a Text.
-fn paint_shape(painter: &Painter, layer: &Layer, part: Part) {
+fn paint_shape(painter: &CutPainter, layer: &Layer, part: Part) {
     let detail = layer.transform.map_or(1.0, Transform::detail);
     let slid = (layer.motion.slide).map_or(Vec2::ZERO, |slide| {
         slide.offset(layer.reaches(shape_bounds(layer, detail)))
@@ -407,7 +418,7 @@ fn paint_shape(painter: &Painter, layer: &Layer, part: Part) {
         if let Some(outline) = &layer.outline {
             shapes.extend(edge(&layer.primitive, outline, color, detail));
         }
-        let mut behind = tessellate(painter, shapes, detail);
+        let mut behind = tessellate(&painter.painter, shapes, detail);
         if let Some(transform) = layer.transform {
             transform.apply(&mut behind);
         }
@@ -430,7 +441,7 @@ fn paint_shape(painter: &Painter, layer: &Layer, part: Part) {
 }
 
 /// Draws [`Part::Silhouette`] or [`Part::Inside`] of any `layer` but a Text, moved by `offset`.
-fn paint_seen(painter: &Painter, layer: &Layer, part: Part, offset: Vec2) {
+fn paint_seen(painter: &CutPainter, layer: &Layer, part: Part, offset: Vec2) {
     let Some(seen) = layer.seen() else {
         return;
     };
@@ -482,7 +493,7 @@ fn shape_bounds(layer: &Layer, detail: f32) -> Rect {
 /// Draws `part` of `layer`'s Text; nothing for any other primitive. Returns whether a line of
 /// it goes by.
 fn paint_text(
-    painter: &Painter,
+    painter: &CutPainter,
     layer: &Layer,
     part: Part,
     face_of: &dyn Fn(&TextFont) -> Face,
@@ -536,7 +547,7 @@ fn paint_text(
     };
     let corner_of = |galley: &Galley| at.corner(galley);
     let laid_out = |color, over_words: Option<&Gradient>| {
-        let galley = painter.layout_job(words.job(color));
+        let galley = painter.painter.layout_job(words.job(color));
         if letters.is_plain() && over_words.is_none() {
             return (galley, None);
         }
@@ -604,7 +615,7 @@ impl Place {
 
 /// Paints what `shapes` makes of one colour in `paint`, at `place`.
 fn paint_shapes(
-    painter: &Painter,
+    painter: &CutPainter,
     place: &Place,
     paint: &Paint,
     shapes: impl Fn(Color32) -> Vec<Shape>,
@@ -616,18 +627,22 @@ fn paint_shapes(
     let offset = place.offset;
     let detail = place.transform.map_or(1.0, Transform::detail);
     let mut mesh = match (paint, place.transform) {
-        (Paint::Solid(_), None) => {
+        (Paint::Solid(_), None) if !painter.is_turned() => {
             for shape in &mut drawn {
                 shape.translate(offset);
             }
-            painter.extend(drawn);
+            painter.painter.extend(drawn);
             return;
         }
-        (Paint::Solid(_), Some(_)) => tessellate(painter, drawn, detail),
+        (Paint::Solid(_), _) => tessellate(&painter.painter, drawn, detail),
         (Paint::Gradient(gradient), transform) => {
             let in_window =
                 |point| transform.map_or(point, |transform| transform.point(point)) + offset;
-            gradient::apply(&tessellate(painter, drawn, detail), gradient, in_window)
+            gradient::apply(
+                &tessellate(&painter.painter, drawn, detail),
+                gradient,
+                in_window,
+            )
         }
     };
     // WHY: turned after it is coloured, so a gradient over the shape turns with it.
@@ -767,7 +782,7 @@ impl Placed {
     /// Paints `galley`, in the gradient that lies over a box of the window if there is one.
     fn paint(
         &self,
-        painter: &Painter,
+        painter: &CutPainter,
         galley: &Arc<Galley>,
         over_window: Option<(&Gradient, Rect)>,
     ) {
@@ -1145,6 +1160,7 @@ mod tests {
             transform: None,
             shadow: None,
             motion: Motion::NONE,
+            cut: None,
         }
     }
 
@@ -1896,7 +1912,7 @@ mod tests {
             slide: Some(Slide {
                 side,
                 away,
-                window: Vec2::new(300.0, 200.0),
+                room: Rect::from_min_size(Pos2::ZERO, Vec2::new(300.0, 200.0)),
             }),
             ..Motion::NONE
         }
@@ -2504,7 +2520,7 @@ mod tests {
             slide: Some(Slide {
                 side: Side::Left,
                 away: 0.4,
-                window: WINDOW,
+                room: Rect::from_min_size(Pos2::ZERO, WINDOW),
             }),
             ..Motion::NONE
         };

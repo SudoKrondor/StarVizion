@@ -44,6 +44,18 @@ pub struct Moved {
     pub centre: [f64; 2],
 }
 
+/// Where a drawing is once it was in a Synapse smaller than its Vizlet (D108). Its words were wrapped and its
+/// position was stopped in the room there, and all of that room moves as one from then on.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Laid {
+    /// How large the room is.
+    pub room: VizletSize,
+    /// Where its pivot is, from the middle of the room, without a copy's offset.
+    pub at: [f64; 2],
+    /// Where the room goes: from its middle to the middle of the Vizlet.
+    pub moved: Moved,
+}
+
 /// What 1 in Position X (or Y) is, in logical pixels: with Fit, half the window's `length` that
 /// way.
 pub fn pixels_per_unit(units: Units, length: f64) -> f64 {
@@ -140,14 +152,19 @@ impl Moved {
 
     /// This after `first`: what both do together.
     pub fn after(&self, first: &Moved) -> Moved {
-        let turned = Moved {
-            centre: [0.0, 0.0],
-            ..*self
-        };
+        let turned = self.in_place();
         Moved {
             x_axis: turned.point(first.x_axis),
             y_axis: turned.point(first.y_axis),
             centre: self.point(first.centre),
+        }
+    }
+
+    /// The same turn and size, with the middle where it was.
+    pub fn in_place(&self) -> Moved {
+        Moved {
+            centre: [0.0, 0.0],
+            ..*self
         }
     }
 

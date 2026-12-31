@@ -869,6 +869,8 @@ question in `signals-and-synapses.md` on whether NeuroNode locals stay beside Sy
 
 ## D42. Live positions stop at the window edge, and `engram.X` is in the reader's units
 
+*Since 2026-12-30 (Refactor slice 47)* the edge is that of the Synapse, which may be smaller than the Vizlet ([D108](#d108-a-synapse-has-a-drawing-size-of-its-own)).
+
 *Partly replaced (Refactor slice 9, 2026-12-25, [D69](#d69-kinesis-placing-and-moving)):* what stops at the edge is the pivot of the
 Kinesis. There is no `engram.X` or `engram.Y` any more: a later Synapse moves the drawing from where it is.
 
@@ -1738,7 +1740,7 @@ one value in two places. Built in slice 17a.
 - Engram, Kinesis, Glia and Plugin nodes list their own properties, each with an **In Synapse** switch. Switched on, it
   is a **property row** in the box **Synapse properties** on the Synapse the node is plugged into. Switched off, the
   node's own value applies.
-- **Vizlet Width and Vizlet Height** are always the first two property rows.
+- **Vizlet Width and Vizlet Height** are always the first two property rows. *Changed 2026-12-30 (Refactor slice 47, Krondor, for Alan to know):* the Synapse's own size and place are the first rows, and the Vizlet's size is one line under them ([D108](#d108-a-synapse-has-a-drawing-size-of-its-own)).
 - A property row can take several Signals, each with its own ×. With one Signal it works as it does today.
 - Settings picked from a list have the switch too, and formulas name the option without quotation marks:
   `OutlineStyle = Fire ? Dashed : Solid`. A button there gets two pickers, Off = and On = (called Released and Pressed since [D98](#d98-a-button-switches-a-row-between-a-released-and-a-pressed-value)). The choice of shape itself
@@ -1929,7 +1931,7 @@ effect at 0, Leave the same way is a plain on/off setting, and in a chain the ef
 - **Fit / Pixels** has a button for X and for Y, on the Kinesis and on the property row: one setting in two places. Fit
   is the default, and its number box shows a percentage. In a formula 1 is still the edge. Switching converts a plain
   number so the drawing stays where it is.
-- The position stops at the Vizlet's edge (D42). Only copies, transitions and animations go past it. *Once a Synapse is smaller than the Vizlet (Refactor slice 47, not built),* its own edge counts, and nothing
+- The position stops at the Vizlet's edge (D42). Only copies, transitions and animations go past it. *In a Synapse smaller than the Vizlet (Refactor slice 47, 2026-12-30)* its own edge counts, and nothing
   it draws goes past that ([D108](#d108-a-synapse-has-a-drawing-size-of-its-own)).
 - Dropping a second Kinesis asks "Reset it to defaults?". Either way the second one goes.
 
@@ -3543,7 +3545,7 @@ Triangle * 2
   OffsetY = pick(copy, 0, 120)
 ```
 
-In Fit the lists are parts of half the window: `OffsetX = VizletWidth / 2 * pick(copy, 0, -0.8)`. Pixels are rounded to 0.01, and Fit to 0.0001.
+In Fit the lists are parts of half the Synapse: `OffsetX = SynapseWidth / 2 * pick(copy, 0, -0.8)`. Those made before Refactor slice 47 (2026-12-30) say `VizletWidth`, which is still read ([D108](#d108-a-synapse-has-a-drawing-size-of-its-own)). Pixels are rounded to 0.01, and Fit to 0.0001.
 
 - **The first change turns the arrangement into places.** A ring becomes a list with every copy where it was, so nothing else moves. After that Arrange on the node is grey and points to the tab.
   Arrange for all of them, while they have one Engram and are in Pixels, writes the formulas of D100 again.
@@ -3557,7 +3559,7 @@ behind it, and the buttons on top.
 
 - **A button is dragged to its place,** by whole pixels, in Fit too. A picked one takes all the picked ones along; one that is not picked is picked and goes alone. A click picks as in BUTTONS, and what is
   picked is the same in both. One drag is one Undo.
-- **The middle of a button stops at the window's edge** (*Krondor*), so none gets lost; with several, all stop as the first gets there. X and Y in BUTTONS go further.
+- **The middle of a button stops at the edge of the Synapse** (*Krondor; the window's until Refactor slice 47*), so none gets lost; with several, all stop as the first gets there. X and Y in BUTTONS go further.
 - **Each has a thin box around it,** also while it is hidden, as Appear leaves it when released, so it can still be dragged. The box of a picked one is thick.
 - **The button pressed on the device, or held in TRY IT,** has a second box around it, with its name.
 - **A handle turns the one picked,** when it is the only one, by whole degrees, and with Shift in steps of 15°. With several picked there is none: the Angle box in BUTTONS sets one angle for all.
@@ -3806,13 +3808,14 @@ is a picture, is question 3 in [Questions-for-Alan-2026-12-30.md](decisions/Ques
 
 ## D108. A Synapse has a drawing size of its own
 
-*Asked for by Krondor, 2026-12-29 ([the request](decisions/Requests-2026-12-29.md#a-synapse-smaller-than-the-vizlet)); Alan agrees, 2026-12-30 ([Answers-2026-12-30.md](decisions/Answers-2026-12-30.md)): 4A. Refactor slice 47, not built yet.*
+*Asked for by Krondor, 2026-12-29 ([the request](decisions/Requests-2026-12-29.md#a-synapse-smaller-than-the-vizlet)); Alan agrees, 2026-12-30 ([Answers-2026-12-30.md](decisions/Answers-2026-12-30.md)): 4A. Built 2026-12-30, Refactor slice 47.*
 
 **Decided**
 
 - **A Synapse has a width, a height, an X and a Y** inside the Vizlet. It is as large as the Vizlet until that is changed, never larger, and never less than 1 pixel each way (Krondor). Several can be side by side or on top of each other.
 - **An anchor says which point of the Synapse X and Y place** (Krondor, 2026-12-30): its middle, a corner or the middle of a side. That point stays in place when the size changes.
-- **They are on the Synapse, in a section that folds** (Alan). Everything comes together there, so it knows its own drawing size and does not look for it elsewhere. The NeuroNode stays as it is.
+- **They are on the Synapse, in a section that folds** (Alan). Everything comes together there, so it knows its own drawing size and does not look for it elsewhere. (The NeuroNode is gone since, [D109](#d109-no-neuronodes-drawings-go-straight-into-the-vizlet).)
+- **A Synapse is always wholly inside its Vizlet** (Krondor, 2026-12-30). Whatever its size, X, Y or anchor say, it is moved in until all of it is there. The Vizlet's size is the limit: "the edge of the universe in which things are being displayed".
 - **Nothing the Synapse draws goes past its area** (Alan): shapes too, and effects that move things over the edge, such as Wave, Shake and Typewriter.
 - **A size with an X and a Y, not a margin** (Krondor, 2026-12-30, on Alan's question about one). A margin implies that everything is centred in the Vizlet's window. An X, a Y and a size let the user put things anywhere in it.
 
@@ -3827,6 +3830,22 @@ is a picture, is question 3 in [Questions-for-Alan-2026-12-30.md](decisions/Ques
 - **The anchor is nine dots,** as the Pivot of a Kinesis has, and starts in the middle. It is a plain choice, which Signals and formulas do not change.
 
 The rest of what was filled in is with slice 47 in the [refactor brief](build-plan/refactor.md).
+
+**How it is built** (*2026-12-30, Refactor slice 47; Krondor approved the first eight, our picks*)
+
+- **Wrap Width at 0 says whose edge it is:** "Synapse edge" on an Engram that goes into a Synapse, "Vizlet edge" on one straight in the Vizlet.
+- **The Synapse's own size and place are the first rows,** Synapse Width, Height, X and Y. The Vizlet's size is one plain line under them, "Vizlet 600 x 300", whose two numbers are still dragged into a formula. This changes [D66](#d66-the-in-synapse-switch-and-the-synapse-properties-box), which is Alan's.
+- **W and H in PREVIEW** have "Try a Vizlet of" before them, as they only try another size of the Vizlet. Said only on hover, they were taken for the Synapse's size (Krondor, trying it, 2026-12-30).
+- **Moving a Synapse moves everything in it,** also a picture from an earlier Synapse.
+- **In a chain each Synapse's size is measured in the Vizlet.** The chat of a full-size Synapse that goes into a smaller one still wraps at the Vizlet's width, and is then cut.
+- **Arrangements of buttons ([D101](#d101-each-button-its-own-place-and-engram)) are written with `SynapseWidth` and `SynapseHeight`.** Those made before keep `VizletWidth` and look the same, until a button in them is placed again.
+- **The size and the place cannot read themselves:** a formula on one of the four rows that reads `SynapseWidth`, `SynapseHeight`, `SynapseX` or `SynapseY`, also through a Variable, is a mistake that says so. The number set counts then.
+- **The preview shows a thin dashed line** around a Synapse smaller than the Vizlet. The real window never does.
+- **What is set is kept.** Only what is drawn is moved in or made smaller, so the numbers count again in a larger Vizlet. `SynapseWidth` and the others read what is drawn.
+- **A Signal on Synapse Width or Height** goes from nothing to the number set, as on an Engram's Width. A button's Released is the number set.
+- **`SynapseWidth`, `SynapseHeight`, `SynapseX` and `SynapseY` are reserved names,** in a Synapse only. An Engram does not know them, as with the Vizlet's size (D86).
+- **A later Kinesis can still move the picture of a smaller Synapse over the edge of its own Synapse.** It is cut there, so nothing is drawn outside.
+- **The cut** (`Cut` in `crates/render`) is a shape with straight sides, which turns with the picture. Shapes and words are cut before they are painted. A glow, a blur or a blend mode goes into a picture of its own first, so no light shines along the cut.
 
 ## D109. No NeuroNodes: drawings go straight into the Vizlet
 

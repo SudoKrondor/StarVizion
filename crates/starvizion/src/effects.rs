@@ -25,7 +25,7 @@
 
 use std::f64::consts::TAU;
 
-use eframe::egui::Vec2;
+use eframe::egui::{Rect, Vec2};
 use starvizion_model::{
     EngramId, FIELD_FADE_IN, FIELD_SCROLL_LONG, FIELD_SHAKE, FIELD_SLIDE_IN, FIELD_TYPEWRITER,
     FIELD_WAVE, FIELD_WAVE_SPEED, Kinesis, SlideFrom,
@@ -135,8 +135,8 @@ pub struct Playing {
     /// Whether it is to be seen: its Visible is on and it has something to show. One that is not is
     /// in the picture only to leave.
     pub here: bool,
-    /// The window's size, which it slides in from outside of.
-    pub window: Vec2,
+    /// What it slides in from outside of: the window, or the part of it that it is drawn in.
+    pub room: Rect,
 }
 
 /// What each drawing with effects of one Vizlet has done so far. Kept by the runtime between
@@ -286,9 +286,8 @@ impl Effects {
         (typed + self.fade_in.unwrap_or_default()).max(slid)
     }
 
-    /// How far it still is from having slid in, `age` seconds after it started, in a `window` of
-    /// this size.
-    fn slide(&self, age: f64, window: Vec2) -> Option<Slide> {
+    /// How far it still is from having slid in, `age` seconds after it started, in `room`.
+    fn slide(&self, age: f64, room: Rect) -> Option<Slide> {
         let slide = self.slide_in.filter(|slide| age < slide.seconds)?;
         let to_go = 1.0 - (age / slide.seconds).max(0.0);
         Some(Slide {
@@ -300,7 +299,7 @@ impl Effects {
             },
             // WHY: it slows down as it gets there, as in the mockup.
             away: to_go.powi(3) as f32,
-            window,
+            room,
         })
     }
 }
@@ -378,7 +377,7 @@ fn show(
     (now, passed): (f64, Option<f64>),
 ) -> bool {
     let effects = &play.effects;
-    let slide = effects.slide(arrival.slide_age(now), play.window);
+    let slide = effects.slide(arrival.slide_age(now), play.room);
     let leaving = arrival.stage != Stage::Here;
     let moving = effects.keeps_moving() || slide.is_some() || leaving;
     let whole = Motion {
@@ -702,6 +701,7 @@ mod tests {
                 transform: None,
                 shadow: None,
                 motion: Motion::NONE,
+                cut: None,
             }],
             background: Color32::TRANSPARENT,
             effects: vec![Playing {
@@ -710,7 +710,7 @@ mod tests {
                 effects,
                 dimming: Dimming::NONE,
                 here: true,
-                window: Vec2::new(300.0, 200.0),
+                room: Rect::from_min_size(Pos2::ZERO, Vec2::new(300.0, 200.0)),
             }],
             soft: Vec::new(),
         }
@@ -1125,7 +1125,7 @@ mod tests {
             let (start, moving) = at(5.0);
             let slide = start.motion.slide.unwrap();
             assert_eq!((slide.side, slide.away, moving), (Side::Right, 1.0, true));
-            assert_eq!(slide.window, Vec2::new(300.0, 200.0));
+            assert_eq!(slide.room.size(), Vec2::new(300.0, 200.0));
             let (halfway, _) = at(6.0);
             assert_eq!(away(&halfway), Some(0.125), "it slows down");
             let (there, moving) = at(7.0);

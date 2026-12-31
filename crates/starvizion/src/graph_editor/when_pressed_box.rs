@@ -573,7 +573,9 @@ impl Viewer<'_> {
     /// stays upright.
     pub(super) fn turn_if_it_shows(&mut self, model: NodeId) -> Edits {
         let engram = self.copied_engram(model);
-        if engram.is_some_and(|engram| many_buttons::looks_turned(&engram, self.window.size)) {
+        if engram
+            .is_some_and(|engram| many_buttons::looks_turned(&engram, self.sizes_of(model).synapse))
+        {
             self.turn_with_the_ring(model)
         } else {
             Edits::default()
@@ -599,7 +601,7 @@ impl Viewer<'_> {
         let mut edits = self.switch_rotation_on(model);
         if let Some(synapse) = synapse_at(self.graph, self.library, model) {
             let mut synapse = synapse.clone();
-            many_buttons::turn(&mut synapse, &engram, self.window.size);
+            many_buttons::turn(&mut synapse, &engram, self.sizes_of(model).synapse);
             self.library.insert_synapse(synapse.clone());
             edits.keep_newest(vec![Item::Synapse(synapse)]);
         }

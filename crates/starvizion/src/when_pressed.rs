@@ -19,6 +19,7 @@ use crate::button_values::ButtonValues;
 use crate::many_buttons;
 use crate::multiplier;
 use crate::plugins;
+use crate::synapse_area::Sizes;
 use crate::synapse_check::{PluggedNodes, engram_takes};
 use crate::synapse_rows::{self, NodeOf, NodeValue, PropertyRow};
 
@@ -277,7 +278,7 @@ pub fn silent_sounds(
 
 /// Plugs `buttons`, each with its name, onto WHEN PRESSED of the Synapse at `node`, beside those that are there. One
 /// whose source has gone gives its place, and its effects, to a new one. With more than one the Synapse draws a copy
-/// for each, in a ring that fits a window of `size` (D100). Returns the Synapse, already in the library.
+/// for each, in a ring that fits it in a window of `size` (D100). Returns the Synapse, already in the library.
 ///
 /// # Errors
 ///
@@ -396,7 +397,8 @@ fn draw_for_each(
         .map(|button| button.name.clone())
         .collect();
     let called: Vec<&str> = names.iter().map(String::as_str).collect();
-    many_buttons::write(synapse, &called, straight, size)?;
+    let sizes = Sizes::of(synapse, size, None);
+    many_buttons::write(synapse, &called, straight, sizes)?;
     let fields = Effect::ALL.iter().flat_map(|effect| effect.fields());
     for field in fields.chain([&FIELD_OUTLINE_ON]) {
         if read_by(synapse, field) == Some(&names[0])
@@ -498,6 +500,8 @@ fn switch_on(
     let fields = effect.fields();
     match effect.node() {
         None => Ok(switch_engrams_on(graph, library, node, effect)),
+        // WHY: its own size and place are always rows; they have no switch.
+        Some(NodeOf::Synapse) => Ok(Vec::new()),
         Some(NodeOf::Glia) => {
             let glia = synapse_rows::glia_on(graph, node, library);
             let before = glia.ok_or("it needs a Glia on the Synapse")?;

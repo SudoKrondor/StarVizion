@@ -49,10 +49,89 @@ pub struct VizletSize {
     pub height: f64,
 }
 
+/// What formulas call the size and place of the Synapse they are in (D108).
+pub const SYNAPSE_WIDTH: &str = "SynapseWidth";
+pub const SYNAPSE_HEIGHT: &str = "SynapseHeight";
+pub const SYNAPSE_X: &str = "SynapseX";
+pub const SYNAPSE_Y: &str = "SynapseY";
+
+/// The part of the Vizlet a Synapse draws in, in logical pixels, as it is drawn: what `SynapseWidth` and the
+/// others read.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SynapseArea {
+    pub width: f64,
+    pub height: f64,
+    /// Where the point the Synapse is placed by is, from the middle of the Vizlet to the right.
+    pub x: f64,
+    /// Where that point is, from the middle of the Vizlet down.
+    pub y: f64,
+}
+
+impl SynapseArea {
+    /// For a formula that cannot read it.
+    pub(crate) const NONE: SynapseArea = SynapseArea {
+        width: 0.0,
+        height: 0.0,
+        x: 0.0,
+        y: 0.0,
+    };
+
+    /// All of a Vizlet of `size`.
+    pub fn whole(size: VizletSize) -> SynapseArea {
+        SynapseArea {
+            width: size.width,
+            height: size.height,
+            x: 0.0,
+            y: 0.0,
+        }
+    }
+}
+
+/// One of the four numbers of a [`SynapseArea`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AreaPart {
+    Width,
+    Height,
+    X,
+    Y,
+}
+
+impl AreaPart {
+    pub const ALL: [AreaPart; 4] = [AreaPart::Width, AreaPart::Height, AreaPart::X, AreaPart::Y];
+
+    /// The one formulas call `name`.
+    pub fn named(name: &str) -> Option<AreaPart> {
+        AreaPart::ALL.into_iter().find(|part| part.name() == name)
+    }
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            AreaPart::Width => SYNAPSE_WIDTH,
+            AreaPart::Height => SYNAPSE_HEIGHT,
+            AreaPart::X => SYNAPSE_X,
+            AreaPart::Y => SYNAPSE_Y,
+        }
+    }
+
+    /// What `area` has for it.
+    pub fn of(self, area: &SynapseArea) -> f64 {
+        match self {
+            AreaPart::Width => area.width,
+            AreaPart::Height => area.height,
+            AreaPart::X => area.x,
+            AreaPart::Y => area.y,
+        }
+    }
+}
+
 /// Names no input or local may take, because StarCalc provides them.
-const RESERVED_NAMES: [&str; 24] = [
+const RESERVED_NAMES: [&str; 28] = [
     VIZLET_WIDTH,
     VIZLET_HEIGHT,
+    SYNAPSE_WIDTH,
+    SYNAPSE_HEIGHT,
+    SYNAPSE_X,
+    SYNAPSE_Y,
     "width",
     "height",
     "centerX",
@@ -96,6 +175,10 @@ pub struct Context {
     /// For the lines under an Engram of the Multiplier box: what the lines above are called and
     /// give (D73). `None` for anything else.
     copy_lines: Option<Vec<(String, ValueType)>>,
+    /// The places of the locals worked out from the Synapse's own size or place.
+    after_area: Vec<usize>,
+    /// For the formulas of that size and place, which cannot read what they work out.
+    of_area: bool,
 }
 
 /// A value a Synapse's slots read as `engram.<name>` or `kinesis.<name>`, and may drive.
@@ -110,7 +193,7 @@ struct Field {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Owner {
-    /// Of the window only `VizletWidth` and `VizletHeight`, and no `t`.
+    /// Of the window only the Vizlet's size and the Synapse's own, and no `t`.
     Synapse,
     /// Only the Engram's own settings, which are its inputs (D67, D86).
     Engram,
@@ -136,6 +219,8 @@ pub(crate) enum Variable {
     Pressed,
     Width,
     Height,
+    /// The Synapse's own size or place.
+    Area(AreaPart),
     Time,
     DeltaTime,
     /// `t`, how far along a custom shape's outline a point is.
@@ -170,6 +255,33 @@ impl Context {
         }
     }
 
+    /// The same context for the formulas of the Synapse's own size and place.
+    pub(crate) fn of_area(&self) -> Context {
+        Context {
+            of_area: true,
+            ..self.clone()
+        }
+    }
+
+    /// Whether it is for the Synapse's own size and place.
+    pub(crate) fn is_area(&self) -> bool {
+        self.of_area
+    }
+
+    /// Notes that the last local added is worked out from the Synapse's own size or place.
+    pub(crate) fn last_local_is_after_area(&mut self) {
+        self.after_area.push(self.locals.len() - 1);
+    }
+
+    /// Whether `variable` is worked out only once the Synapse's own size and place are.
+    pub(crate) fn is_after_area(&self, variable: Variable) -> bool {
+        match variable {
+            Variable::Area(_) => true,
+            Variable::Local(index) => self.after_area.contains(&index),
+            _ => false,
+        }
+    }
+
     fn new(owner: Owner) -> Context {
         Context {
             owner,
@@ -177,6 +289,8 @@ impl Context {
             locals: Vec::new(),
             fields: Vec::new(),
             copy_lines: None,
+            after_area: Vec::new(),
+            of_area: false,
         }
     }
 
@@ -387,12 +501,13 @@ impl Context {
     }
 }
 
-/// The Vizlet's width or height, if this is its name. Only a Synapse reads them (D86).
-pub(crate) fn vizlet_variable(name: &str) -> Option<Variable> {
+/// The Vizlet's width or height, or the Synapse's own size or place, if this is its name. Only a Synapse reads
+/// them (D86).
+pub(crate) fn size_variable(name: &str) -> Option<Variable> {
     match name {
         VIZLET_WIDTH => Some(Variable::Width),
         VIZLET_HEIGHT => Some(Variable::Height),
-        _ => None,
+        _ => AreaPart::named(name).map(Variable::Area),
     }
 }
 

@@ -27,12 +27,13 @@ use std::num::NonZeroU16;
 use eframe::egui::pos2;
 use egui_snarl::{InPinId, NodeId as SnarlId, OutPinId, Snarl};
 use starvizion_model::{
-    Cortex, CortexId, DeviceNode, Endpoint, Engram, Graph, GraphPosition, GraphSize, Library, Node,
-    NodeId, NodeKind, PinId, PinType, PluginNode, Port, RowsView, Shape, SignalKind, ValueType,
-    Vizlet, WayIn, WayOut, Wire,
+    Anchor, Cortex, CortexId, DeviceNode, Endpoint, Engram, Graph, GraphPosition, GraphSize,
+    Library, Node, NodeId, NodeKind, PinId, PinType, PluginNode, Port, RowsView, Shape, SignalKind,
+    ValueType, Vizlet, WayIn, WayOut, Wire,
 };
 use starvizion_starcalc::VizletSize;
 
+use crate::area_rows;
 use crate::devices::{self, Devices, Presence};
 use crate::engram_formulas;
 use crate::many_buttons::{self, Arranged};
@@ -68,9 +69,13 @@ pub struct GraphNode {
 /// A Synapse node's box (D48).
 #[derive(Debug, Clone, PartialEq)]
 pub struct SynapseView {
-    /// Vizlet Width and Vizlet Height, which every Synapse starts with (D66).
+    /// The two numbers of the Vizlet's line, which every Synapse has (D66, D108).
     pub sizes: [SizeRow; 2],
-    /// The rows under them; none without an Engram.
+    /// Whether its own size and place are as they start.
+    pub is_whole_vizlet: bool,
+    /// Which point of it its X and Y place.
+    pub anchor: Anchor,
+    /// The rows: those of its own size and place, then those of what is plugged in, none without an Engram.
     pub rows: Vec<RowView>,
     /// An Engram or a drawing is plugged in: there is something to draw.
     pub has_engram: bool,
@@ -1033,8 +1038,8 @@ fn synapse_pins(
         arranged: many_buttons::arranged(synapse),
         silent: when_pressed::silent_sounds(graph, (node, synapse), &engrams),
     });
-    let rows: Vec<RowView> = synapse_rows::property_rows(synapse, &engrams, on_it)
-        .into_iter()
+    let rows: Vec<RowView> = synapse_rows::area_rows(synapse)
+        .chain(synapse_rows::property_rows(synapse, &engrams, on_it))
         .map(|row| {
             let signals = row.signals.iter();
             let plugged = signals.filter_map(|signal| plugged(signal.input)).collect();
@@ -1118,6 +1123,8 @@ fn synapse_pins(
     }
     let view = SynapseView {
         sizes: synapse_rows::size_rows(synapse, size),
+        is_whole_vizlet: area_rows::is_whole_vizlet(synapse),
+        anchor: synapse.area.anchor,
         rows,
         has_engram,
         rows_view: graph
@@ -1389,7 +1396,12 @@ mod tests {
             |pins: &[GraphPin]| pins.iter().map(|pin| pin.label.clone()).collect::<Vec<_>>();
         let view = xy.synapse.as_ref().unwrap();
         let rows: Vec<&str> = view.rows.iter().map(|row| row.row.label.as_str()).collect();
-        assert_eq!(&rows[..3], ["Position X", "Position Y", "Fill colour"]);
+        assert_eq!(
+            &rows[..4],
+            ["Synapse Width", "Synapse Height", "Synapse X", "Synapse Y"],
+            "its own size and place first"
+        );
+        assert_eq!(&rows[4..7], ["Position X", "Position Y", "Fill colour"]);
         assert!(rows.contains(&"Width"));
         assert_eq!(
             xy.inputs[0].role,
@@ -1466,8 +1478,11 @@ mod tests {
         let xy = node(Source::Node(chain.xy));
         let circle = at(&xy.inputs, |pin| pin.label == "Orange Circle");
         let xy_names = names(&xy.inputs);
+        let x = at(&xy.inputs, |pin| {
+            pin.role == PinRole::Port(Port::Pin(chain.x))
+        });
         assert_eq!(
-            (&xy_names[..3], &xy_names[circle..]),
+            (&xy_names[x - 1..x + 2], &xy_names[circle..]),
             (
                 &[None, signal(1), None][..],
                 &[item(chain.circle), item(chain.kinesis), None, None][..]
@@ -1498,8 +1513,8 @@ mod tests {
         };
         assert_eq!(
             snarl[xy].inputs[to.input].row,
-            Some(0),
-            "X is on the first row"
+            Some(4),
+            "X is on the first row after the Synapse's own size and place"
         );
         assert!(snarl.wires().any(|wire| wire == (from, to)));
         let axis = piece(&snarl, from).unwrap();
@@ -1509,7 +1524,7 @@ mod tests {
             DropEdit::Row {
                 from: roll(chain.axis),
                 node: chain.xy,
-                row: 0,
+                row: 4,
             }
         );
         assert_eq!(

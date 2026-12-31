@@ -16,13 +16,13 @@ use starvizion_model::{
     SettingValue, Shape, SynapseId, TextAlignment, TextGrowth, Vizlet, WindowSize,
 };
 use starvizion_render::{
-    Caps, Dashes, Form, GradientStop, Grid, GridPattern, Layer, Letters, LineScroll, Motion,
+    Caps, Cut, Dashes, Form, GradientStop, Grid, GridPattern, Layer, Letters, LineScroll, Motion,
     Outline, Paint, PathPoint, Primitive, Shadow, Spread, TextFont, Transform,
 };
 
 use crate::custom_shape::{self, CustomShape};
 use crate::effects::{Dimming, Drawing, Effects, Playing};
-use crate::placement::{Moved, Placement};
+use crate::placement::{Laid, Moved, Placement};
 
 /// The most sides, points or ticks a shape is drawn with.
 // WHY: a count driven by a Synapse could run away to millions and stall the window's drawing
@@ -195,6 +195,11 @@ pub struct DrawnEngram {
     pub offset: [f64; 2],
     /// What the Kineses of later Synapses did to the picture it is in.
     pub moved: Moved,
+    /// Once a Synapse smaller than the Vizlet had it: where it lies, `moved` being only what was done to it
+    /// before that.
+    pub laid: Option<Laid>,
+    /// What none of it is drawn outside of, measured from the middle of the Vizlet: the areas of those Synapses.
+    pub cut: Option<Cut>,
     /// The effects of those Kineses.
     pub effects: Effects,
     /// How solid the Glias of its Synapses leave it, all multiplied: 1 is solid, 0 not seen (D70).
@@ -221,6 +226,8 @@ impl DrawnEngram {
             place: Placement::CENTRED,
             offset: [0.0, 0.0],
             moved: Moved::NOT,
+            laid: None,
+            cut: None,
             effects: Effects::NONE,
             opacity: 1.0,
             shadow: None,
@@ -247,6 +254,8 @@ pub fn picture<'a>(vizlet: &Vizlet, engrams: impl Iterator<Item = &'a DrawnEngra
         let Some(layer) = drawn_layer(drawn, half) else {
             continue;
         };
+        let window = Rect::from_min_size(Pos2::ZERO, half * 2.0);
+        let cut = layer.cut.as_ref().filter(|cut| !cut.is_empty());
         if !drawn.effects.is_none() || !drawn.dimming.is_none() {
             effects.push(Playing {
                 layer: layers.len(),
@@ -254,13 +263,21 @@ pub fn picture<'a>(vizlet: &Vizlet, engrams: impl Iterator<Item = &'a DrawnEngra
                 effects: as_drawn(drawn),
                 dimming: drawn.dimming,
                 here: is_here(drawn),
-                window: half * 2.0,
+                room: cut.map_or(window, Cut::bounds),
             });
         }
         if !drawn.soft.is_none() {
             let at = layers.len();
             match soft.last_mut() {
-                Some((run, same)) if run.end == at && *same == drawn.soft => run.end = at + 1,
+                Some((run, same))
+                    if run.end == at
+                        && *same == drawn.soft
+                        && layers
+                            .last()
+                            .is_some_and(|last: &Layer| last.cut == layer.cut) =>
+                {
+                    run.end = at + 1;
+                }
                 _ => soft.push((at..at + 1, drawn.soft)),
             }
         }
@@ -404,6 +421,7 @@ fn sound_sign(look: &Look) -> (Picture, WindowSize) {
         transform: None,
         shadow: None,
         motion: Motion::NONE,
+        cut: None,
     };
     let picture = Picture {
         layers: vec![layer],
@@ -423,20 +441,24 @@ pub fn extent<'a>(
 ) -> Option<Rect> {
     let half = Vec2::new(size.width(), size.height()) / 2.0;
     let each = engrams.filter_map(|drawn| {
-        let reach = reach(&layer(drawn, Pos2::ZERO, half * 2.0)?, &drawn.engram);
+        let lies = lies(drawn, half);
+        let sizes = (lies.room.size(), half * 2.0);
+        let reach = reach(&layer(drawn, Pos2::ZERO, sizes)?, &drawn.engram);
         // WHY: a square around any other shape, however it is turned. A Grid as big as the window would seem to
         // go far over its edges.
         let reach = match drawn.engram.fills_window() {
             true => reach,
             false => Vec2::splat(reach.max_elem()),
         };
-        let turned = drawn_layer(drawn, half)?.transform;
+        let placed = drawn_layer(drawn, half)?;
+        let turned = placed.transform;
         let (x, y) = turned.map_or((Vec2::X, Vec2::Y), |turned| (turned.x_axis, turned.y_axis));
-        let (pivot_at, _) = pivot_at(drawn, half);
-        Some(Rect::from_center_size(
-            pivot_at,
-            (x.abs() * reach.x + y.abs() * reach.y) * 2.0,
-        ))
+        let size = (x.abs() * reach.x + y.abs() * reach.y) * 2.0;
+        let around = Rect::from_center_size(lies.pivot_at, size);
+        let seen = placed
+            .cut
+            .map_or(around, |cut| around.intersect(cut.bounds()));
+        (seen.min.x <= seen.max.x && seen.min.y <= seen.max.y).then_some(seen)
     });
     each.reduce(Rect::union)
 }
@@ -447,8 +469,8 @@ pub fn boxed(drawn: &DrawnEngram, size: WindowSize) -> (Pos2, [Pos2; 4]) {
     let half = Vec2::new(size.width(), size.height()) / 2.0;
     let mut seen = drawn.clone();
     seen.engram.look.shown = true;
-    let (pivot_at, _) = pivot_at(&seen, half);
-    let around_nothing = layer(&seen, Pos2::ZERO, half * 2.0);
+    let Lies { pivot_at, room, .. } = lies(&seen, half);
+    let around_nothing = layer(&seen, Pos2::ZERO, (room.size(), half * 2.0));
     let reach = around_nothing.map_or(Vec2::ZERO, |layer| reach(&layer, &seen.engram));
     let turned = drawn_layer(&seen, half).and_then(|layer| layer.transform);
     let (x, y) = turned.map_or((Vec2::X, Vec2::Y), |turned| (turned.x_axis, turned.y_axis));
@@ -461,7 +483,8 @@ pub fn boxed(drawn: &DrawnEngram, size: WindowSize) -> (Pos2, [Pos2; 4]) {
 /// How large `engram` is drawn in a window of `size`, as its node has it; `None` if it is not shown.
 pub fn size_of(engram: &Engram, size: WindowSize) -> Option<Vec2> {
     let window = Vec2::new(size.width(), size.height());
-    let layer = layer(&DrawnEngram::stored(engram.clone()), Pos2::ZERO, window)?;
+    let drawn = DrawnEngram::stored(engram.clone());
+    let layer = layer(&drawn, Pos2::ZERO, (window, window))?;
     Some(reach(&layer, engram) * 2.0)
 }
 
@@ -525,35 +548,54 @@ fn wrapped(line: &str, most: f32) -> (f32, f32) {
     (longest, count)
 }
 
-/// Where the pivot of `drawn` is in a window whose centre is `half` from its top left corner, and how
-/// far of that a copy is from the others' place. Without that it stops at the window's edge, whatever
-/// its Synapses said (Alan, 2026-12-12).
-fn pivot_at(drawn: &DrawnEngram, half: Vec2) -> (Pos2, Vec2) {
+/// Where a drawing lies in its window.
+struct Lies {
+    pivot_at: Pos2,
+    /// How far of that a copy is from the others' place.
+    offset: Vec2,
+    /// What its words wrap in and its lines go by in: the window, or that of the first Synapse smaller than it
+    /// (D108). It lies as it does before the drawing is turned around its pivot.
+    room: Rect,
+}
+
+/// Where `drawn` lies in a window whose centre is `half` from its top left corner. But for a copy's offset it
+/// stops at the edge of its room, whatever its Synapses said (Alan, 2026-12-12).
+fn lies(drawn: &DrawnEngram, half: Vec2) -> Lies {
+    // WHY: a later Kinesis turns and resizes the copies as one picture, so the space between them
+    // too; the way they are moved is in their pivot already.
+    let offset = drawn.moved.in_place().point(drawn.offset);
+    if let Some(laid) = &drawn.laid {
+        let in_room = [laid.at[0] + offset[0], laid.at[1] + offset[1]];
+        let [x, y] = laid.moved.point(in_room);
+        let pivot_at = half.to_pos2() + Vec2::new(to_f32(x), to_f32(y));
+        let size = Vec2::new(to_f32(laid.room.width), to_f32(laid.room.height));
+        let from_corner = size / 2.0 + Vec2::new(to_f32(in_room[0]), to_f32(in_room[1]));
+        return Lies {
+            pivot_at,
+            offset: Vec2::new(to_f32(offset[0]), to_f32(offset[1])),
+            room: Rect::from_min_size(pivot_at - from_corner, size),
+        };
+    }
     let [x, y] = drawn.moved.point([drawn.place.x, drawn.place.y]);
     let from_centre = Vec2::new(to_f32(x), to_f32(y)).clamp(-half, half);
-    // WHY: a later Kinesis turns and resizes the copies as one picture, so the space between them
-    // too; the way they are moved is in `from_centre` already.
-    let only_turned = Moved {
-        centre: [0.0, 0.0],
-        ..drawn.moved
-    };
-    let [x, y] = only_turned.point(drawn.offset);
-    let offset = Vec2::new(to_f32(x), to_f32(y));
-    (half.to_pos2() + from_centre + offset, offset)
+    let offset = Vec2::new(to_f32(offset[0]), to_f32(offset[1]));
+    Lies {
+        pivot_at: half.to_pos2() + from_centre + offset,
+        offset,
+        room: Rect::from_min_size(Pos2::ZERO, half * 2.0),
+    }
 }
 
 /// `drawn` in a window whose centre is `half` from its top left corner.
 fn drawn_layer(drawn: &DrawnEngram, half: Vec2) -> Option<Layer> {
     let place = &drawn.place;
-    let (pivot_at, offset) = pivot_at(drawn, half);
-    let mut layer = layer(drawn, pivot_at, half * 2.0)?;
-    place_text(
-        &mut layer.primitive,
-        drawn,
-        (pivot_at, offset.x),
-        half.x * 2.0,
-    );
+    let lies = lies(drawn, half);
+    let pivot_at = lies.pivot_at;
+    let mut layer = layer(drawn, pivot_at, (lies.room.size(), half * 2.0))?;
+    place_text(&mut layer.primitive, drawn, &lies);
     let turned = drawn.moved.after(&place.turn_and_scale());
+    let turned = (drawn.laid).map_or(turned, |laid| laid.moved.after(&turned));
+    layer.cut = (drawn.cut.as_ref()).map(|cut| cut.moved(|corner| corner + half));
     if !turned.keeps_shapes() {
         let axis = |[x, y]: [f64; 2]| Vec2::new(to_f32(x), to_f32(y));
         layer.transform = Some(Transform {
@@ -565,22 +607,17 @@ fn drawn_layer(drawn: &DrawnEngram, half: Vec2) -> Option<Layer> {
     Some(layer)
 }
 
-/// Puts a Text's lines in its box (D57) in a window `window` wide; any other shape stays as it is.
+/// Puts a Text's lines in its box (D57) where it `lies`; any other shape stays as it is.
 ///
 /// WHY: the box is worked out as large as it is drawn, so a Text made bigger wraps sooner and its
-/// words stay in the window. Its place and width are then handed on as they are before the scale.
+/// words stay in its room. Its place and width are then handed on as they are before the scale.
 ///
 /// With Scroll long lines on and no `WrapWidth` its lines do not wrap: one too long for the box goes
-/// by from one side of the window to the other.
+/// by from one side of its room to the other.
 ///
-/// `offset` of the pivot's X is how far this copy is from the others' place (D73): its box is worked
-/// out there, so every copy wraps alike, and goes with it over the window's edge.
-fn place_text(
-    primitive: &mut Primitive,
-    drawn: &DrawnEngram,
-    (pivot_at, offset): (Pos2, f32),
-    window: f32,
-) {
+/// The box of a copy is worked out at the others' place (D73), so every copy wraps alike, and goes with it over
+/// the edge.
+fn place_text(primitive: &mut Primitive, drawn: &DrawnEngram, lies: &Lies) {
     let Primitive::Text {
         anchor,
         alignment,
@@ -596,8 +633,10 @@ fn place_text(
     if scale == 0.0 {
         return;
     }
-    let (left, right) = text_box(drawn, pivot_at.x - offset, *size * scale.abs(), window);
-    let edges = (left + offset, right + offset);
+    let (pivot_at, offset, room) = (lies.pivot_at, lies.offset.x, lies.room);
+    let in_room = pivot_at.x - offset - room.left();
+    let (left, right) = text_box(drawn, in_room, *size * scale.abs(), room.width());
+    let edges = (room.left() + left + offset, room.left() + right + offset);
     let unscaled = |x: f32| pivot_at.x + (x - pivot_at.x) / scale;
     let (one, other) = (unscaled(edges.0), unscaled(edges.1));
     let (left, right) = (one.min(other), one.max(other));
@@ -606,23 +645,23 @@ fn place_text(
         Align::Center => (left + right) / 2.0,
         Align::Max => right,
     };
-    let room = right - left;
-    *wrap = room;
+    let longest = right - left;
+    *wrap = longest;
     if drawn.effects.scroll.is_some() && number(&drawn.engram, "WrapWidth") <= 0.0 {
         *wrap = f32::INFINITY;
-        let (one, other) = (unscaled(0.0), unscaled(window));
+        let (one, other) = (unscaled(room.left()), unscaled(room.right()));
         letters.scroll = Some(LineScroll {
             left: one.min(other),
             right: one.max(other),
-            room,
+            room: longest,
             distance: 0.0,
         });
     }
 }
 
-/// The left and right edges of a Text's box as it is drawn (D57): `WrapWidth` wide, or the
-/// window's width when it is 0, with its pivot's X at `x` as any shape's, and stopped at the
-/// window's edges. Its lines are aligned left, centre or right inside it and wrap at its edges.
+/// The left and right edges of a Text's box as it is drawn (D57), in a room `window` wide: `WrapWidth` wide, or
+/// all of the room when it is 0, with its pivot's X at `x` as any shape's, and stopped at the
+/// room's edges. Its lines are aligned left, centre or right inside it and wrap at its edges.
 /// Never narrower than the font `size`, so a word still shows a letter to a line.
 fn text_box(drawn: &DrawnEngram, x: f32, size: f32, window: f32) -> (f32, f32) {
     let scale = to_f32(drawn.place.scale_x);
@@ -637,9 +676,9 @@ fn text_box(drawn: &DrawnEngram, x: f32, size: f32, window: f32) -> (f32, f32) {
     (left, right.max(left + size))
 }
 
-/// How `drawn` is drawn with its pivot at `pivot_at` in a window of size `window`, not turned or resized
-/// yet; `None` if it is not shown.
-fn layer(drawn: &DrawnEngram, pivot_at: Pos2, window: Vec2) -> Option<Layer> {
+/// How `drawn` is drawn with its pivot at `pivot_at` in a room of size `room` of a window of size `window`, not
+/// turned, resized or cut yet; `None` if it is not shown.
+fn layer(drawn: &DrawnEngram, pivot_at: Pos2, (room, window): (Vec2, Vec2)) -> Option<Layer> {
     let (engram, place) = (&drawn.engram, &drawn.place);
     let look = &engram.look;
     let colouring = Colouring {
@@ -687,7 +726,7 @@ fn layer(drawn: &DrawnEngram, pivot_at: Pos2, window: Vec2) -> Option<Layer> {
             wrap: f32::INFINITY,
         },
         shape => {
-            let form = form(drawn, shape, window);
+            let form = form(drawn, shape, room);
             Primitive::Figure {
                 figure: form.figure(origin_for(place, pivot_at, form.bounds())),
             }
@@ -702,13 +741,14 @@ fn layer(drawn: &DrawnEngram, pivot_at: Pos2, window: Vec2) -> Option<Layer> {
         transform: None,
         shadow: drawn.shadow,
         motion: Motion::NONE,
+        cut: None,
     })
 }
 
-/// A native shape other than Ellipse, Rectangle and Text, from its settings, in a window of size `window`.
+/// A native shape other than Ellipse, Rectangle and Text, from its settings, in a room of size `room`.
 // WHY: one arm per shape, each reading that shape's settings by name; split up it would only
 // scatter the list of shapes.
-fn form(drawn: &DrawnEngram, shape: &Shape, window: Vec2) -> Form {
+fn form(drawn: &DrawnEngram, shape: &Shape, room: Vec2) -> Form {
     let engram = &drawn.engram;
     let n = |name| number(engram, name);
     match shape {
@@ -792,7 +832,7 @@ fn form(drawn: &DrawnEngram, shape: &Shape, window: Vec2) -> Form {
             size: n("Size"),
             width_to_height: n("WidthToHeightRatio"),
         },
-        Shape::Grid(grid) => Form::Grid(sized_grid(engram, *grid, window)),
+        Shape::Grid(grid) => Form::Grid(sized_grid(engram, *grid, room)),
         Shape::Custom(_) => {
             let points = drawn.custom.as_ref().map_or(&[][..], CustomShape::points);
             let points = points.iter().map(|&[x, y]| within_reach(x, y));
@@ -817,11 +857,11 @@ fn form(drawn: &DrawnEngram, shape: &Shape, window: Vec2) -> Form {
     }
 }
 
-/// The Grid of `engram`, as big as `window` if it fills that. The lines along the window's edge then lie
+/// The Grid of `engram`, as big as its `room` if it fills that. The lines along the room's edge then lie
 /// inside it, so none is cut off.
-fn sized_grid(engram: &Engram, grid: starvizion_model::Grid, window: Vec2) -> Grid {
+fn sized_grid(engram: &Engram, grid: starvizion_model::Grid, room: Vec2) -> Grid {
     let fills = grid.size == GridSize::Fill;
-    let size = if fills { window } else { box_size(engram) };
+    let size = if fills { room } else { box_size(engram) };
     let centre_lines = on_off(engram, "CentreLines");
     let thickness = number(engram, "Thickness");
     Grid {
@@ -1094,6 +1134,11 @@ mod tests {
     use crate::engram_starcalc;
 
     const CENTER: Pos2 = Pos2::new(150.0, 100.0);
+    /// The room of a drawing and its window, both the same.
+    const ROOMS: (Vec2, Vec2) = (
+        Vec2::new(CENTER.x * 2.0, CENTER.y * 2.0),
+        Vec2::new(CENTER.x * 2.0, CENTER.y * 2.0),
+    );
 
     fn engram(preset: &str, color: Rgba) -> Engram {
         Engram::new(preset, Preset::named(preset).unwrap(), Look::solid(color))
@@ -1413,12 +1458,7 @@ mod tests {
     #[test]
     fn a_bar_with_its_pivot_at_the_left_end_grows_to_the_right() {
         let bar = engram("Bar", Rgba::opaque(0, 255, 0));
-        let layer = layer(
-            &placed(bar.clone(), pivoted(-1.0, 0.0)),
-            CENTER,
-            CENTER.to_vec2() * 2.0,
-        )
-        .unwrap();
+        let layer = layer(&placed(bar.clone(), pivoted(-1.0, 0.0)), CENTER, ROOMS).unwrap();
         assert_eq!(
             layer.primitive,
             Primitive::Rectangle {
@@ -1435,12 +1475,7 @@ mod tests {
         capsule.look.fill = false;
         capsule.look.outline = true;
         capsule.look.outline_thickness = 3.0;
-        let layer = layer(
-            &placed(capsule.clone(), pivoted(1.0, 1.0)),
-            CENTER,
-            CENTER.to_vec2() * 2.0,
-        )
-        .unwrap();
+        let layer = layer(&placed(capsule.clone(), pivoted(1.0, 1.0)), CENTER, ROOMS).unwrap();
         assert_eq!(
             layer.primitive,
             Primitive::Rectangle {
@@ -1455,7 +1490,7 @@ mod tests {
     #[test]
     fn a_text_is_placed_at_the_centre_at_its_font_size() {
         let label = engram("Text box", Rgba::WHITE);
-        let layer = layer(&stored(label.clone()), CENTER, CENTER.to_vec2() * 2.0).unwrap();
+        let layer = layer(&stored(label.clone()), CENTER, ROOMS).unwrap();
         assert_eq!(
             layer.primitive,
             Primitive::Text {
@@ -1548,7 +1583,7 @@ mod tests {
                 shadow: Some(shadow(2.0, 2.0, Rgba::BLACK, 0.6)),
                 ..stored(label.clone())
             };
-            let layer = layer(&drawn, CENTER, CENTER.to_vec2() * 2.0).unwrap();
+            let layer = layer(&drawn, CENTER, ROOMS).unwrap();
             let Primitive::Text { font, .. } = &layer.primitive else {
                 panic!("{:?}", layer.primitive);
             };
@@ -1592,17 +1627,17 @@ mod tests {
         disc.look.fill_alpha = 0.2;
         disc.look.outline_alpha = 0.4;
 
-        let drawn = layer(&stored(disc.clone()), CENTER, CENTER.to_vec2() * 2.0).unwrap();
+        let drawn = layer(&stored(disc.clone()), CENTER, ROOMS).unwrap();
         assert!(drawn.filled);
         assert_eq!(drawn.paint, solid(0xFF, 0, 0, 51));
         assert_eq!(drawn.outline.unwrap().paint, solid(0xFF, 0, 0, 102));
 
         disc.look.color = Rgba::opaque(0, 0xFF, 0);
-        let drawn = layer(&stored(disc.clone()), CENTER, CENTER.to_vec2() * 2.0).unwrap();
+        let drawn = layer(&stored(disc.clone()), CENTER, ROOMS).unwrap();
         assert_eq!(drawn.outline.unwrap().paint, solid(0, 0xFF, 0, 102));
 
         disc.look.outline_color = Some(Rgba::opaque(0, 0, 0xFF));
-        let drawn = layer(&stored(disc.clone()), CENTER, CENTER.to_vec2() * 2.0).unwrap();
+        let drawn = layer(&stored(disc.clone()), CENTER, ROOMS).unwrap();
         assert_eq!(drawn.outline.unwrap().paint, solid(0, 0, 0xFF, 102));
     }
 
@@ -1610,7 +1645,7 @@ mod tests {
     fn the_outlines_place_style_and_spacing_reach_its_layer() {
         let mut star = engram("Star", Rgba::opaque(0xFF, 0, 0));
         star.look.outline = true;
-        let drawn = layer(&stored(star.clone()), CENTER, CENTER.to_vec2() * 2.0)
+        let drawn = layer(&stored(star.clone()), CENTER, ROOMS)
             .unwrap()
             .outline
             .unwrap();
@@ -1625,7 +1660,7 @@ mod tests {
         star.look.outline_align = OutlineAlign::Outside;
         star.look.outline_style = OutlineStyle::Dotted;
         star.look.dash_spacing = 9.0;
-        let drawn = layer(&stored(star), CENTER, CENTER.to_vec2() * 2.0)
+        let drawn = layer(&stored(star), CENTER, ROOMS)
             .unwrap()
             .outline
             .unwrap();
@@ -1643,7 +1678,7 @@ mod tests {
     fn every_preset_but_audio_draws_something() {
         for preset in PRESETS {
             let engram = engram(preset.name(), Rgba::WHITE);
-            let layer = layer(&stored(engram.clone()), CENTER, CENTER.to_vec2() * 2.0);
+            let layer = layer(&stored(engram.clone()), CENTER, ROOMS);
             assert_eq!(
                 layer.is_some(),
                 preset.name() != "Audio",
@@ -1874,7 +1909,7 @@ mod tests {
         let mut flower = engram("Custom formula", Rgba::WHITE);
         flower.set_custom_formula("x = t < 0.5 ? 0 : 60\ny = t * 20");
         let figure = |flower: &Engram| {
-            let layer = layer(&stored(flower.clone()), CENTER, CENTER.to_vec2() * 2.0).unwrap();
+            let layer = layer(&stored(flower.clone()), CENTER, ROOMS).unwrap();
             let Primitive::Figure { figure } = layer.primitive else {
                 panic!("{:?}", layer.primitive);
             };
@@ -1905,7 +1940,7 @@ mod tests {
         let layer = layer(
             &placed(triangle.clone(), pivoted(-1.0, -1.0)),
             CENTER,
-            CENTER.to_vec2() * 2.0,
+            ROOMS,
         )
         .unwrap();
         let expected = Form::Triangle {
@@ -1920,7 +1955,7 @@ mod tests {
     #[test]
     fn a_star_is_centred_on_its_full_circle() {
         let star = engram("Star", Rgba::WHITE);
-        let layer = layer(&stored(star.clone()), CENTER, CENTER.to_vec2() * 2.0).unwrap();
+        let layer = layer(&stored(star.clone()), CENTER, ROOMS).unwrap();
         let expected = Form::Star {
             points: 5,
             outer_radius: 20.0,
@@ -2092,7 +2127,7 @@ mod tests {
                 let mut dot = placed(circle(5.0), Placement::CENTRED);
                 dot.place.x = f64::from(half.x) * x;
                 dot.place.y = f64::from(half.y) * y;
-                let (at, _) = pivot_at(&dot, half);
+                let at = lies(&dot, half).pivot_at;
                 let off = distance(at, &outer.points);
                 assert!((off - 1.5).abs() < 0.1, "{at:?} is {off} from its middle");
             }

@@ -5,7 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::SynapseId;
+use crate::{Area, SynapseId};
 
 /// One Synapse. It belongs to one Vizlet (D77).
 ///
@@ -23,6 +23,8 @@ pub struct Synapse {
     pub locals: Vec<Local>,
     pub slots: Slots,
     pub copies: Copies,
+    /// The part of the Vizlet it draws in.
+    pub area: Area,
     pub(crate) next_pin: u32,
 }
 
@@ -229,6 +231,7 @@ impl Synapse {
             locals: Vec::new(),
             slots: Slots::default(),
             copies: Copies::default(),
+            area: Area::default(),
             next_pin: 0,
         }
     }

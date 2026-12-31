@@ -547,7 +547,7 @@ mod tests {
         copying.double_click(SPREAD);
         assert_eq!(
             copying.text(),
-            "Dot * 3\n  OffsetY = spread(row, rows, VizletHeight)"
+            "Dot * 3\n  OffsetY = spread(row, rows, SynapseHeight)"
         );
     }
 
