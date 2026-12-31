@@ -58,8 +58,11 @@ disagree about, and anything the slice would need from another crate or would ad
    that list (what was decided and where it is recorded, what was found, what the next slice needs), and mark the
    following slice **next**. Fix the brief's "Built" table if it changed.
 2. Check that no doc the slice touched now names a crate, module, type or file that does not exist.
-3. Give the user a commit message: a one-line summary, then short bullet points, lines not hard-wrapped, ending
-   with the attribution line your instructions specify.
+3. Run the `change-summary` skill, without arguments. The `change-summary.txt` it writes **is** the commit message, both
+   parts of it: the dev summary and the Testers summary. Do not write a commit message of your own, and do not edit the
+   file by hand. Release notes, tutorials and video narration are made from these texts later, so the Testers summary says
+   what the user does, step by step, and what was different before. Under it in your reply, give the attribution line your
+   instructions specify, for the user to add at the end.
 4. **Never commit, push or merge.** The user does all of that.
 
 # 6. Stop

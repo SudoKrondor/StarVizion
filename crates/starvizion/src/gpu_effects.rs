@@ -2184,6 +2184,7 @@ pub(crate) mod tests {
                 },
                 letters: Letters::default(),
                 wrap: f32::INFINITY,
+                stacked: false,
             };
             layer(text, Color32::WHITE)
         }

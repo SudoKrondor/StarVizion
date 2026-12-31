@@ -284,7 +284,7 @@ pub fn engram_fields<'a>(
 }
 
 /// The fields only this shape has: its settings, then the coordinates of its points, then what it
-/// picks from a list (End caps, Lines align, Lines grow, a Grid's style and size). Settings a Grid does not
+/// picks from a list (End caps, Direction, Lines align, Lines grow, a Grid's style and size). Settings a Grid does not
 /// use as it is now are left out.
 fn own_fields(engram: &Engram) -> impl Iterator<Item = EngramField> {
     use starcalc::ValueType::{Boolean, Number, Text};
@@ -905,6 +905,7 @@ mod tests {
                 "OutlineAlign",
                 "OutlineStyle",
                 "EndCaps",
+                "Direction",
                 "LinesAlign",
                 "LinesGrow"
             ]

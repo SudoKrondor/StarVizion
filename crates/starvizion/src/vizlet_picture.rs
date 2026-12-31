@@ -13,7 +13,7 @@ use eframe::egui::{Align, Align2, Color32, Pos2, Rect, Vec2, pos2};
 use starvizion_model::{
     BlendMode, CaptureBackground, EndCaps, Engram, EngramId, FIELD_GRID_SIZE, Gradient,
     GradientKind, GradientOver, GridSize, GridStyle, Look, OutlineAlign, OutlineStyle, Point, Rgba,
-    SettingValue, Shape, SynapseId, TextAlignment, TextGrowth, Vizlet, WindowSize,
+    SettingValue, Shape, SynapseId, TextAlignment, TextDirection, TextGrowth, Vizlet, WindowSize,
 };
 use starvizion_render::{
     Caps, Cut, Dashes, Form, GradientStop, Grid, GridPattern, Layer, Letters, LineScroll, Motion,
@@ -323,7 +323,7 @@ impl Picture {
 /// The effects of `drawn`, with the speed of its long lines as they are before its scale, which its
 /// lines are placed in too ([`place_text`]).
 fn as_drawn(drawn: &DrawnEngram) -> Effects {
-    let scale = drawn.place.scale_x.abs();
+    let scale = f64::from(line_scale(drawn).abs());
     let scroll = drawn.effects.scroll.filter(|_| scale != 0.0);
     Effects {
         scroll: scroll.map(|speed| speed / scale),
@@ -485,10 +485,15 @@ pub fn size_of(engram: &Engram, size: WindowSize) -> Option<Vec2> {
     let window = Vec2::new(size.width(), size.height());
     let drawn = DrawnEngram::stored(engram.clone());
     let layer = layer(&drawn, Pos2::ZERO, (window, window))?;
-    Some(reach(&layer, engram) * 2.0)
+    let reach = reach(&layer, engram) * 2.0;
+    Some(match Written::of(engram).is_vertical() {
+        true => reach.yx(),
+        false => reach,
+    })
 }
 
-/// How far a layer drawn around 0, 0, that of `engram`, gets from there, across and down.
+/// How far a layer drawn around 0, 0, that of `engram`, gets from there, across and down before it is turned: for a
+/// Text, along its lines and across them.
 fn reach(layer: &Layer, engram: &Engram) -> Vec2 {
     let of_rect = |rect: Rect| rect.min.to_vec2().abs().max(rect.max.to_vec2().abs());
     match &layer.primitive {
@@ -499,9 +504,11 @@ fn reach(layer: &Layer, engram: &Engram) -> Vec2 {
             content,
             size,
             alignment,
+            stacked,
             ..
         } => {
-            let wrap = number(engram, "WrapWidth") / (*size * LETTER_WIDTH);
+            let letter = if *stacked { LINE_HEIGHT } else { LETTER_WIDTH };
+            let wrap = number(engram, "WrapWidth") / (*size * letter);
             let letters = if wrap > 0.0 {
                 wrap.max(1.0)
             } else {
@@ -511,7 +518,7 @@ fn reach(layer: &Layer, engram: &Engram) -> Vec2 {
             let (longest, count) = lines.fold((0.0_f32, 0.0), |(longest, count), line| {
                 (longest.max(line.0), count + line.1)
             });
-            let all = Vec2::new(longest * LETTER_WIDTH, count * LINE_HEIGHT) * *size;
+            let all = Vec2::new(longest * letter, count * LINE_HEIGHT) * *size;
             // WHY: lines that grow up or down are all on one side of the centre.
             let down = if alignment.y() == Align::Center {
                 0.5
@@ -587,7 +594,9 @@ fn drawn_layer(drawn: &DrawnEngram, half: Vec2) -> Option<Layer> {
     let pivot_at = lies.pivot_at;
     let mut layer = layer(drawn, pivot_at, (lies.room, half * 2.0))?;
     place_text(&mut layer.primitive, drawn, &lies);
-    let turned = drawn.moved.after(&place.turn_and_scale());
+    let written = Written::of(&drawn.engram);
+    let turned = place.turn_and_scale().after(&written.turned());
+    let turned = drawn.moved.after(&turned);
     let turned = (drawn.laid).map_or(turned, |laid| laid.moved.after(&turned));
     layer.cut = (drawn.cut.as_ref()).map(|cut| cut.moved(|corner| corner + half));
     if !turned.keeps_shapes() {
@@ -611,6 +620,8 @@ fn drawn_layer(drawn: &DrawnEngram, half: Vec2) -> Option<Layer> {
 ///
 /// The box is worked out where its own Kinesis puts it. So a later Synapse, which has it as a picture, gives it no
 /// other lines (D106), and every copy wraps alike and goes over the edge with its box (D73).
+///
+/// All of it is along the Text's line, before its direction (D107) turns that around the pivot too.
 fn place_text(primitive: &mut Primitive, drawn: &DrawnEngram, lies: &Lies) {
     let Primitive::Text {
         anchor,
@@ -623,11 +634,12 @@ fn place_text(primitive: &mut Primitive, drawn: &DrawnEngram, lies: &Lies) {
     else {
         return;
     };
-    let scale = to_f32(drawn.place.scale_x);
+    let scale = line_scale(drawn);
     if scale == 0.0 {
         return;
     }
-    let (behind, length) = along_the_text(&drawn.place, lies.room);
+    let line = Written::of(&drawn.engram).line;
+    let (behind, length) = along_the_text(&drawn.place, line, lies.room);
     let (left, right) = text_box(drawn, behind, *size * scale.abs(), length);
     let unscaled = |edge: f32| lies.pivot_at.x + (edge - behind) / scale;
     let (one, other) = (unscaled(left), unscaled(right));
@@ -649,36 +661,109 @@ fn place_text(primitive: &mut Primitive, drawn: &DrawnEngram, lies: &Lies) {
     }
 }
 
-/// The room a Text at `place` has along its own direction (D106), in a `room` of this size: how much of it is behind
-/// its pivot, and how much there is in all. Its direction is one of four, the next one only past 45 degrees, so its
-/// lines stay the same while it rocks.
-fn along_the_text(place: &Placement, room: Vec2) -> (f32, f32) {
+/// The two parts a Text's direction is made of (D107), in quarter turns to the right from text as it is usually read.
+#[derive(Clone, Copy)]
+struct Written {
+    /// Which way its lines run. The next line is where that turn puts what is below.
+    line: u8,
+    /// How its letters are turned.
+    letters: u8,
+}
+
+impl Written {
+    /// How the words of `engram` are written; as usual for any other shape.
+    fn of(engram: &Engram) -> Written {
+        let text = engram.shape().text();
+        let direction = text.map_or(TextDirection::Horizontal, |text| text.direction);
+        let (line, letters) = match direction {
+            TextDirection::Horizontal => (0, 0),
+            TextDirection::Down => (1, 1),
+            TextDirection::Upright => (1, 0),
+            TextDirection::UpsideDown => (2, 2),
+            TextDirection::Up => (3, 3),
+        };
+        Written { line, letters }
+    }
+
+    /// Whether its letters stand under each other, not turned with the line.
+    fn is_stacked(self) -> bool {
+        self.line != self.letters
+    }
+
+    fn is_vertical(self) -> bool {
+        self.line % 2 == 1
+    }
+
+    /// Where a step of 1 along its line goes, across and down.
+    fn along(self) -> [f64; 2] {
+        match self.line {
+            0 => [1.0, 0.0],
+            1 => [0.0, 1.0],
+            2 => [-1.0, 0.0],
+            _ => [0.0, -1.0],
+        }
+    }
+
+    /// The turn of its line.
+    fn turned(self) -> Moved {
+        let [x, y] = self.along();
+        Moved {
+            x_axis: [x, y],
+            y_axis: [-y, x],
+            ..Moved::NOT
+        }
+    }
+}
+
+/// How many times as long the own Kinesis of `drawn` makes a line of its words, below 0 if it mirrors them. Its two
+/// scales are across and down whichever way the words run.
+fn line_scale(drawn: &DrawnEngram) -> f32 {
+    let place = &drawn.place;
+    to_f32(match Written::of(&drawn.engram).is_vertical() {
+        true => place.scale_y,
+        false => place.scale_x,
+    })
+}
+
+/// The room a Text at `place` has along its line (D106), in a `room` of this size: how much of it is behind its
+/// pivot, and how much there is in all. The line runs `line` quarter turns from the right before its Kinesis turns
+/// it, and that adds whole quarters too, the next one only past 45 degrees, so its lines stay the same while it rocks.
+fn along_the_text(place: &Placement, line: u8, room: Vec2) -> (f32, f32) {
     let half = room / 2.0;
     // WHY: a drawing stops at the edge of its room (D42).
     let at = Vec2::new(to_f32(place.x), to_f32(place.y)).clamp(-half, half);
     let turned = place.rotation.rem_euclid(360.0);
-    if turned > 45.0 && turned <= 135.0 {
-        (half.y + at.y, room.y)
+    let quarters = if turned > 45.0 && turned <= 135.0 {
+        1
     } else if turned > 135.0 && turned < 225.0 {
-        (half.x - at.x, room.x)
+        2
     } else if (225.0..315.0).contains(&turned) {
-        (half.y - at.y, room.y)
+        3
     } else {
-        (half.x + at.x, room.x)
+        0
+    };
+    match (line + quarters) % 4 {
+        0 => (half.x + at.x, room.x),
+        1 => (half.y + at.y, room.y),
+        2 => (half.x - at.x, room.x),
+        _ => (half.y - at.y, room.y),
     }
 }
 
 /// The left and right edges of a Text's box as it is drawn (D57), in a room `window` long along the text:
-/// `WrapWidth` wide, or all of the room when it is 0, with its pivot's X at `x` as any shape's, and stopped at the
+/// `WrapWidth` wide, or all of the room when it is 0, with its pivot at `x` as any shape's, and stopped at the
 /// room's edges. Its lines are aligned left, centre or right inside it and wrap at its edges.
 /// Never narrower than the font `size`, so a word still shows a letter to a line.
 fn text_box(drawn: &DrawnEngram, x: f32, size: f32, window: f32) -> (f32, f32) {
-    let scale = to_f32(drawn.place.scale_x);
+    let scale = line_scale(drawn);
     let asked = number(&drawn.engram, "WrapWidth") * scale.abs();
     let width = if asked > 0.0 { asked } else { window };
     // WHY: the pivot runs from -1 (the box's left edge) to 1 (its right edge); mirrored, the box
     // lies on the other side of it.
-    let pivot = to_f32(drawn.place.pivot_x) * scale.signum();
+    // Along a vertical line that is the pivot's Y (D107): 0 in its place would centre the box there.
+    let [across, down] = Written::of(&drawn.engram).along();
+    let pivot = drawn.place.pivot_x * across + drawn.place.pivot_y * down;
+    let pivot = to_f32(pivot) * scale.signum();
     let from = x - width * (pivot + 1.0) / 2.0;
     let left = from.max(0.0);
     // WHY: held right of its middle, a Text without a width of its own ends as far past its pivot as that says, at
@@ -728,7 +813,7 @@ fn layer(drawn: &DrawnEngram, pivot_at: Pos2, (room, window): (Vec2, Vec2)) -> O
             }
         }
         // WHY: a text's box is known only once egui lays it out, so its alignment places it at
-        // the pivot (Krondor, 2026-12-11), and the pivot's Y says nothing.
+        // the pivot (Krondor, 2026-12-11), and the pivot says nothing across the lines.
         Shape::TextBox(text) | Shape::TextCanvas(text) => Primitive::Text {
             anchor: pivot_at,
             alignment: text_alignment(text.alignment, text.grows),
@@ -741,6 +826,7 @@ fn layer(drawn: &DrawnEngram, pivot_at: Pos2, (room, window): (Vec2, Vec2)) -> O
             },
             letters: Letters::default(),
             wrap: f32::INFINITY,
+            stacked: Written::of(engram).is_stacked(),
         },
         shape => {
             let form = form(drawn, shape, room);
@@ -1516,6 +1602,7 @@ mod tests {
                 font: TextFont::default(),
                 letters: Letters::default(),
                 wrap: f32::INFINITY,
+                stacked: false,
             }
         );
     }
@@ -1682,6 +1769,139 @@ mod tests {
         for rotation in [-46.0, 46.0, 90.0, 135.0, -135.0, 360.0 - 46.0] {
             assert_eq!(wrap(rotation), 200.0, "at {rotation}");
         }
+    }
+
+    /// A white Text that runs in `direction`, at `place`.
+    fn directed(direction: TextDirection, place: Placement) -> DrawnEngram {
+        let mut label = placed(engram("Text box", Rgba::WHITE), place);
+        label.engram.text_mut().unwrap().direction = direction;
+        label
+    }
+
+    #[test]
+    fn a_vertical_text_has_the_height_and_moves_only_sideways_and_up_and_down() {
+        let size = Vec2::new(30.0, 200.0);
+        for (direction, first, last) in [
+            (TextDirection::Up, 200.0, 0.0),
+            (TextDirection::Down, 0.0, 200.0),
+            (TextDirection::Upright, 0.0, 200.0),
+        ] {
+            for x in [0.0, -10.0, 10.0] {
+                let (wrap, ends) = ends_of(&directed(direction, at(f64::from(x), 0.0)), size);
+                assert_eq!(wrap, 200.0, "{direction:?}");
+                assert_near(ends[0], Pos2::new(15.0 + x, first), "its first end");
+                assert_near(ends[1], Pos2::new(15.0 + x, last), "its last end");
+            }
+            // Moved 50 the way it reads, the room in front of it ends at the edge.
+            let further = directed(direction, at(0.0, f64::from(last - 100.0) / 2.0));
+            let (wrap, [_, end]) = ends_of(&further, size);
+            assert_eq!(wrap, 150.0, "stopped at the edge, {direction:?}");
+            assert_near(end, Pos2::new(15.0, last), "its last end");
+        }
+    }
+
+    #[test]
+    fn the_next_line_is_where_the_direction_puts_it() {
+        for (direction, next, stacked) in [
+            (TextDirection::Horizontal, Vec2::DOWN, false),
+            (TextDirection::UpsideDown, Vec2::UP, false),
+            (TextDirection::Up, Vec2::RIGHT, false),
+            (TextDirection::Down, Vec2::LEFT, false),
+            (TextDirection::Upright, Vec2::LEFT, true),
+        ] {
+            let label = directed(direction, Placement::CENTRED);
+            let layer = drawn_layer(&label, CENTER.to_vec2()).unwrap();
+            let below = layer.transform.map_or(Vec2::DOWN, |turned| turned.y_axis);
+            assert_eq!(below, next, "{direction:?}");
+            let Primitive::Text { stacked: is, .. } = layer.primitive else {
+                panic!("{:?}", layer.primitive);
+            };
+            assert_eq!(is, stacked, "{direction:?}");
+        }
+    }
+
+    #[test]
+    fn an_upside_down_text_is_the_horizontal_one_turned_half_round_in_its_place() {
+        let size = Vec2::new(300.0, 200.0);
+        let of = |direction, place| ends_of(&directed(direction, place), size);
+        let (wrap, [one, other]) = of(TextDirection::Horizontal, Placement::CENTRED);
+        let turned = of(TextDirection::UpsideDown, Placement::CENTRED);
+        assert_eq!(turned, (wrap, [other, one]));
+
+        // Held by its right end in the window, where it starts.
+        let (wrap, ends) = of(TextDirection::UpsideDown, pivoted(1.0, 0.0));
+        assert_eq!((wrap, ends[0]), (150.0, CENTER));
+    }
+
+    /// Answer A of the open question in D107: along its line the pivot's Y places a vertical Text's box.
+    #[test]
+    fn the_pivots_y_says_which_part_of_a_vertical_text_is_at_its_position() {
+        let size = Vec2::new(300.0, 200.0);
+        for direction in [
+            TextDirection::Up,
+            TextDirection::Down,
+            TextDirection::Upright,
+        ] {
+            let span = |pivot_x, pivot_y| {
+                let mut label = directed(direction, pivoted(pivot_x, pivot_y));
+                set(&mut label.engram, "WrapWidth", 60.0);
+                let (_, [one, other]) = ends_of(&label, size);
+                (one.y.min(other.y), one.y.max(other.y))
+            };
+            assert_eq!(span(0.0, -1.0), (100.0, 160.0), "its top, {direction:?}");
+            assert_eq!(span(0.0, 0.0), (70.0, 130.0), "its middle");
+            assert_eq!(span(0.0, 1.0), (40.0, 100.0), "its bottom");
+            assert_eq!(span(-1.0, 0.0), span(1.0, 0.0), "X does nothing");
+        }
+    }
+
+    #[test]
+    fn a_kinesis_turns_and_resizes_a_text_after_its_direction() {
+        let size = Vec2::new(300.0, 200.0);
+        let of = |direction, rotation, [scale_x, scale_y]: [f64; 2]| {
+            let place = Placement {
+                rotation,
+                scale_x,
+                scale_y,
+                ..Placement::CENTRED
+            };
+            ends_of(&directed(direction, place), size)
+        };
+        for direction in [
+            TextDirection::Up,
+            TextDirection::Down,
+            TextDirection::Upright,
+        ] {
+            for rocking in [-45.0, 30.0, 45.0] {
+                assert_eq!(of(direction, rocking, [1.0, 1.0]).0, 200.0, "{direction:?}");
+            }
+            assert_eq!(of(direction, 50.0, [1.0, 1.0]).0, 300.0);
+            // Twice as tall, its words wrap at half the length and still fill the height.
+            let (wrap, [one, other]) = of(direction, 0.0, [1.0, 2.0]);
+            assert_eq!((wrap, (one.y - other.y).abs()), (100.0, 200.0));
+            assert_eq!(of(direction, 0.0, [2.0, 1.0]).0, 200.0, "only wider");
+        }
+        let (_, ends) = of(TextDirection::Up, 90.0, [1.0, 1.0]);
+        assert_near(ends[0], Pos2::new(0.0, 100.0), "horizontal again");
+        assert_near(ends[1], Pos2::new(300.0, 100.0), "horizontal again");
+    }
+
+    #[test]
+    fn a_vertical_text_alone_is_whole_and_as_tall_as_it_was_wide() {
+        let size = WindowSize::new(300.0, 200.0).unwrap();
+        let large = |direction| {
+            let mut label = directed(direction, Placement::CENTRED).engram;
+            label.text_mut().unwrap().content = "Fuel low".to_owned();
+            (size_of(&label, size).unwrap(), of_engram(&label).1)
+        };
+        let (wide, card) = large(TextDirection::Horizontal);
+        for direction in [TextDirection::Up, TextDirection::Down] {
+            assert_eq!(large(direction), (wide.yx(), card), "{direction:?}");
+        }
+        assert_eq!(large(TextDirection::UpsideDown), (wide, card));
+        let (tall, card_of_tall) = large(TextDirection::Upright);
+        assert!(tall.y > wide.x && tall.x == wide.y, "{tall:?}");
+        assert!(card_of_tall.height() > tall.y);
     }
 
     #[test]

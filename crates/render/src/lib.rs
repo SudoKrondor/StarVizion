@@ -11,6 +11,7 @@ mod figure;
 mod form;
 mod gradient;
 mod layer;
+mod stacked;
 mod transform;
 
 pub use cut::Cut;

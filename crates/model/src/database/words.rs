@@ -5,7 +5,7 @@
 use crate::{
     BlendMode, DeviceIcon, EndCaps, GradientKind, GradientOver, GridSize, GridStyle, OutlineAlign,
     OutlineStyle, RowsView, SavedKind, Section, Shape, SignalKind, SlideFrom, TextAlignment,
-    TextGrowth, Units, ValueType,
+    TextDirection, TextGrowth, Units, ValueType,
 };
 
 /// A value the database holds as one word.
@@ -149,6 +149,14 @@ words!(GridStyle {
 words!(GridSize {
     GridSize::Fill => "fill",
     GridSize::Pixels => "pixels",
+});
+
+words!(TextDirection {
+    TextDirection::Horizontal => "horizontal",
+    TextDirection::UpsideDown => "upside_down",
+    TextDirection::Up => "up",
+    TextDirection::Down => "down",
+    TextDirection::Upright => "upright",
 });
 
 words!(TextAlignment {

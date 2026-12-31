@@ -726,6 +726,7 @@ mod tests {
             font: TextFont::default(),
             letters: Letters::default(),
             wrap: f32::INFINITY,
+            stacked: false,
         };
         let dot = Primitive::Ellipse {
             center: Pos2::ZERO,

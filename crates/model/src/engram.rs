@@ -15,12 +15,12 @@ use crate::point::{self, Coordinate, Join, Point, Renumbered};
 use crate::size_lock::{Size, SizeLock};
 use crate::{
     BlendMode, EngramId, FIELD_BLEND_MODE, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING,
-    FIELD_END_CAPS, FIELD_FILL, FIELD_FILL_ALPHA, FIELD_GRADIENT_OVER, FIELD_GRADIENT_TYPE,
-    FIELD_GRID_SIZE, FIELD_GRID_STYLE, FIELD_LINES_ALIGN, FIELD_LINES_GROW, FIELD_OUTLINE,
-    FIELD_OUTLINE_ALIGN, FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON,
-    FIELD_OUTLINE_STYLE, FIELD_SLIDE_FROM, FIELD_TEXT, FIELD_VISIBLE, GradientKind, GradientOver,
-    KINESIS_PROPERTIES, PRESETS, Preset, Rgba, SlideFrom, SoundFile, is_glia_property,
-    preset::CUSTOM_PRESET,
+    FIELD_DIRECTION, FIELD_END_CAPS, FIELD_FILL, FIELD_FILL_ALPHA, FIELD_GRADIENT_OVER,
+    FIELD_GRADIENT_TYPE, FIELD_GRID_SIZE, FIELD_GRID_STYLE, FIELD_LINES_ALIGN, FIELD_LINES_GROW,
+    FIELD_OUTLINE, FIELD_OUTLINE_ALIGN, FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR,
+    FIELD_OUTLINE_ON, FIELD_OUTLINE_STYLE, FIELD_SLIDE_FROM, FIELD_TEXT, FIELD_VISIBLE,
+    GradientKind, GradientOver, KINESIS_PROPERTIES, PRESETS, Preset, Rgba, SlideFrom, SoundFile,
+    is_glia_property, preset::CUSTOM_PRESET,
 };
 
 /// The properties of every Engram's look that have an In Synapse switch, by the name formulas
@@ -40,12 +40,13 @@ pub const LOOK_PROPERTIES: [&str; 11] = [
 ];
 
 /// The settings picked from a list that a Synapse can change (D66), by the name formulas read them
-/// by: the outline's two, which every Engram has, a Line's ends, how a Text's lines lie, and a Grid's
-/// two. The shape itself is not one, nor a Text's font, whose names depend on the computer (Refactor 7b).
-pub const LIST_PROPERTIES: [&str; 7] = [
+/// by: the outline's two, which every Engram has, a Line's ends, which way a Text runs and how its lines lie,
+/// and a Grid's two. The shape itself is not one, nor a Text's font, whose names depend on the computer (Refactor 7b).
+pub const LIST_PROPERTIES: [&str; 8] = [
     FIELD_OUTLINE_ALIGN,
     FIELD_OUTLINE_STYLE,
     FIELD_END_CAPS,
+    FIELD_DIRECTION,
     FIELD_LINES_ALIGN,
     FIELD_LINES_GROW,
     FIELD_GRID_STYLE,
@@ -59,6 +60,7 @@ pub fn list_options(name: &str) -> Option<&'static [&'static str]> {
         FIELD_OUTLINE_ALIGN => &OutlineAlign::OPTIONS,
         FIELD_OUTLINE_STYLE => &OutlineStyle::OPTIONS,
         FIELD_END_CAPS => &EndCaps::OPTIONS,
+        FIELD_DIRECTION => &TextDirection::OPTIONS,
         FIELD_LINES_ALIGN => &TextAlignment::OPTIONS,
         FIELD_LINES_GROW => &TextGrowth::OPTIONS,
         FIELD_GRID_STYLE => &GridStyle::OPTIONS,
@@ -113,6 +115,13 @@ options!(EndCaps {
     Flat = "Flat",
     Round = "Round",
     Square = "Square",
+});
+options!(TextDirection {
+    Horizontal = "Horizontal",
+    UpsideDown = "UpsideDown",
+    Up = "Up",
+    Down = "Down",
+    Upright = "Upright",
 });
 // WHY: the node says "centre", and Outline alignment's option is `Centre` too.
 options!(TextAlignment {
@@ -325,11 +334,38 @@ pub struct Text {
     pub content: String,
     /// `None` uses the bundled font.
     pub font_family: Option<String>,
+    /// Which way its lines run and its letters are turned (D107). Left out of the file when horizontal.
+    #[serde(default, skip_serializing_if = "TextDirection::is_horizontal")]
+    pub direction: TextDirection,
     /// Where each line sits: left, centre or right of the point its Kinesis places.
     pub alignment: TextAlignment,
     /// Which way more lines grow from that point (D56). Left out of the file when both ways.
     #[serde(default, skip_serializing_if = "TextGrowth::is_both")]
     pub grows: TextGrowth,
+}
+
+/// Which way a Text's lines run, how its letters are turned, and so where its next line goes (D107). Left,
+/// right, up and down of its other settings go by it: reading up, the left end of a line is its bottom.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TextDirection {
+    /// To the right, the next line below.
+    #[default]
+    Horizontal,
+    /// Horizontal turned half round: to the left, the next line above.
+    UpsideDown,
+    /// Up, the letters turned left, the next line to the right.
+    Up,
+    /// Down, the letters turned right, the next line to the left.
+    Down,
+    /// Down, the letters not turned but under each other, the next line to the left.
+    Upright,
+}
+
+impl TextDirection {
+    pub fn is_horizontal(&self) -> bool {
+        *self == TextDirection::Horizontal
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -784,6 +820,9 @@ impl Engram {
             (FIELD_OUTLINE_ALIGN, _) => look.outline_align.option_name(),
             (FIELD_OUTLINE_STYLE, _) => look.outline_style.option_name(),
             (FIELD_END_CAPS, Shape::Line(line)) => line.end_caps.option_name(),
+            (FIELD_DIRECTION, Shape::TextBox(text) | Shape::TextCanvas(text)) => {
+                text.direction.option_name()
+            }
             (FIELD_LINES_ALIGN, Shape::TextBox(text) | Shape::TextCanvas(text)) => {
                 text.alignment.option_name()
             }
@@ -833,6 +872,9 @@ impl Engram {
             }
             (FIELD_END_CAPS, Shape::Line(line)) => {
                 pick(&mut line.end_caps, EndCaps::from_option(option))
+            }
+            (FIELD_DIRECTION, Shape::TextBox(text) | Shape::TextCanvas(text)) => {
+                pick(&mut text.direction, TextDirection::from_option(option))
             }
             (FIELD_LINES_ALIGN, Shape::TextBox(text) | Shape::TextCanvas(text)) => {
                 pick(&mut text.alignment, TextAlignment::from_option(option))
@@ -1789,6 +1831,11 @@ mod tests {
             (TextAlignment::Left, TextGrowth::Up)
         );
         assert!(label.has_property(FIELD_LINES_GROW) && !star.has_property(FIELD_LINES_GROW));
+        assert_eq!(label.option(FIELD_DIRECTION), Some("Horizontal"));
+        assert!(label.set_option(FIELD_DIRECTION, "Up"));
+        label.apply_preset(Preset::named("Text canvas").unwrap());
+        assert_eq!(label.option(FIELD_DIRECTION), Some("Up"), "a canvas too");
+        assert_eq!(star.option(FIELD_DIRECTION), None);
     }
 
     #[test]

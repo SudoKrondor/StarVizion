@@ -342,6 +342,9 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/streaming/src/mixed_chat.rs`, `crates/starvizion/src/mixed_chat.rs` | `MixedChat`: the chats of both platforms as one, and its description; `StreamingChat`: its `Control` and made-up lines. `Streams::mix` hands it the lines | 32c |
 | `crates/model/src/archive.rs` | `ArchiveError` and what a backup and an exported file share: writing and reading the zip, its database and its sounds | 36 |
 | `crates/model/src/exported.rs`, `database/for_export.rs`, `replacement.rs` | `ItemFiles`: `export` and `import`; `file_name_for`; `open_from_outside`: a database from anybody, checked and brought up to date; `forget_which_devices`: without serial numbers and ports | 36 |
+| `crates/render/src/stacked.rs`, `layer.rs` | `stacked`: the letters of a laid-out text put under each other; `Primitive::Text::stacked` | 46 |
+| `crates/starvizion/src/direction_row.rs` | The five picture buttons of a Text's Direction, and the arrows of Lines grow | 46 |
+| `crates/starvizion/src/vizlet_picture.rs` | `Written`: the quarters a Text's line and its letters are turned by | 46 |
 | `crates/model/tests/files/` | A file from each version that changed what is in it. Every later version has to import them | 36 |
 | `crates/starvizion/src/exchange.rs`, `app/share.rs` | `Exchange`: the thread for the files, and the system's window to choose one; where what is imported goes, dropped files, and the line that says how it went | 36 |
 | `crates/starvizion/src/example_picture.rs` | A card's picture with made-up values, for templates (out of `templates.rs`) and for what is imported | 36 |
@@ -360,7 +363,7 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 
 **Three wait for Alan since 2026-12-30,** in [Questions-for-Alan-2026-12-30.md](../decisions/Questions-for-Alan-2026-12-30.md):
 
-1. What the Pivot still does for vertical text. Slice 46 waits for it.
+1. What the Pivot still does for vertical text. Slice 46 is built as answer A, for Krondor and Alan to try before they decide ([D107](../DECISIONS.md#d107-text-has-a-direction-of-its-own)).
 2. Whether a new Text canvas starts with Lines align on Left ([D68](../DECISIONS.md#d68-text-box-and-text-canvas)). No slice waits for it, and none has it yet.
 3. Whether a later Synapse's Typewriter, Wave and Scroll long still work on the letters of a text from an earlier one ([D106](../DECISIONS.md#d106-turned-text-has-its-room-along-its-own-direction)). They do until Alan answers, and no slice waits for it.
 
@@ -420,6 +423,14 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-31, slice 46 built. Krondor approved the sources and five picks, all in [D107](../DECISIONS.md#d107-text-has-a-direction-of-its-own) under "How it is built". fmt, clippy and all tests pass, but for those that are ignored, which need a graphics card, the internet or measure.
+  - **To check by hand:** Direction and Pivot Y together on a vertical Text, which is what Krondor and Alan decide the pivot on; how sharp turned and upright letters are on Linux (Krondor) and on Windows (Alan); the five pictures in every theme.
+  - "Done when", by tests in `vizlet_picture.rs`, in `runtime.rs` (the formula that turns it as the window is resized) and in `tests/database.rs`. The letters under each other are tested in `render/src/stacked.rs` and `layer.rs`.
+  - **An older build cannot open this database** (layout 39), nor import a file exported by this one.
+  - The templates have the number 8, as their Engrams have a new property, so the app makes them again. They look as they did.
+  - **Tests changed:** the list of an Engram's list settings in `synapse_check.rs` has Direction, and the templates' number and fingerprint are new.
+  - **Next is 31 HoloFrames.** Five points in [D113](../DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them) are to be settled with Krondor at its start, each with our pick.
 
 - 2026-12-31, docs only: Krondor and Alan talked HoloFrames through ([D113](../DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them)), so slice 31 no longer waits for Alan. Its entry below is written anew.
   - `holoframes-and-persistence.md`, `ui-layout.md`, `vr-overlay.md` and `plugin-development.md` follow it. `StarVizion-Data-Flow.md` and the mockups are records of their time and were not changed.
@@ -3536,7 +3547,7 @@ How it works is under "How an event plays it" in [D105](../DECISIONS.md#d105-a-s
 
 **Depends on:** 12, 20.
 
-#### 46. Text direction: **next**
+#### 46. Text direction: **built** 2026-12-31, to be checked by hand
 
 *Asked for by Alan, 2026-12-29 ([the request](../decisions/Requests-2026-12-29.md#text-direction)). Its place, after 45, is **(ours)**: both need a Text's box along a direction other than the window's width.*
 
@@ -3550,12 +3561,12 @@ How it works is under "How an event plays it" in [D105](../DECISIONS.md#d105-a-s
 
 **Filled in (ours). Alan is fine with it, but for the pivot, which is decided once it can be tried, and what is said of upside down, which is new:**
 - Lines grow says which line stays put, as now; its options keep their names, and the arrows on its buttons turn with the direction.
-- Pivot Y places the box of a vertical Text along its length and Pivot X does nothing; for a horizontal one it stays the other way round (D69). *Open, see below.*
+- Pivot Y places the box of a vertical Text along its length and Pivot X does nothing; for a horizontal one it stays the other way round (D69). *Built so, and still open, see below.*
 - Upside down: the line runs to the left and the next one is above. Left is the right side, and a line that goes by comes in at the left.
 - Upright: each letter centred in its column, a space is a gap, words are kept whole where they fit.
 - Scroll long lines goes along the Text: reading up a line comes in at the top, reading down and upright at the bottom. Wave moves letters across the line, so from side to side.
 - A Kinesis's Rotation goes on top of the direction.
-- In formulas `Direction`, with `Horizontal`, `UpsideDown`, `Up`, `Down`, `Upright`: the sixth kind of setting picked from a list on an Engram (D66).
+- In formulas `Direction`, with `Horizontal`, `UpsideDown`, `Up`, `Down`, `Upright`: one more setting picked from a list on an Engram (D66).
 
 **Removes or replaces:** Nothing. "Pivot Y does nothing" for a Text (D69) holds only for a horizontal one.
 **Must keep working:** Every Text there is, to the pixel. Typewriter, Fade in, Slide in, gradients, glows, faked bold and italic, on all five. Copies, each with its own direction in the Multiplier box. The Engram editor's preview and the Library's cards. Changing between Text box and Text canvas keeps the direction.
@@ -3711,7 +3722,7 @@ How it works is under "How an event plays it" in [D105](../DECISIONS.md#d105-a-s
 **Done when:** picking a template opens the user's own copy in the editor.
 **Depends on:** 29.
 
-#### 31. HoloFrames: todo (in 0.5 since 2026-12-26, D84; talked through 2026-12-31, D113)
+#### 31. HoloFrames: **next** (in 0.5 since 2026-12-26, D84; talked through 2026-12-31, D113)
 
 *Krondor and Alan had the talk this slice waited for ([D113](../DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them), [its main points](../decisions/HoloFrames-2026-12-31.md)). ON and OFF mean running or not. Visible and invisible are about a Vizlet that is running.*
 

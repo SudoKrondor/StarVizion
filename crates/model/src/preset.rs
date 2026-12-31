@@ -7,7 +7,7 @@
 
 use crate::engram::{
     Audio, Custom, EndCaps, Grid, GridSize, GridStyle, Line, Path, Setting, SettingValue, Shape,
-    Text, TextAlignment, TextGrowth,
+    Text, TextAlignment, TextDirection, TextGrowth,
 };
 use crate::point::{Join, Point};
 
@@ -322,6 +322,7 @@ fn text(words: &str) -> Text {
     Text {
         content: words.to_owned(),
         font_family: None,
+        direction: TextDirection::Horizontal,
         alignment: TextAlignment::Center,
         grows: TextGrowth::Both,
     }

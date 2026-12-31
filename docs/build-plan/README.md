@@ -38,7 +38,7 @@ toward, not the app's current version.
      says what was decided and where it is recorded, what was found, and what the next slice needs.
    - Mark the following slice **next**, and update the brief's "Built" table.
    - Check that no doc the slice touched names a crate, module, type or file that does not exist.
-   - Give the user a commit message.
+   - Run the `change-summary` skill. What it writes to `change-summary.txt` is the commit message.
 8. **Stop.** Name the next slice and do not start it. The next session starts fresh.
 
 ## Rules every section inherits
@@ -59,8 +59,9 @@ toward, not the app's current version.
   them.
 - A new dependency is proposed in the sources table and approved before it is added.
 - Claude never commits, pushes or merges. The user does.
-- Commit messages: a one-line summary, then short bullet points. Lines are not hard-wrapped, and the message ends
-  with the attribution line Claude's instructions specify.
+- Commit messages come from the `change-summary` skill, both parts: the dev summary and the Testers summary. Release
+  notes, tutorials and video narration are made from them later. Lines are not hard-wrapped, and the message ends with
+  the attribution line Claude's instructions specify.
 
 ## Sections
 

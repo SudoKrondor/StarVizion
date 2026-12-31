@@ -637,6 +637,33 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_click_on_one_of_the_five_pictures_gives_a_text_that_direction() {
+        use starvizion_model::TextDirection::{Down, Horizontal, Up, Upright, UpsideDown};
+        for shape in ["Text box", "Text canvas"] {
+            let (mut bench, node) = bench(shape);
+            // WHY: the node of another shape takes a frame more to get its width.
+            bench.frame(Vec::new());
+            let direction = |bench: &Bench| engram(bench, node).shape().text().unwrap().direction;
+            assert_eq!(direction(&bench), Horizontal, "a new {shape}");
+            let mut last_right = f32::NEG_INFINITY;
+            for picked in [UpsideDown, Up, Down, Upright] {
+                let id = engram_rows::direction_id(&engram(&bench, node), Place::Node, picked);
+                let button = rect_of(&bench, id).unwrap_or_else(|| panic!("no {picked:?}"));
+                assert!(
+                    button.left() > last_right,
+                    "{picked:?} is beside the others"
+                );
+                last_right = button.right();
+                bench.click_screen(button.center());
+                assert_eq!(direction(&bench), picked, "{shape}");
+            }
+            let id = engram_rows::direction_id(&engram(&bench, node), Place::Node, Horizontal);
+            bench.click_screen(rect_of(&bench, id).unwrap().center());
+            assert_eq!(direction(&bench), Horizontal, "and back");
+        }
+    }
+
     /// Where `words` is drawn, on screen.
     fn drawn_at(bench: &mut Bench, words: &str) -> Pos2 {
         let (_, output) = bench.frame_as(Vec::new(), |_| {});

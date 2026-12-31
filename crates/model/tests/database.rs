@@ -534,9 +534,11 @@ fn a_database_from_a_newer_starvizion_is_refused_and_left_as_it_is() {
     assert_eq!(refused, DatabaseError::NewerVersion { app_version });
 }
 
-/// Takes back what the scripts that gave a Synapse its size and place, and that took the NeuroNodes away, did to
-/// the tables.
+/// Takes back what the scripts that gave Text its direction and a Synapse its size and place, and that took the
+/// NeuroNodes away, did to the tables.
 const BEFORE_NO_NEURONODES: &str = "
+    ALTER TABLE engrams DROP COLUMN direction;
+    DELETE FROM upgrades WHERE name = '0039__text_direction';
     ALTER TABLE synapses DROP COLUMN width;
     ALTER TABLE synapses DROP COLUMN width_units;
     ALTER TABLE synapses DROP COLUMN height;
@@ -1081,6 +1083,30 @@ fn a_glia_of_layout_29_blends_as_normal_and_has_its_new_groups_folded() {
 
     without_blend_tint_and_pulse(&mut whole.glias[0]);
     whole.glias[0].gradient.over = GradientOver::Shape;
+    assert_eq!(read(&path, &whole), whole);
+}
+
+/// Layout 38: every Text was horizontal.
+#[test]
+fn a_text_of_layout_38_is_horizontal() {
+    let folder = TempFolder::new();
+    let path = folder.database();
+    let mut whole = everything();
+    save(&path, &[&whole]);
+    let connection = Connection::open(&path).unwrap();
+    connection
+        .execute_batch(
+            "ALTER TABLE engrams DROP COLUMN direction;
+             DELETE FROM upgrades WHERE name = '0039__text_direction';",
+        )
+        .unwrap();
+    drop(connection);
+
+    let mut texts = 0;
+    for engram in &mut whole.engrams {
+        texts += usize::from(engram.set_option("Direction", "Horizontal"));
+    }
+    assert_eq!(texts, 2, "they were upright");
     assert_eq!(read(&path, &whole), whole);
 }
 

@@ -1804,7 +1804,8 @@ Alan to change*)
 - **Five have the switch:** Outline alignment (`OutlineAlign`) and Outline style (`OutlineStyle`) on every Engram, End caps
   (`EndCaps`) on a Line, and Lines align (`LinesAlign`) and Lines grow (`LinesGrow`) on a Text box and a Text canvas. The shape
   has none (above), nor the Font, whose names have spaces and depend on the computer. `LinesGrow` is our name; the mockup has none.
-  *Since Refactor slice 24 (2026-12-28) a Grid has two more, `GridStyle` and `GridSize` ([D91](#d91-a-grids-cells-and-a-polar-grid-that-fills-the-window)).*
+  *Since Refactor slice 24 (2026-12-28) a Grid has two more, `GridStyle` and `GridSize` ([D91](#d91-a-grids-cells-and-a-polar-grid-that-fills-the-window)).
+  Since slice 46 (2026-12-31) a Text has `Direction` ([D107](#d107-text-has-a-direction-of-its-own)).*
 - **The options, as a formula writes them:** `Inside`, `Centre`, `Outside`; `Solid`, `Dashed`, `Dotted`; `Flat`, `Round`,
   `Square`; `Left`, `Centre`, `Right`; `Up`, `Both`, `Down`. Lines align says `Centre`, as the node and Outline alignment do.
 - **To StarCalc an option is text.** Only in the formula of its own row is a bare name that is one of its options that option:
@@ -1970,7 +1971,7 @@ change*)
   the window, and it says only what the picture turns and scales around.
 - **The edge, in a chain:** each Engram's own pivot stops at the edge, not the picture as a whole. A picture pushed past the edge
   loses its form there.
-- **A text:** Pivot X places its box, and Pivot Y does nothing, because Lines grow says which way lines go. A scaled text wraps
+- **A text:** Pivot X places its box, and Pivot Y does nothing, because Lines grow says which way lines go (*since Refactor slice 46 the other way round for a vertical Text, [D107](#d107-text-has-a-direction-of-its-own)*). A scaled text wraps
   earlier or later, so its words stay in the window. Only a later Synapse that moves, scales or turns the picture can push them out.
   *Since Refactor slice 45 (2026-12-30, [D106](#d106-turned-text-has-its-room-along-its-own-direction)):* with Wrap Width 0 a Text held by its right end ends at its Position, and
   one turned by its own Kinesis has the room along its own direction.
@@ -3842,7 +3843,7 @@ is a picture, is question 3 in [Questions-for-Alan-2026-12-30.md](decisions/Ques
 
 ## D107. Text has a direction of its own
 
-*Alan, 2026-12-29 and 2026-12-30, in [Requests-2026-12-29.md](decisions/Requests-2026-12-29.md#text-direction) and [Answers-2026-12-30.md](decisions/Answers-2026-12-30.md). Refactor slice 46, not built yet.*
+*Alan, 2026-12-29 and 2026-12-30, in [Requests-2026-12-29.md](decisions/Requests-2026-12-29.md#text-direction) and [Answers-2026-12-30.md](decisions/Answers-2026-12-30.md). Refactor slice 46, built 2026-12-31.*
 
 **Decided**
 
@@ -3869,6 +3870,20 @@ is a picture, is question 3 in [Questions-for-Alan-2026-12-30.md](decisions/Ques
 
 **Open until it is tried:** whether Pivot Y still says which part of a vertical Text sits at its Position, as Pivot X does for a horizontal one. It is question 1 in [Questions-for-Alan-2026-12-30.md](decisions/Questions-for-Alan-2026-12-30.md).
 Krondor and Alan did not settle it: "we need to see it in action having both direction and pivot available" (Krondor, 2026-12-31). So slice 46 is built with both, the pivot working as in answer A **(our pick)**, and they decide after using it.
+
+**How it is built** (*2026-12-31, Refactor slice 46. Krondor approved the sources and the five picks*)
+
+- **Drawing.** A Text is laid out as one horizontal text, whatever its direction, and then turned as a whole by quarters, before its Kinesis turns or resizes it. So Lines align, Lines grow, Typewriter, Wave, Scroll long, a cut at a Synapse's edge and
+  the next line work the same in all five. `Written` in `crates/starvizion/src/vizlet_picture.rs` holds the two parts, the quarters the line is turned by and those the letters are.
+- **Upright** has its letters put under each other after egui has laid them out (`crates/render/src/stacked.rs`).
+- **The pivot, as A:** Pivot Y places the box of a vertical Text along its length, and Pivot X does nothing. For answer B only `text_box` in `vizlet_picture.rs` changes: a vertical Text gets 0 as its pivot along the line.
+- **In the database** Direction is a column of an Engram (upgrade `0039__text_direction`). Every Text from before is horizontal.
+- **Our five picks, for Alan and Krondor to change:**
+  1. A gradient over the words turns with the text, as it does when a Kinesis turns it. On Upright it runs along the column.
+  2. A Kinesis's Scale X and Scale Y stay across and down the window, so Scale Y makes a vertical text longer.
+  3. On Upright each letter takes the height of one line, whatever the letter, and a space takes as much.
+  4. The room for a line changes only once the Kinesis turns the text more than 45 degrees away from its own direction, so a vertical text can rock without its lines jumping.
+  5. The Direction row is the first of a Text's rows for its lines, above Lines align.
 
 ## D108. A Synapse has a drawing size of its own
 

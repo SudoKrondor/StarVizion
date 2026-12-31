@@ -24,6 +24,7 @@ mod custom_shape;
 mod device_icon;
 mod device_names;
 mod devices;
+mod direction_row;
 mod each_button;
 mod editor_tab;
 mod editor_view;

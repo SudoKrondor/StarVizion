@@ -885,7 +885,7 @@ impl Place<'_> {
             Ok((point, join))
         })?;
         let columns = "SELECT shape, end_caps, text, font, alignment, grows, formula, \
-                       grid_style, grid_size, sound_file FROM engrams";
+                       grid_style, grid_size, sound_file, direction FROM engrams";
         self.one(columns, "node", |row| {
             let shape: String = row.get(0)?;
             Ok(match shape.as_str() {
@@ -971,6 +971,7 @@ fn text(row: &Row<'_>, content: String) -> Result<Text, RowError> {
     Ok(Text {
         content,
         font_family: row.get(3)?,
+        direction: word(row, 10)?,
         alignment: word(row, 4)?,
         grows: word(row, 5)?,
     })

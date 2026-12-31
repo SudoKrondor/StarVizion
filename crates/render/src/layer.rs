@@ -15,6 +15,7 @@ use eframe::egui::{
 
 use crate::cut::{self, CutPainter};
 use crate::figure::{EdgeStyle, closed_edge};
+use crate::stacked::stacked;
 use crate::{Cut, Figure, Gradient, GradientStop, Transform, gradient};
 
 /// One Engram as a Vizlet window draws it, with its values already worked out, in window
@@ -343,6 +344,9 @@ pub enum Primitive {
         letters: Letters,
         /// The widest a line gets before its words wrap onto the next; infinite never wraps.
         wrap: f32,
+        /// Whether each letter is turned back a quarter against its line, so that they stand upright under each
+        /// other once the transform turns the line to run down (D107).
+        stacked: bool,
     },
     /// Any other native shape ([`Form`](crate::Form)): its areas filled, outlined or both, its
     /// lines at their own thickness.
@@ -509,6 +513,7 @@ fn paint_text(
         font,
         letters,
         wrap,
+        stacked: is_stacked,
     } = &layer.primitive
     else {
         return false;
@@ -525,6 +530,7 @@ fn paint_text(
         face: &face,
         halign: alignment.x(),
         wrap: *wrap * detail,
+        is_stacked: *is_stacked,
     };
     let paint = match part {
         // WHY: a letter is a shape with a fill and nothing else, so its inside is all of it (D92).
@@ -546,12 +552,15 @@ fn paint_text(
         transform: layer.transform,
         detail,
         offset: Vec2::ZERO,
-        bold: face.fake_bold.then(|| bold_offset(*size)),
+        bold: (face.fake_bold).then(|| match is_stacked {
+            true => Vec2::new(0.0, -bold_offset(*size)),
+            false => Vec2::new(bold_offset(*size), 0.0),
+        }),
         scroll: letters.scroll,
     };
     let corner_of = |galley: &Galley| at.corner(galley);
     let laid_out = |color, over_words: Option<&Gradient>| {
-        let galley = painter.painter.layout_job(words.job(color));
+        let galley = words.laid_out(&painter.painter, color);
         if letters.is_plain() && over_words.is_none() {
             return (galley, None);
         }
@@ -685,9 +694,24 @@ struct Words<'a> {
     /// Where each line sits in the block: lines of a centred Text are centred on each other.
     halign: Align,
     wrap: f32,
+    is_stacked: bool,
 }
 
 impl Words<'_> {
+    /// The words in `color`, in lines.
+    fn laid_out(&self, painter: &Painter, color: Color32) -> Arc<Galley> {
+        if !self.is_stacked {
+            return painter.layout_job(self.job(color));
+        }
+        let beside = Words {
+            halign: Align::LEFT,
+            wrap: f32::INFINITY,
+            ..*self
+        };
+        let beside = painter.layout_job(beside.job(color));
+        Arc::new(stacked(&beside, self.halign, self.wrap))
+    }
+
     /// The words in `color`.
     fn job(&self, color: Color32) -> LayoutJob {
         let format = TextFormat {
@@ -771,7 +795,7 @@ fn scroll_lines(
 }
 
 /// Where a Text's laid-out words go: at `anchor` by `alignment`, transformed, moved by `offset`,
-/// and drawn again `bold` points to the right when bold is faked.
+/// and drawn again `bold` further when bold is faked: to the right of the letters.
 struct Placed {
     anchor: Pos2,
     alignment: Align2,
@@ -779,7 +803,7 @@ struct Placed {
     /// How many times bigger than they are drawn the words are laid out, before the transform.
     detail: f32,
     offset: Vec2,
-    bold: Option<f32>,
+    bold: Option<Vec2>,
     /// What the lines that go by are cut at.
     scroll: Option<LineScroll>,
 }
@@ -792,8 +816,8 @@ impl Placed {
         galley: &Arc<Galley>,
         over_window: Option<(&Gradient, Rect)>,
     ) {
-        for nudge in std::iter::once(0.0).chain(self.bold) {
-            let corner = self.corner(galley) + Vec2::new(nudge, 0.0);
+        for nudge in std::iter::once(Vec2::ZERO).chain(self.bold) {
+            let corner = self.corner(galley) + nudge;
             let mut galley = Arc::clone(galley);
             if let Some(gradient) = over_window {
                 gradient::apply_to_words_in_window(Arc::make_mut(&mut galley), gradient, |point| {
@@ -840,9 +864,8 @@ impl Placed {
         let corner = self.corner(galley);
         let place = |point: Pos2| corner + point.to_vec2() / self.detail;
         let words = galley.rect.union(galley.mesh_bounds);
-        let mut bounds = Rect::from_min_max(place(words.min), place(words.max));
-        bounds.max.x += self.bold.unwrap_or(0.0);
-        bounds
+        let bounds = Rect::from_min_max(place(words.min), place(words.max));
+        bounds.union(bounds.translate(self.bold.unwrap_or(Vec2::ZERO)))
     }
 
     /// `galley` with its corner at `corner` before the transform.
@@ -1557,6 +1580,7 @@ mod tests {
             face: &face,
             halign: Align::LEFT,
             wrap,
+            is_stacked: false,
         };
         let mut galley = None;
         let mut output = context.run_ui(eframe::egui::RawInput::default(), |ui| {
@@ -1668,6 +1692,7 @@ mod tests {
             face: &face,
             halign: Align::LEFT,
             wrap: f32::INFINITY,
+            is_stacked: false,
         };
         assert_eq!(sections(&words.job(GREEN)), [("Gold", GREEN, true)]);
         assert_eq!(bold_offset(16.0), 0.8);
@@ -1714,6 +1739,7 @@ mod tests {
             font: TextFont::default(),
             letters: Letters::default(),
             wrap: f32::INFINITY,
+            stacked: false,
         };
         for primitive in [ellipse, text] {
             let mut drawing = layer(primitive, 1.0);
@@ -1949,8 +1975,77 @@ mod tests {
             font: TextFont::default(),
             letters,
             wrap,
+            stacked: false,
         };
         layer(text, 1.0)
+    }
+
+    /// [`words`] with its letters under each other, on a line that runs down.
+    fn column(content: &str, letters: Letters, wrap: f32) -> Layer {
+        let mut column = words(content, letters, wrap);
+        if let Primitive::Text { stacked, .. } = &mut column.primitive {
+            *stacked = true;
+        }
+        let down = Transform::turned(std::f32::consts::FRAC_PI_2, Pos2::new(150.0, 100.0));
+        Layer {
+            transform: Some(down),
+            ..column
+        }
+    }
+
+    #[test]
+    fn letters_under_each_other_arrive_wave_and_go_by_down_their_column() {
+        let still = drawn_in(&column("Fuel", Letters::default(), 180.0));
+        assert!(still.height() > 3.0 * still.width(), "{still:?}");
+        assert!(still.center().distance(Pos2::new(150.0, 100.0)) < 3.0);
+
+        let typed = Letters {
+            arriving: Some(Arriving {
+                reached: 2.0,
+                soft: 0.0,
+            }),
+            ..Letters::default()
+        };
+        let seen = drawn_in(&column("Fuel", typed, 180.0));
+        assert!((seen.top() - still.top()).abs() < 0.01, "in its place");
+
+        let waving = Letters {
+            wave: Some(LetterWave {
+                height: 9.0,
+                phase: 0.0,
+            }),
+            ..Letters::default()
+        };
+        let waved = drawn_in(&column("Fuel", waving, 180.0));
+        assert!(waved.width() > still.width() + 5.0, "from side to side");
+        assert!((waved.height() - still.height()).abs() < 1.0);
+
+        // Its box is 60 long, in the middle: 70 to 130 down the window.
+        let going_by = |distance| Letters {
+            scroll: Some(LineScroll {
+                left: 120.0,
+                right: 180.0,
+                distance,
+            }),
+            ..Letters::default()
+        };
+        let by = |distance| column("Fuel low, land", going_by(distance), f32::INFINITY);
+        let (soon, later) = (drawn_in(&by(20.0)), drawn_in(&by(60.0)));
+        assert!(soon.top() > 105.0 && soon.bottom() <= 130.01, "{soon:?}");
+        assert!(later.top() < 80.0 && later.top() >= 69.99, "{later:?}");
+    }
+
+    #[test]
+    fn faked_bold_goes_to_the_right_of_letters_under_each_other() {
+        let plain = column("Fuel", Letters::default(), 180.0);
+        let mut bold = plain.clone();
+        if let Primitive::Text { font, .. } = &mut bold.primitive {
+            font.bold = true;
+        }
+        let (plain, bold) = (drawn_in(&plain), drawn_in(&bold));
+        assert!(bold.right() > plain.right() + 0.4, "{plain:?} {bold:?}");
+        assert!((bold.left() - plain.left()).abs() < 0.01);
+        assert!((bold.height() - plain.height()).abs() < 0.01);
     }
 
     /// Everything `layer` draws in the window, its shadow too.
@@ -2135,6 +2230,7 @@ mod tests {
                 },
                 letters: Letters::default(),
                 wrap: f32::INFINITY,
+                stacked: false,
             },
             1.0,
         );
@@ -2187,6 +2283,7 @@ mod tests {
                 font: TextFont::default(),
                 letters: Letters::default(),
                 wrap: f32::INFINITY,
+                stacked: false,
             },
             1.0,
         );
@@ -2213,6 +2310,7 @@ mod tests {
                 font: TextFont::default(),
                 letters: Letters::default(),
                 wrap: f32::INFINITY,
+                stacked: false,
             },
             1.0,
         );
@@ -2235,6 +2333,7 @@ mod tests {
                 font: TextFont::default(),
                 letters: Letters::default(),
                 wrap: 120.0,
+                stacked: false,
             },
             1.0,
         );
@@ -2257,6 +2356,7 @@ mod tests {
                 font: TextFont::default(),
                 letters: Letters::default(),
                 wrap: f32::INFINITY,
+                stacked: false,
             },
             1.0,
         );

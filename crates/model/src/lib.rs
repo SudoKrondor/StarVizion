@@ -71,7 +71,8 @@ pub use device_node::{BUTTONS_IN_A_GROUP, DeviceNode, button_group};
 pub use engram::{
     Audio, Custom, EndCaps, Engram, EngramNumber, Grid, GridSize, GridStyle, LIST_PROPERTIES,
     LOOK_PROPERTIES, Line, Look, OutlineAlign, OutlineStyle, Path, Setting, SettingError,
-    SettingValue, Shape, ShapeKind, Text, TextAlignment, TextGrowth, ValueNameError, list_options,
+    SettingValue, Shape, ShapeKind, Text, TextAlignment, TextDirection, TextGrowth, ValueNameError,
+    list_options,
 };
 pub use exported::{ImportedItem, ItemFiles, file_name_for};
 pub use glia::{
@@ -110,11 +111,11 @@ pub use size_lock::{Size, SizeLock};
 pub use sound_file::{NotAFileName, SoundFile};
 pub use sound_folder::{add_sound, remove_unused_sounds};
 pub use synapse::{
-    Copies, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_END_CAPS, FIELD_FILL,
-    FIELD_FILL_ALPHA, FIELD_GRID_SIZE, FIELD_GRID_STYLE, FIELD_LINES_ALIGN, FIELD_LINES_GROW,
-    FIELD_OUTLINE, FIELD_OUTLINE_ALIGN, FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR,
-    FIELD_OUTLINE_ON, FIELD_OUTLINE_STYLE, FIELD_TEXT, FIELD_VISIBLE, Local, PinId, RowInput,
-    SettingSlot, Slots, Synapse, SynapsePin, ValueInput, ValueType,
+    Copies, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_DIRECTION, FIELD_END_CAPS,
+    FIELD_FILL, FIELD_FILL_ALPHA, FIELD_GRID_SIZE, FIELD_GRID_STYLE, FIELD_LINES_ALIGN,
+    FIELD_LINES_GROW, FIELD_OUTLINE, FIELD_OUTLINE_ALIGN, FIELD_OUTLINE_ALPHA,
+    FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_OUTLINE_STYLE, FIELD_TEXT, FIELD_VISIBLE, Local,
+    PinId, RowInput, SettingSlot, Slots, Synapse, SynapsePin, ValueInput, ValueType,
 };
 pub use user_library::{
     Part, PartCounts, Saved, SavedCortex, SavedKind, SavedPlugin, SavedSummary, Template,

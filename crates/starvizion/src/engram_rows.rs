@@ -10,9 +10,9 @@ use eframe::egui::{
     TextEdit, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 use starvizion_model::{
-    EndCaps, Engram, EngramId, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_END_CAPS,
-    FIELD_FILL, FIELD_FILL_ALPHA, FIELD_GRID_SIZE, FIELD_GRID_STYLE, FIELD_LINES_ALIGN,
-    FIELD_LINES_GROW, FIELD_OUTLINE, FIELD_OUTLINE_ALIGN, FIELD_OUTLINE_ALPHA,
+    EndCaps, Engram, EngramId, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_DIRECTION,
+    FIELD_END_CAPS, FIELD_FILL, FIELD_FILL_ALPHA, FIELD_GRID_SIZE, FIELD_GRID_STYLE,
+    FIELD_LINES_ALIGN, FIELD_LINES_GROW, FIELD_OUTLINE, FIELD_OUTLINE_ALIGN, FIELD_OUTLINE_ALPHA,
     FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_OUTLINE_STYLE, FIELD_TEXT, FIELD_VISIBLE, Graph,
     GridSize, GridStyle, Look, NodeId, NodeKind, OutlineAlign, OutlineStyle, PRESETS, Preset,
     Setting, SettingValue, Shape, ShapeKind, Size, Text, TextAlignment, TextGrowth,
@@ -21,6 +21,7 @@ use starvizion_model::{
 
 use crate::colour_picker::{self, Alpha};
 use crate::custom_shape;
+use crate::direction_row;
 use crate::engram_formulas::{self, WorkedOut};
 use crate::fonts::SystemFonts;
 use crate::number_box::{self, Entered, FORMULA_WIDTH, Formula, Numbers};
@@ -762,6 +763,10 @@ impl EngramRows<'_> {
     }
 
     fn text_rows(&self, ui: &mut Ui, text: &mut Text, switches: &mut Switches) {
+        ui.label("Direction");
+        let room = self.field_width(ui, f32::INFINITY);
+        direction_row::show(ui, self.id, room, &mut text.direction);
+        switches.end_row(ui, FIELD_DIRECTION);
         let alignments = [
             (TextAlignment::Left, "left", ALIGN_HELP),
             (TextAlignment::Center, "centre", ALIGN_HELP),
@@ -769,14 +774,15 @@ impl EngramRows<'_> {
         ];
         let align_row = ("Lines align", FIELD_LINES_ALIGN);
         self.choice_row(ui, align_row, &mut text.alignment, alignments, switches);
+        let (up, side) = direction_row::older_lines(text.direction);
+        let [both, down] = direction_row::other_arrows(text.direction);
+        let up_help = format!(
+            "Up: the last line stays put and older lines go {side} it, as in a chat history"
+        );
         let ways = [
-            (
-                TextGrowth::Up,
-                "⬆",
-                "Up: the last line stays put and older lines rise above it, as in a chat history",
-            ),
-            (TextGrowth::Both, "↕", "Both ways"),
-            (TextGrowth::Down, "⬇", "Down: the first line stays put"),
+            (TextGrowth::Up, up, up_help.as_str()),
+            (TextGrowth::Both, both, "Both ways"),
+            (TextGrowth::Down, down, "Down: the first line stays put"),
         ];
         let grow_row = ("Lines grow", FIELD_LINES_GROW);
         self.choice_row(ui, grow_row, &mut text.grows, ways, switches);
@@ -1097,7 +1103,8 @@ const TEXT_WIDTH: f32 = 200.0;
 const SMALLEST_TEXT: f32 = 60.0;
 
 const ALIGN_HELP: &str = "Where the lines sit in the Text's box: as wide as WrapWidth, or as its \
-                          Synapse when that is 0, placed by its Kinesis.";
+                          Synapse when that is 0, placed by its Kinesis. Left is where a line \
+                          starts, whatever the Direction.";
 
 /// `engram` as it is before its rows are drawn, for a custom shape, whose formula has lines that
 /// follow the boxes.
@@ -1114,6 +1121,16 @@ fn rows_id(engram: &Engram, place: Place) -> Id {
 #[cfg(test)]
 pub fn outline_choice_id(engram: &Engram, place: Place, row: &str, name: &str) -> Id {
     rows_id(engram, place).with((row, name))
+}
+
+/// The id of the button of `direction` of `engram` in `place`.
+#[cfg(test)]
+pub fn direction_id(
+    engram: &Engram,
+    place: Place,
+    direction: starvizion_model::TextDirection,
+) -> Id {
+    direction_row::button_id(rows_id(engram, place), direction)
 }
 
 /// The id of the number box called `label` of `engram` in `place`.

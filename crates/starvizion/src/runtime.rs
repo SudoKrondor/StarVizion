@@ -4677,6 +4677,36 @@ mod tests {
     }
 
     #[test]
+    fn a_text_turns_by_a_formula_when_its_window_becomes_taller_than_wide() {
+        let mut bench = Bench::new();
+        let mut label = Engram::new(
+            "Label",
+            Preset::named("Text box").unwrap(),
+            Look::solid(Rgba::WHITE),
+        );
+        label.set_in_synapse("Direction", true);
+        let label_id = label.id();
+        bench.library.insert_engram(label);
+        let text = bench.add(NodeKind::Engram(label_id));
+        let mut synapse = Synapse::new("Tall or wide");
+        let object = synapse.add_object();
+        let formula = "VizletHeight > VizletWidth ? Up : Horizontal";
+        synapse.slots.set_formula("Direction", Some(formula));
+        let node = bench.synapse(&synapse);
+        bench.wire((text, Port::Fixed), (node, Port::Pin(object)));
+        bench.layers(vec![node]);
+
+        bench.frame();
+        assert_eq!(wrap_of(&bench, 0).0, 300.0);
+        bench.resize(30.0, 250.0);
+        assert_eq!(wrap_of(&bench, 0).0, 250.0);
+        let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
+        let turned = picture.layers[0].transform.unwrap();
+        assert_eq!(turned.x_axis, Vec2::UP, "it reads up");
+        assert_eq!(bench.problems(), []);
+    }
+
+    #[test]
     fn a_wrong_formula_on_an_engram_is_listed_with_its_node() {
         let mut bench = Bench::new();
         let frame = bench.sized_rectangle("VizletWide", "20");

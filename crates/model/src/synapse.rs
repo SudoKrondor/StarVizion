@@ -128,6 +128,8 @@ pub const FIELD_OUTLINE_STYLE: &str = "OutlineStyle";
 pub const FIELD_END_CAPS: &str = "EndCaps";
 /// Where a Text's lines sit: an option of [`crate::TextAlignment`].
 pub const FIELD_LINES_ALIGN: &str = "LinesAlign";
+/// Which way a Text's lines run and its letters are turned: an option of [`crate::TextDirection`].
+pub const FIELD_DIRECTION: &str = "Direction";
 /// Which way a Text's lines grow: an option of [`crate::TextGrowth`].
 pub const FIELD_LINES_GROW: &str = "LinesGrow";
 /// What a Grid is made of: an option of [`crate::GridStyle`].

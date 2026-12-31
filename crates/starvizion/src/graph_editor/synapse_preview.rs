@@ -764,6 +764,7 @@ mod tests {
                 ..Letters::default()
             },
             wrap: f32::INFINITY,
+            stacked: false,
         };
         let fonts = SystemFonts::none();
         let into = VIEW.shown;

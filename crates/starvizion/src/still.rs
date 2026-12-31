@@ -414,6 +414,7 @@ mod tests {
                 font: starvizion_render::TextFont::default(),
                 letters: starvizion_render::Letters::default(),
                 wrap: f32::INFINITY,
+                stacked: false,
             },
             Color32::RED,
         );
@@ -458,6 +459,7 @@ mod tests {
                 font: TextFont::default(),
                 letters,
                 wrap: f32::INFINITY,
+                stacked: false,
             };
             still(vec![layer(text, Color32::WHITE)], Color32::TRANSPARENT)
         };

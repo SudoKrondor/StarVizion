@@ -424,8 +424,8 @@ The text below describes what slice 3 built; where it differs, the list above ho
 
 - **Under the title:** Visible on the left, then Edit, which opens the Engram's editor (*since Refactor slice 23a*), and the
   Engram's piece on the right.
-- **WHAT IT DRAWS:** the shape, its settings, and what only that shape has: for text the style (B, I), Lines align, Lines grow and
-  font, with the words on a Text box and only the Canvas switch on a Text canvas; a Line's end caps; a Grid's Style and Size, above
+- **WHAT IT DRAWS:** the shape, its settings, and what only that shape has: for text the style (B, I), Direction (five picture buttons, *Refactor slice 46, 2026-12-31*), Lines align, Lines grow, whose
+  arrows follow the Direction, and font, with the words on a Text box and only the Canvas switch on a Text canvas; a Line's end caps; a Grid's Style and Size, above
   its settings, of which only those they use are shown (*Refactor slice 24, 2026-12-28*).
 - **LOOK:** Fill, Fill colour, Fill alpha, Outline, Outline thickness, Outline alignment, Outline style, Dash spacing, Outline colour
   (with "same as fill" once it has its own), Outline alpha.
@@ -461,7 +461,7 @@ The text below describes what slice 3 built; where it differs, the list above ho
 - **In Synapse** (*built 2026-12-25, Refactor slice 5,
   [D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box)*)**.** Every property has a small switch at the
   end of its row, in a column with that heading; Visible has its beside it. Settings picked from a list have one since slice 7b
-  (2026-12-26): Outline alignment, Outline style, End caps, Lines align and Lines grow, and since slice 24 a Grid's Style and Size. A button on such a row in a Synapse
+  (2026-12-26): Outline alignment, Outline style, End caps, Lines align and Lines grow, since slice 24 a Grid's Style and Size, and since slice 46 a Text's Direction. A button on such a row in a Synapse
   gets the pickers Released and Pressed on a line under it.
 
 ### A Synapse's Node

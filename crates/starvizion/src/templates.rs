@@ -27,7 +27,7 @@ use crate::{example_picture, synapse_rows};
 
 /// Which set of templates this is. Raise it with every change to one of them: only then are those in a database
 /// that has an older set replaced.
-pub const NUMBER: u32 = 7;
+pub const NUMBER: u32 = 8;
 
 /// Makes the template with this name.
 type Make = fn(&str) -> Template;
@@ -830,7 +830,7 @@ mod tests {
         });
         assert_eq!(
             (NUMBER, format!("{fingerprint:x}")),
-            (7, "e8f88f8edbc2e87a".to_owned()),
+            (8, "a03f47d426e76686".to_owned()),
             "The templates, or what they are made of, changed. Raise NUMBER so they are replaced, and put both here"
         );
     }
