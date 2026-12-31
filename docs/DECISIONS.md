@@ -1884,6 +1884,8 @@ left end by itself (D33), an Engram that reads nothing at all (D26).
 
 *Alan, 2026-12-23 (plan 1.4).*
 
+*To change with Refactor slice 50 (Krondor, 2026-12-30, [D110](#d110-what-a-first-time-user-sees-has-to-work-as-it-looks)):* with YouTube on the same Synapse, the formula of a Text canvas no longer starts empty.
+
 **Decided:** two shapes with the same text settings. A **Text box** is for labels: its words are typed on it, or driven.
 A **Text canvas** is for text from a plugin: its words come only from a formula in the Synapse, which starts empty. A
 setting has the same name on screen and in formulas (`FontSize`, `WrapWidth`). Text typed in a box never shows in a canvas.
@@ -2419,7 +2421,7 @@ Alan to change*)
 
 - **The live values and the preview come from a run of their own,** not from the running Vizlet: they work while the Vizlet is off, at
   another W and H, and leave what `smooth()`, `rising()` and the effects remember in the real window alone.
-- **W and H** start at the Vizlet's own size, are not saved and never change the Vizlet.
+- **W and H** start at the Vizlet's own size, are not saved and never change the Vizlet. *Since Refactor slice 49 (Krondor, 2026-12-30) they are the Synapse's own size, and the preview has the Vizlet's: [D110](#d110-what-a-first-time-user-sees-has-to-work-as-it-looks).*
 - **Two views,** In the Vizlet window and Close up. The mockup's "Show the Engram's own look" is left out; the Engram editor shows that.
 - **A setting changed in the left pane changes the node itself;** a value on a row in the middle counts in this Synapse only (D88).
 - **A row that changes several Engrams** shows the first one's value.
@@ -3563,7 +3565,7 @@ behind it, and the buttons on top.
 - **Each has a thin box around it,** also while it is hidden, as Appear leaves it when released, so it can still be dragged. The box of a picked one is thick.
 - **The button pressed on the device, or held in TRY IT,** has a second box around it, with its name.
 - **A handle turns the one picked,** when it is the only one, by whole degrees, and with Shift in steps of 15°. With several picked there is none: the Angle box in BUTTONS sets one angle for all.
-- **It has the Vizlet's own size** (*Krondor*), so W and H are grey there: the places are kept.
+- **It has the Vizlet's own size** (*Krondor*), so W and H are grey there: the places are kept. *Since slice 49 every view has the Vizlet's own size, and W and H are the Synapse's, [D110](#d110-what-a-first-time-user-sees-has-to-work-as-it-looks).*
 - **If a Synapse after this one moves or changes the drawing,** the buttons show where this Synapse puts them (*Krondor*), as In the Vizlet window does, and a line says so.
 - **What the user typed** is not dragged over: such a button stays, and says why on hover.
 - **The rest of the Vizlet runs only in this view,** apart from the Vizlet's window, and not while nothing changes.
@@ -3814,7 +3816,7 @@ is a picture, is question 3 in [Questions-for-Alan-2026-12-30.md](decisions/Ques
 
 - **A Synapse has a width, a height, an X and a Y** inside the Vizlet. It is as large as the Vizlet until that is changed, never larger, and never less than 1 pixel each way (Krondor). Several can be side by side or on top of each other.
 - **An anchor says which point of the Synapse X and Y place** (Krondor, 2026-12-30): its middle, a corner or the middle of a side. That point stays in place when the size changes.
-- **They are on the Synapse, in a section that folds** (Alan). Everything comes together there, so it knows its own drawing size and does not look for it elsewhere. (The NeuroNode is gone since, [D109](#d109-no-neuronodes-drawings-go-straight-into-the-vizlet).)
+- **They are on the Synapse, in a section that folds** (Alan). *Since slice 49 it does not fold and always shows (Krondor, 2026-12-30, [D110](#d110-what-a-first-time-user-sees-has-to-work-as-it-looks)).* Everything comes together there, so it knows its own drawing size and does not look for it elsewhere. (The NeuroNode is gone since, [D109](#d109-no-neuronodes-drawings-go-straight-into-the-vizlet).)
 - **A Synapse is always wholly inside its Vizlet** (Krondor, 2026-12-30). Whatever its size, X, Y or anchor say, it is moved in until all of it is there. The Vizlet's size is the limit: "the edge of the universe in which things are being displayed".
 - **Nothing the Synapse draws goes past its area** (Alan): shapes too, and effects that move things over the edge, such as Wave, Shake and Typewriter.
 - **A size with an X and a Y, not a margin** (Krondor, 2026-12-30, on Alan's question about one). A margin implies that everything is centred in the Vizlet's window. An X, a Y and a size let the user put things anywhere in it.
@@ -3825,7 +3827,7 @@ is a picture, is question 3 in [Questions-for-Alan-2026-12-30.md](decisions/Ques
 
 **Ours, for Alan and Krondor to change**
 
-- **The section is called "Drawing size and place",** after Alan's word "drawing size", as X and Y are in it too. Folded, it says "whole Vizlet" until something is changed.
+- **The section is called "Drawing size and place",** after Alan's word "drawing size", as X and Y are in it too.
 - **In Fit the edge is the edge of the Synapse's own area** (Alan's Claude's suggestion). Only the Synapse's own size and place are measured in the Vizlet.
 - **The anchor is nine dots,** as the Pivot of a Kinesis has, and starts in the middle. It is a plain choice, which Signals and formulas do not change.
 
@@ -3834,8 +3836,8 @@ The rest of what was filled in is with slice 47 in the [refactor brief](build-pl
 **How it is built** (*2026-12-30, Refactor slice 47; Krondor approved the first eight, our picks*)
 
 - **Wrap Width at 0 says whose edge it is:** "Synapse edge" on an Engram that goes into a Synapse, "Vizlet edge" on one straight in the Vizlet.
-- **The Synapse's own size and place are the first rows,** Synapse Width, Height, X and Y. The Vizlet's size is one plain line under them, "Vizlet 600 x 300", whose two numbers are still dragged into a formula. This changes [D66](#d66-the-in-synapse-switch-and-the-synapse-properties-box), which is Alan's.
-- **W and H in PREVIEW** have "Try a Vizlet of" before them, as they only try another size of the Vizlet. Said only on hover, they were taken for the Synapse's size (Krondor, trying it, 2026-12-30).
+- **The Synapse's own size and place are the first rows,** Synapse Width, Height, X and Y. The Vizlet's size is one plain line under them, "The Vizlet is 600 x 300 pixels", whose two numbers are still dragged into a formula. This changes [D66](#d66-the-in-synapse-switch-and-the-synapse-properties-box), which is Alan's.
+- **W and H in PREVIEW** tried another size of the Vizlet until slice 49, and are the Synapse's own since ([D110](#d110-what-a-first-time-user-sees-has-to-work-as-it-looks)).
 - **Moving a Synapse moves everything in it,** also a picture from an earlier Synapse.
 - **In a chain each Synapse's size is measured in the Vizlet.** The chat of a full-size Synapse that goes into a smaller one still wraps at the Vizlet's width, and is then cut.
 - **Arrangements of buttons ([D101](#d101-each-button-its-own-place-and-engram)) are written with `SynapseWidth` and `SynapseHeight`.** Those made before keep `VizletWidth` and look the same, until a button in them is placed again.
@@ -3873,3 +3875,38 @@ Older decisions still say NeuroNode here and there. Read the Vizlet's own list f
 - **Vizlets made before are not carried over.** One that is opened all the same has everything but its NeuroNodes, and an empty list (`0037__no_neuronodes.sql`).
 - **A place on the list is not a wire** (`Graph::layers`), so what goes by the wires has to ask the list too: what passes a Cortex's edge (`WayOut::Vizlet`), what a Synapse that has nothing left to draw loses, and what a copy is plugged into.
 - **A sound plays also when its Synapse is not on the list** ([D105](#d105-a-sound-is-an-engram-and-its-file-is-starvizions-own-copy)). Pulling such a Synapse off no longer makes it silent, as hiding its NeuroNode did. *Follows from the above; ours, for Krondor and Alan to change.*
+
+## D110. What a first-time user sees has to work as it looks
+
+*Decided by Krondor, 2026-12-30, after setting up a chat Vizlet in the app. It changes choices of Alan's, named below, so he is told.*
+
+Krondor looked at the Synapse "as someone who has never seen it", and found too much that a user has to know already:
+
+- A size that can be typed in the editor and is then ignored. "As a user, when I see that I have two options. One is to file a bug report. Two is ignore the application completely because it seem broken. I would expect that when I change size that change takes affect immidiatly."
+- A size and place behind a section title that nobody knows to open.
+- A Text canvas and YouTube wired together that show nothing, until an item is double-clicked. "Alan might know to do it, because he designed that way, but Alan is not going to be there explaining things to every user."
+- A Canvas row that does not look as if it belongs to the Engram, and arrows for Position X and Y that look like width and height.
+
+**Decided for the size and place** (Refactor slice 49)
+
+- **What looks like a size is the size.** W, H, X and Y at PREVIEW in the Synapse's editor are the Synapse's own, and change it at once, in the preview and in the Vizlet's window. This ends trying another size of the Vizlet there (plan 1.6, the mockup): the real Vizlet can be resized, and the result is live.
+- **It is moved and resized with the mouse** in the preview: dragged to its place, and by a corner to its size. It stops at the Vizlet's edge.
+- **The four rows and the anchor always show on the node,** also with "Filled only". This changes "in a section that folds" in [D108](#d108-a-synapse-has-a-drawing-size-of-its-own), which was Alan's.
+- **The Vizlet's size is plain words** on the Synapse, "The Vizlet is 600 x 300 pixels", and no boxes. Formulas read it as before.
+
+**Decided for the first chat** (Refactor slice 50, not built yet)
+
+- **A chat shows as soon as it is connected.** When a Text canvas and YouTube meet on a Synapse, an empty Canvas formula becomes `YouTubeChatHistory` and History is switched on. A formula that is there is never changed, and one Undo takes it back. This changes "starts empty" in [D68](#d68-text-box-and-text-canvas), which is Alan's.
+- **Only what is new in a text arrives,** also when something before it changes (now [D56](#d56-a-chat-history-field-texts-of-several-lines-and-events-that-last-up-to-ten-minutes): other words start again).
+- **The rows of a Synapse are in groups by the node they come from,** each with that node's name and the colour of its header. This changes the one list of [D66](#d66-the-in-synapse-switch-and-the-synapse-properties-box), which is Alan's.
+- **Position X and Position Y say so in words,** and start folded on a Synapse with a plugin and no device.
+- **One click adds an item to the Canvas,** under a line that says so.
+- **A new Engram is named after its shape** until the user names it, so a Text canvas is not called "New Circle".
+
+**How slice 49 is built** (*2026-12-30; ours, for Krondor to change*)
+
+- The boxes at PREVIEW have the units of the rows on the node, % or px. A size or a place that a Signal or a formula sets shows what it is now, with an ƒ, and neither the box nor the mouse changes it.
+- A corner that is dragged leaves the opposite one where it is, whatever the anchor. The mouse makes a Synapse no smaller than 10 pixels, so that it can be taken hold of again; a number can.
+- A drag goes by whole pixels of the Vizlet. In Fit the number is kept to a hundredth of a percent.
+- One line over the picture says what the mouse does. While the Synapse fills the Vizlet there is nowhere to move it, and the line says to drag a corner first.
+- The mouse does this in "In the Vizlet window" only. "Close up" follows the drawing, so it would move under the pointer.

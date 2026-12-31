@@ -22,6 +22,7 @@ use super::device_match::DeviceUi;
 use super::engram_editor::{self, Fitted, MOST_ENLARGED};
 use super::graph_place::GraphView;
 use super::stack::Stack;
+use super::synapse_at;
 use super::synapse_node::{SMALLEST_PIECE, SynapseUi, button_width};
 use super::synapse_preview::Preview;
 use super::synapse_text::SynapseText;
@@ -90,7 +91,6 @@ impl SynapseEditor {
         let evaluated = (self.try_it).read(devices.table, plugins, |readings| {
             (self.preview).update(ui.ctx(), of, library, (runtime, readings))
         });
-        let own_size = vizlet.window.size;
         let id = editor_id(vizlet.id(), node);
         ui.style_mut().interaction.selectable_labels = false;
         let mut edits = egui::Panel::left(id.with("node"))
@@ -120,11 +120,22 @@ impl SynapseEditor {
             });
             let buttons = buttons.as_ref();
             let buttons = buttons.map(|view| (self.starcalc.buttons(), view));
-            let placed = self.preview.show(ui, id, own_size, fonts, buttons);
-            (typed, placed.or(asked))
+            let synapse = synapse_at(&document.vizlet.graph, library, node);
+            let changed = synapse
+                .map(|synapse| (self.preview).show(ui, id, synapse, fonts, buttons))
+                .unwrap_or_default();
+            (typed, changed.area, changed.buttons.or(asked))
         });
-        let (typed, asked) = typed.inner;
+        let (typed, area, asked) = typed.inner;
         edits.inner.merge(typed);
+        if let Some(area) = area {
+            let context = ui.ctx().clone();
+            let on = (&mut *document, node);
+            let changed = self.with_viewer(&context, on, library, parts, |viewer, _, _| {
+                viewer.edit_synapse(node, |synapse| synapse.area = area);
+            });
+            edits.inner.merge(changed);
+        }
         if let Some(asked) = asked {
             let context = ui.ctx().clone();
             let on = (document, node);
@@ -241,12 +252,6 @@ impl SynapseEditor {
         let Some(shown) = shown.map(|(id, _)| id) else {
             return Edits::default();
         };
-        if let Some(view) = &mut self.snarl[shown].synapse {
-            // WHY: what the rows give here is worked out at the preview's size.
-            let size = self.preview.size(document.vizlet.window.size);
-            view.sizes[0].value = f64::from(size.width());
-            view.sizes[1].value = f64::from(size.height());
-        }
         let vizlet = document.vizlet.id();
         let mut viewer = Viewer {
             graph: &mut document.vizlet.graph,

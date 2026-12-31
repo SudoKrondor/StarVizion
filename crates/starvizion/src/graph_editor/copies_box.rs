@@ -354,10 +354,10 @@ mod tests {
                 port: starvizion_model::Port::Fixed,
             };
             let graph = &mut bench.document.vizlet.graph;
-            // WHY: a click only lands on the screen, and the box is at the node's lower end.
+            // WHY: a click only lands on the screen, and the box is at the node's lower end, beside the Engram.
             let up = starvizion_model::GraphPosition {
-                x: -300.0,
-                y: -430.0,
+                x: -500.0,
+                y: -560.0,
             };
             graph.move_node(synapse, up).unwrap();
             assert_eq!(

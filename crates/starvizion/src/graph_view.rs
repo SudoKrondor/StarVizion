@@ -33,7 +33,6 @@ use starvizion_model::{
 };
 use starvizion_starcalc::VizletSize;
 
-use crate::area_rows;
 use crate::devices::{self, Devices, Presence};
 use crate::engram_formulas;
 use crate::many_buttons::{self, Arranged};
@@ -71,8 +70,6 @@ pub struct GraphNode {
 pub struct SynapseView {
     /// The two numbers of the Vizlet's line, which every Synapse has (D66, D108).
     pub sizes: [SizeRow; 2],
-    /// Whether its own size and place are as they start.
-    pub is_whole_vizlet: bool,
     /// Which point of it its X and Y place.
     pub anchor: Anchor,
     /// The rows: those of its own size and place, then those of what is plugged in, none without an Engram.
@@ -1123,7 +1120,6 @@ fn synapse_pins(
     }
     let view = SynapseView {
         sizes: synapse_rows::size_rows(synapse, size),
-        is_whole_vizlet: area_rows::is_whole_vizlet(synapse),
         anchor: synapse.area.anchor,
         rows,
         has_engram,

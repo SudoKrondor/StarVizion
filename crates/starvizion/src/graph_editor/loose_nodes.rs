@@ -381,6 +381,19 @@ mod tests {
             }
         }
 
+        /// A place on screen with no node.
+        fn empty_place(&self) -> eframe::egui::Pos2 {
+            let document = &self.bench.document;
+            let nodes = document.vizlet.graph.nodes().iter();
+            let taken: Vec<_> = (nodes.map(|node| Source::Node(node.id)))
+                .map(|node| super::super::tests::node_rect(&self.bench.context, document, node))
+                .collect();
+            let across = (1..25).map(|step| eframe::egui::pos2(40.0 * step as f32, 740.0));
+            let mut empty =
+                across.filter(|at| !taken.iter().any(|node| node.expand(8.0).contains(*at)));
+            empty.next().expect("the nodes do not fill the graph")
+        }
+
         fn all(&self) -> [NodeId; 4] {
             [self.synapse, self.engram, self.kinesis, self.glia]
         }
@@ -731,7 +744,8 @@ mod tests {
             loose.bench.click_screen(copy);
             loose.settle();
             let before = loose.bench.graph().nodes().len();
-            let texts = loose.bench.right_click(eframe::egui::pos2(40.0, 740.0));
+            let empty = loose.empty_place();
+            let texts = loose.bench.right_click(empty);
             loose.bench.click_screen(find(&texts, "Paste").unwrap());
             loose.bench.frame(Vec::new());
             assert_eq!(loose.bench.graph().nodes().len(), before + count);

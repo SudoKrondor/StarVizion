@@ -36,6 +36,7 @@ mod list_drag;
 mod loose_nodes;
 mod node_resize;
 pub mod place_buttons;
+pub mod place_synapse;
 pub mod plugin_node;
 pub mod point_handles;
 mod second_one;
@@ -3750,8 +3751,10 @@ mod tests {
                 // WHY: a Synapse is wide and tall; one under another, they do not overlap. The
                 // Engram goes a little lower, under the first Synapse's sockets.
                 let lower = if new == NewNode::Engram { 30.0 } else { 0.0 };
+                // WHY: the first Synapse is taller than the step down, so it stands beside the rest.
+                let beside = if index == 0 { -200.0 } else { 0.0 };
                 let at = GraphPosition {
-                    x: -300.0 + 200.0 * step,
+                    x: -300.0 + 200.0 * step + beside,
                     y: -350.0 + 220.0 * step + lower,
                 };
                 let (_, node) = add_node(&mut vizlet.graph, new, at, &mut library);
@@ -3977,6 +3980,41 @@ mod tests {
             x: position.x + 30.0,
             y: position.y + 12.0,
         }
+    }
+
+    #[test]
+    fn no_two_nodes_of_a_template_overlap() {
+        let mut overlapping = Vec::new();
+        for template in crate::templates::all() {
+            let mut bench = Bench::new();
+            let name = template.whole.vizlet.name.clone();
+            let vizlet = template.whole.vizlet.clone();
+            bench.library.load(template.whole);
+            // WHY: at its own size, as the frames are measured on screen.
+            let place = Place::full_size(vec2(525.0, 440.0));
+            bench.document = Document::new(vizlet, Some(place), None);
+            for _ in 0..4 {
+                bench.frame(Vec::new());
+            }
+            let frames = &bench.document.frames;
+            let nodes = bench.document.vizlet.graph.nodes().iter();
+            let frames: Vec<(String, Rect)> = nodes
+                .map(|node| {
+                    let frame = frames[&Source::Node(node.id)];
+                    let at = vec2(node.position.x, node.position.y);
+                    let label = bench.document.vizlet.graph.label(node.id, &bench.library);
+                    (label, frame.translate(at))
+                })
+                .collect();
+            for (index, (one, frame)) in frames.iter().enumerate() {
+                for (other, over) in &frames[index + 1..] {
+                    if frame.intersects(*over) {
+                        overlapping.push(format!("{name}: {one} {frame:?}, {other} {over:?}"));
+                    }
+                }
+            }
+        }
+        assert!(overlapping.is_empty(), "{overlapping:#?}");
     }
 
     #[test]
@@ -7219,18 +7257,18 @@ mod tests {
 
     /// The "Synapse properties" heading of the Synapse at `node`, above WHEN PRESSED if that is there.
     fn heading_of(bench: &Bench, node: NodeId) -> Pos2 {
-        let title = engram_node::section_id(bench.document.vizlet.id(), node, Section::Area);
-        let title = bench.context.read_response(title).expect("the title");
-        let first = bench.document.view.to_screen() * title.rect;
+        let scaling = bench.document.view.to_screen().scaling;
+        let first = bench.row_rect(row(bench, node, "SynapseWidth"));
         let snarl = &bench.document.snarl;
         let mut nodes = snarl.node_ids();
         let shown = nodes.find(|(_, shown)| shown.source == Source::Node(node));
         let button = shown.and_then(|(id, shown)| when_pressed_box::pin(shown, id));
         let Some(button) = button else {
-            return pos2(first.center().x, first.top() - 16.0);
+            // WHY: the title of the size and place is between the heading and its first row.
+            return pos2(first.center().x, first.top() - 36.0 * scaling);
         };
         // WHY: the group's own title is between the heading and the button's row.
-        let over = 42.0 * bench.document.view.to_screen().scaling;
+        let over = 42.0 * scaling;
         pos2(first.center().x, bench.row_rect(button).top() - over)
     }
 

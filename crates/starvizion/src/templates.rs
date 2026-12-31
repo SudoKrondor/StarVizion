@@ -28,7 +28,7 @@ use crate::{synapse_rows, youtube_chat};
 
 /// Which set of templates this is. Raise it with every change to one of them: only then are those in a database
 /// that has an older set replaced.
-pub const NUMBER: u32 = 3;
+pub const NUMBER: u32 = 4;
 
 /// Makes the template with this name.
 type Make = fn(&str) -> Template;
@@ -160,7 +160,7 @@ fn super_chat_on_top(name: &str) -> Template {
     making.formula(super_chat, "Colour", "YouTubeSuperchatColour");
     making.formula(super_chat, "FontSize", "24");
     making.formula(super_chat, "LinesGrow", "Down");
-    let chat = making.synapse(Synapse::new("Show Chat"), 900.0);
+    let chat = making.synapse(Synapse::new("Show Chat"), 1020.0);
     making.attach(&[words, bottom, youtube], chat);
     making.formula(chat, "Canvas", "YouTubeChatHistory");
     making.done(
@@ -809,7 +809,7 @@ mod tests {
         });
         assert_eq!(
             (NUMBER, format!("{fingerprint:x}")),
-            (3, "b52010869023e556".to_owned()),
+            (4, "fbcf09d18dea7b82".to_owned()),
             "The templates, or what they are made of, changed. Raise NUMBER so they are replaced, and put both here"
         );
     }

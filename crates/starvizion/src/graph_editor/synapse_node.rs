@@ -453,8 +453,8 @@ impl Viewer<'_> {
         }
     }
 
-    /// DRAWING SIZE AND PLACE (D108): the rows of the Synapse's own size and place and its Anchor, one group that
-    /// folds. "Filled only" never hides them.
+    /// DRAWING SIZE AND PLACE (D108): the rows of the Synapse's own size and place and its Anchor. They always show,
+    /// also with "Filled only", so that nobody has to know of them to find them (Krondor, D110).
     fn area_group(
         &mut self,
         ui: &mut Ui,
@@ -463,24 +463,13 @@ impl Viewer<'_> {
         view: &SynapseView,
         errors: &FormulaErrors,
     ) {
-        let rows = || {
-            let rows = view.rows.iter().enumerate();
-            rows.filter(|(_, row)| row.row.is_area())
-        };
-        let note = if rows().any(|(_, row)| errors.fields.contains(&row.row.field)) {
-            " (⚠ an error in a formula)"
-        } else if view.is_whole_vizlet {
-            " (whole Vizlet)"
-        } else if rows().any(|(_, row)| row.row.in_use()) {
-            " (in use)"
-        } else {
-            " (changed)"
-        };
-        if !self.group_title(ui, snarl, (node, model), (Section::Area, view), note) {
-            return;
-        }
-        for row in rows() {
-            self.row_and_formula(ui, snarl, (node, model), row, errors);
+        ui.separator();
+        let title = RichText::new("DRAWING SIZE AND PLACE").small().strong();
+        ui.add(egui::Label::new(title).truncate());
+        for (at, row) in view.rows.iter().enumerate() {
+            if row.row.is_area() {
+                self.row_and_formula(ui, snarl, (node, model), (at, row), errors);
+            }
         }
         let id = self.row_id("synapse_anchor", model, "Anchor");
         if let Some(anchor) = area_rows::anchor(ui, id, view.anchor) {
@@ -488,7 +477,8 @@ impl Viewer<'_> {
         }
     }
 
-    /// The Vizlet's size on one plain line (D66, D108): "Vizlet 600 x 300", whose two numbers are dragged onto a row.
+    /// The Vizlet's size on one plain line (D66, D108): "The Vizlet is 600 x 300 pixels". It is words, as it is not
+    /// set here (D110); its two numbers can still be dragged onto a row.
     /// "Filled only" never hides it, and nothing plugs into it.
     fn vizlet_line(&mut self, ui: &mut Ui, model: NodeId, view: &SynapseView) {
         let (rect, _) = ui.allocate_exact_size(vec2(self.body_width, ROUND), Sense::hover());
@@ -509,7 +499,7 @@ impl Viewer<'_> {
                 .id_salt("vizlet_size"),
         );
         line.spacing_mut().item_spacing = SPACING;
-        line.label(RichText::new("Vizlet").small())
+        line.label(RichText::new("The Vizlet is").small().weak())
             .on_hover_text("The size of the Vizlet's window, set on the Vizlet Window tab");
         for (size, id) in view.sizes.iter().zip(ids) {
             if size.name == VIZLET_HEIGHT {
@@ -524,6 +514,8 @@ impl Viewer<'_> {
                 egui::DragAndDrop::set_payload(line.ctx(), dragged);
             }
         }
+        let unit = RichText::new("pixels").small().weak();
+        line.add(egui::Label::new(unit).truncate());
     }
 
     /// Takes what was let go over the line of the Vizlet's size, which is only read, and says so.
@@ -614,10 +606,7 @@ impl Viewer<'_> {
         if title.open {
             return true;
         }
-        let is_in_it = |row: &RowView| match section {
-            Section::Area => row.row.is_area(),
-            _ => row.row.gradient_part().is_some(),
-        };
+        let is_in_it = |row: &RowView| row.row.gradient_part().is_some();
         let end = pos2(title.line.left(), title.line.center().y);
         for (input, pin) in snarl[node].inputs.iter().enumerate() {
             let row = pin.row.and_then(|at| view.rows.get(at));
@@ -1409,18 +1398,15 @@ fn inside_row(rect: Rect) -> Rect {
     )
 }
 
-/// The Vizlet's width or height now, as a chip to drag onto a row.
+/// The Vizlet's width or height now, as plain words that can be dragged onto a row.
 fn size_chip(ui: &mut Ui, id: Id, size: &SizeRow) -> Response {
     let text = format!("{}", (size.value * 100.0).round() / 100.0);
     let galley = pieces::elided(ui, &text, 80.0);
-    let chip = vec2(galley.size().x + 12.0, ROUND - 2.0);
-    let (rect, _) = ui.allocate_exact_size(chip, Sense::hover());
-    let colour = pieces::colour(ui.ctx(), NUMBER);
-    let fill = pieces::body_fill(theme::palette(ui.ctx()), colour);
-    let edge = Stroke::new(1.0, colour);
-    ui.painter().rect(rect, 4.0, fill, edge, StrokeKind::Inside);
-    let text_at = pos2(rect.left() + 6.0, rect.center().y - galley.size().y / 2.0);
-    ui.painter().galley(text_at, galley, Color32::WHITE);
+    let (rect, _) = ui.allocate_exact_size(vec2(galley.size().x, ROUND - 2.0), Sense::hover());
+    let text_at = pos2(rect.left(), rect.center().y - galley.size().y / 2.0);
+    let colour = ui.visuals().weak_text_color();
+    ui.painter()
+        .galley_with_override_text_color(text_at, galley, colour);
     let used = match &size.used_by[..] {
         [] => "not used here".to_owned(),
         readers => format!("used by {}", readers.join(", ")),
@@ -1772,33 +1758,15 @@ mod tests {
             alone
         }
 
-        /// The same with DRAWING SIZE AND PLACE open.
-        fn open() -> Alone {
-            let mut alone = Alone::new();
-            alone.click(alone.title());
-            assert!(!alone.is_folded());
-            alone
-        }
-
         fn settle(&mut self) {
             for _ in 0..3 {
                 self.bench.frame(Vec::new());
             }
         }
 
-        fn title(&self) -> Id {
-            section_id(self.bench.document.vizlet.id(), self.synapse, Section::Area)
-        }
-
         fn on_row(&self, what: &str, field: &str) -> Id {
             let vizlet = self.bench.document.vizlet.id();
             Id::unique((what, vizlet, self.synapse, field))
-        }
-
-        fn is_folded(&self) -> bool {
-            let graph = &self.bench.document.vizlet.graph;
-            let node = graph.node(self.synapse).unwrap();
-            node.folded.contains(&Section::Area)
         }
 
         fn now(&self) -> &Synapse {
@@ -1822,30 +1790,26 @@ mod tests {
             self.bench.press(egui::Key::Enter);
             self.settle();
         }
-
-        /// Whether the folded title says `note`.
-        fn says(&mut self, note: &str) -> bool {
-            let words = format!("DRAWING SIZE AND PLACE ({note})");
-            words_at(&mut self.bench, &words).is_some()
-        }
     }
 
     #[test]
-    fn size_and_place_start_folded_on_a_synapse_without_an_engram_and_say_whole_vizlet() {
+    fn size_and_place_show_without_a_click_also_with_filled_only() {
         let mut alone = Alone::new();
-        assert!(alone.is_folded());
-        assert!(alone.says("whole Vizlet"));
-        alone.click(alone.title());
-        assert!(!alone.is_folded());
-        for row in ["Synapse Width", "Synapse Height", "Synapse X", "Synapse Y"] {
-            assert!(words_at(&mut alone.bench, row).is_some(), "{row}");
+        for view in [RowsView::All, RowsView::Filled] {
+            let (synapse, graph) = (alone.synapse, &mut alone.bench.document.vizlet.graph);
+            graph.set_rows_view(synapse, view).unwrap();
+            alone.settle();
+            let rows = ["Synapse Width", "Synapse Height", "Synapse X", "Synapse Y"];
+            for words in rows.into_iter().chain(["DRAWING SIZE AND PLACE", "Anchor"]) {
+                assert!(words_at(&mut alone.bench, words).is_some(), "{words}");
+            }
         }
         assert_eq!(alone.now().area, starvizion_model::Area::default());
     }
 
     #[test]
     fn a_width_is_typed_as_a_percentage_and_goes_to_pixels_and_back() {
-        let mut alone = Alone::open();
+        let mut alone = Alone::new();
         let whole = f64::from(alone.bench.document.vizlet.window.size.width());
         let width = |alone: &Alone| alone.now().area.width;
         alone.type_at(alone.on_row("row_number", "SynapseWidth"), "50");
@@ -1862,14 +1826,11 @@ mod tests {
             (0.5, Units::Fit)
         );
         assert_eq!(alone.now().slots.formula("SynapseWidth"), None);
-
-        alone.click(alone.title());
-        assert!(alone.says("changed"));
     }
 
     #[test]
     fn a_dot_of_the_anchor_is_picked_with_a_click_and_moves_no_number() {
-        let mut alone = Alone::open();
+        let mut alone = Alone::new();
         let before = alone.now().area;
         let anchor = alone.on_row("synapse_anchor", "Anchor");
         alone.click(crate::kinesis_rows::dot_id(anchor, -1.0, 1.0));
@@ -1882,26 +1843,13 @@ mod tests {
     }
 
     #[test]
-    fn a_signal_let_go_on_the_folded_size_opens_it_and_goes_on_a_row_there() {
+    fn a_signal_let_go_on_a_row_of_the_size_drives_it() {
         let mut alone = Alone::new();
-        let (axis, title) = (alone.bench.axis(1), alone.at(alone.title()));
-        let edits = alone.bench.drop_at(axis, title);
-        let said = edits.refused.expect("it says where to drop it");
-        assert!(
-            said.starts_with("DRAWING SIZE AND PLACE is open now"),
-            "{said}"
-        );
-        assert!(!alone.is_folded() && alone.now().inputs().is_empty());
-        alone.settle();
-
         let on = row(&alone.bench, alone.synapse, "SynapseX");
         let (axis, at) = (alone.bench.axis(1), alone.bench.row_rect(on).center());
         let edits = alone.bench.drop_at(axis, at);
         assert_eq!(edits.refused, None);
         assert_eq!(alone.now().slots.formula("SynapseX"), Some("Axis1"));
-        alone.settle();
-        alone.click(alone.title());
-        assert!(alone.says("in use"));
     }
 
     #[test]

@@ -6,8 +6,8 @@
 
 use eframe::egui::{Id, RichText, Ui};
 use starvizion_model::{
-    AREA_PROPERTIES, Anchor, Area, FIELD_SYNAPSE_HEIGHT, FIELD_SYNAPSE_WIDTH, FIELD_SYNAPSE_Y,
-    Synapse, Units,
+    AREA_PROPERTIES, Anchor, FIELD_SYNAPSE_HEIGHT, FIELD_SYNAPSE_WIDTH, FIELD_SYNAPSE_Y, Synapse,
+    Units,
 };
 use starvizion_starcalc::VizletSize;
 
@@ -63,13 +63,6 @@ pub fn label(field: &str) -> String {
     }
 }
 
-/// Whether `synapse` still draws in all of its Vizlet: no number, unit, anchor or formula of its size and place was
-/// changed.
-pub fn is_whole_vizlet(synapse: &Synapse) -> bool {
-    let is_driven = |field: &&str| synapse.slots.formula(field).is_some();
-    synapse.area == Area::default() && !AREA_PROPERTIES.iter().any(is_driven)
-}
-
 /// Sets the number of `field` on the Synapse.
 pub fn set_number(synapse: &mut Synapse, field: &str, value: f64) {
     if let Some(length) = synapse.area.length_mut(field) {
@@ -119,21 +112,6 @@ mod tests {
         width: 600.0,
         height: 300.0,
     };
-
-    #[test]
-    fn it_is_the_whole_vizlet_until_a_number_the_anchor_or_a_formula_says_otherwise() {
-        let new = Synapse::new("Chat");
-        assert!(is_whole_vizlet(&new));
-        let mut narrow = new.clone();
-        set_number(&mut narrow, FIELD_SYNAPSE_WIDTH, 0.5);
-        let mut anchored = new.clone();
-        anchored.area.anchor = Anchor { x: -1, y: 1 };
-        let mut driven = new;
-        driven.slots.set_formula(FIELD_SYNAPSE_X, Some("0"));
-        for changed in [narrow, anchored, driven] {
-            assert!(!is_whole_vizlet(&changed));
-        }
-    }
 
     #[test]
     fn other_units_change_the_number_and_one_typed_as_a_formula() {

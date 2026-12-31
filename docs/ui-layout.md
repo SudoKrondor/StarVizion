@@ -51,11 +51,13 @@ editors have the same [StarCalc area](starcalc-expression-engine.md#starcalc-in-
   formula fails shows its last good value in red. Which ƒ lines are open is apart from the graph's node; Filled only and the
   fold of GRADIENT are shared with it.
 - **On the right is PREVIEW:** what this Synapse draws, with the real Signals, in one of two views, or three with many buttons (Place buttons, below). **In the Vizlet window** shows
-  it where it is in a window of W by H. **Close up** fits what is drawn into the preview. W and H start at the Vizlet's size, are
-  not saved and never change the Vizlet. The preview runs apart from the Vizlet's window, so `smooth()`, `rising()`, `spin()` and effects there
+  it where it is in the whole Vizlet. **Close up** fits what is drawn into the preview. The preview runs apart from the Vizlet's window, so `smooth()`, `rising()`, `spin()` and effects there
   are not disturbed, and it also works while the Vizlet is off. It runs only while its tab is in view, and counts in the evaluations
   of the bottom bar. *Since Refactor slice 18c, 2026-12-28 ([D70](DECISIONS.md#d70-glia-effects)),* it shows the Glia's glows, edge fade and
   blurs as the window does, and since slice 19 its blend mode where Engrams of the Synapse overlap.
+- **The size and place of the Synapse are set in PREVIEW** (*Refactor slice 49, 2026-12-30, [D110](DECISIONS.md#d110-what-a-first-time-user-sees-has-to-work-as-it-looks)*). "This Synapse" is followed by W, H, X and Y, the same numbers as on its
+  node, and what is changed there shows at once, in the Vizlet's window too. In "In the Vizlet window" the Synapse is dragged to its place, and by a corner to its size, up to the Vizlet's edge. A line over the
+  picture says so. A drag is one Undo. What a Signal or a formula sets shows an ƒ and is not changed there.
 - **Under PREVIEW is STARCALC:** the whole Synapse as [one text](starcalc-expression-engine.md#starcalc-in-the-05-editors), with what each
   line gives beside it, the first thing wrong under it with its line, and the pieces at the right. Pieces are dragged in or double-clicked:
   CHOICES (the options of the list the cursor's line sets), SIGNALS, PLUGINS, VARIABLES, ENGRAM, KINESIS, GLIA, COPIES, VIZLET AND TIME,
@@ -473,8 +475,8 @@ The text below describes what slice 3 built; where it differs, the list above ho
   is grey. Changed there, it counts in this Synapse only, and the × after Released puts the node's value back. The round button of Position X and Y
   swaps the two. Rotation, angles, bends and offsets keep their one box for how far the button goes.
 - **DRAWING SIZE AND PLACE** (*Refactor slice 47, 2026-12-30, [D108](DECISIONS.md#d108-a-synapse-has-a-drawing-size-of-its-own)*) comes first under WHEN PRESSED, also without an Engram: Synapse Width, Synapse Height, Synapse X and Synapse Y, each with
-  Fit or Pixels, and nine dots for the Anchor. It starts folded and says "(whole Vizlet)", "(changed)" or "(in use)". A Signal dropped on the folded title opens it. Selected Node has it too.
-- **The Vizlet's size** (*Refactor slice 6; one line since slice 47*) is under it, also with "Filled only" on: "Vizlet 600 x 300". What reads a number is in its tip. The number is dragged onto an empty row, or its
+  Fit or Pixels, and nine dots for the Anchor. *Since slice 49 ([D110](DECISIONS.md#d110-what-a-first-time-user-sees-has-to-work-as-it-looks))* it does not fold, and shows also with "Filled only" on. Selected Node has it too.
+- **The Vizlet's size** (*Refactor slice 6; words since slice 49*) is under it, also with "Filled only" on: "The Vizlet is 600 x 300 pixels". What reads a number is in its tip. The number can be dragged onto an empty row, or its
   name typed in a formula. Nothing plugs into it. Selected Node has them under VIZLET SIZE.
 - **Several Signals:** each further one has a line of its own under the row, with its hole and its ×.
 - **Another Signal in its place** (*Refactor slice 38, [D97](DECISIONS.md#d97-a-node-can-be-duplicated-and-a-signal-dropped-on-another-takes-its-place)*)**:** a Signal of the same type dropped on the name of

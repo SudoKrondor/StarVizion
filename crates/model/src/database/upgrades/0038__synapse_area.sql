@@ -13,6 +13,3 @@ ALTER TABLE synapses ADD COLUMN y_units TEXT NOT NULL DEFAULT 'fit';
 -- Which point of it x and y place: -1 is its left or top edge, 0 its middle, 1 its right or bottom edge.
 ALTER TABLE synapses ADD COLUMN anchor_x INTEGER NOT NULL DEFAULT 0 CHECK (anchor_x IN (-1, 0, 1));
 ALTER TABLE synapses ADD COLUMN anchor_y INTEGER NOT NULL DEFAULT 0 CHECK (anchor_y IN (-1, 0, 1));
-
--- Its section on the node starts folded, as on a new one.
-INSERT OR IGNORE INTO folded_sections (item_id, node, section) SELECT item_id, node, 'area' FROM synapses;

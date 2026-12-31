@@ -325,13 +325,15 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/model/src/graph.rs`, `database/upgrades/0037__no_neuronodes.sql` | `Graph::layers`: the Synapses and Engrams plugged into the Vizlet, the front one first; `add_layer` (the rule of D74), `move_layer`, `remove_layer`, `set_layers`. NeuroNodes taken out of a database from before | 48 |
 | `crates/model/src/cortex.rs`, `crates/starvizion/src/graph_view.rs` | `WayOut::Vizlet`: a drawing in a Cortex that is on the Vizlet's list; `PinRole::Layer`, `PinRole::LayerSocket`, `DropEdit::Layer`, `Unwire::Layer`: the Vizlet node's lines | 48 |
 | `crates/starvizion/src/graph_editor/duplicate.rs` | `Copies::show_like`: a copy on the Vizlet's list, just in front of its original | 48 |
-| `crates/model/src/area.rs`, `database/upgrades/0038__synapse_area.sql` | `Area`, `Length`, `Anchor`: the size and place set on a Synapse; `AREA_PROPERTIES`; `Section::Area` | 47 |
+| `crates/model/src/area.rs`, `database/upgrades/0038__synapse_area.sql` | `Area`, `Length`, `Anchor`: the size and place set on a Synapse; `AREA_PROPERTIES` | 47 |
 | `crates/starcalc/src/context.rs`, `synapse.rs` | `SynapseArea`, `AreaPart`: `SynapseWidth` and the others, and the four formulas that are worked out first and cannot read them | 47 |
 | `crates/render/src/cut.rs`, `layer.rs` | `Cut`: a shape with straight sides that a `Layer` is not drawn outside of | 47 |
 | `crates/starvizion/src/synapse_area.rs`, `placement.rs`, `synapse_step.rs`, `vizlet_picture.rs` | `PlacedArea`: where a Synapse draws, always inside its Vizlet; `Sizes`: it and its Vizlet, for the buttons; `Laid`; `Lies`; `Runtime::area` | 47 |
 | `crates/starvizion/src/gpu_effects.rs`, `vizlet_windows.rs` | `Mark::Apart`, `Mark::Together`, `draw_apart`: drawings with soft effects in a picture of their own, which is cut and mixed | 47 |
 | `crates/starvizion/src/area_rows.rs`, `synapse_rows.rs`, `graph_editor/synapse_node.rs`, `synapse_preview.rs`, `node_panel.rs` | The four rows (`NodeOf::Synapse`), the Anchor, DRAWING SIZE AND PLACE, the line of the Vizlet's size, the dashed line in PREVIEW | 47 |
 | `crates/starvizion/src/button_blocks.rs`, `engram_rows.rs` | `Blocks::read_in`: places in parts of the Synapse, also out of a box that has them in parts of the Vizlet; `Edge`: whose edge words wrap at | 47 |
+| `crates/starvizion/src/graph_editor/place_synapse.rs`, `synapse_preview.rs` | `boxes`, `Dragging`: the Synapse's size and place set and dragged in its preview; `Changed`: what was asked for there | 49 |
+| `crates/starvizion/src/synapse_area.rs` | `Held`, `PlacedArea::dragged`: the numbers that a drag makes | 49 |
 
 ## Open questions
 
@@ -378,7 +380,7 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 | 13 | 21 Chat history | 25b Synapse editor: StarCalc, then 25c: All formulas, Try it, then 22c `spin()`, then 26c New Vizlets easy to find | 19 Blend modes and the rest |
 | 13a | 38 Duplicate a node, then 39a Released and Pressed, then 39b When pressed, then 40a One look for many buttons, then 40b Each button its own place and shape, then 41 One drop zone, and Copies that fold, then 17d Gradient over the Vizlet, then 42a Save to Library in the node's menu, then 43a Triggers, then 43b A trigger only for some Super Chats, then 44a The Audio Engram, then 44b An event plays it, then 42b Copy to another Vizlet | | |
 | 14 | 34a Making a Cortex, then 34b The closed box, then 34c Copying a Cortex | 29 Templates | 37a Making backups, then 37b Putting back |
-| 15 | 35 Cortexes in the Library | 48 No NeuroNodes, then 47 A Synapse with a size and place of its own, then 30 New from template, then 45 Turned text and 46 Text direction | 32 Twitch |
+| 15 | 35 Cortexes in the Library | 48 No NeuroNodes, then 47 A Synapse with a size and place of its own, then 49 A size that is one, then 50 A chat that shows at once, then 30 New from template, then 45 Turned text and 46 Text direction | 32 Twitch |
 | 16 | 31 HoloFrames | 36 Export and import | |
 
 **Only when running a row side by side:**
@@ -398,10 +400,21 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 
 Hand-off notes, newest first:
 
+- 2026-12-30, slice 49 built, and slices 49 and 50 added before 30. Krondor tried slice 47 in the app on Linux and asked for both, as someone who sees the app for the first time. fmt, clippy and all tests pass, but for the 30 that are ignored, which need a graphics card or measure. Nothing in how a Vizlet is drawn was changed.
+  **Nobody has seen or used it in the app yet, on Linux or Windows.**
+  - Decided: [D110](../DECISIONS.md#d110-what-a-first-time-user-sees-has-to-work-as-it-looks), with notes at D68 and D108. `ui-layout.md` follows. No new dependency, and `starvizion-provider-api` is not changed.
+  - **The database has to be wiped** if a build of slice 47 has opened it: a Synapse saved by that build notes a folded section that is gone, and cannot be read. Upgrade 0038 no longer writes it. As 47 was not released, there is no conversion.
+  - "Done when", by tests: in `app.rs` a width typed at PREVIEW is the width in the real window, and a corner and then the whole Synapse dragged, each one Undo, with Redo and a restart; in `synapse_area.rs` the nine anchors, the Vizlet's edge, the smallest size and what a formula sets; in `synapse_node.rs` the rows without a click, also with Filled only.
+  - **Found and fixed:** the Synapse's node is about four rows taller, and in the template Super Chat on Top the upper one reached over the lower. That one is lower now, `templates::NUMBER` is 4, and a new test in `graph_editor.rs` opens every template and looks for nodes that overlap. In a Vizlet of the user two Synapses close together can overlap now, and are dragged apart.
+  - **Tests changed:** the one that typed another size of the Vizlet at PREVIEW (`app.rs`) now changes the Synapse. In `synapse_node.rs` the two on the folded section became one on rows that always show and one on a Signal dropped on such a row. In `area_rows.rs` the one on "whole Vizlet" went with those words. The nodes of the test graphs in `graph_editor.rs`, `copies_box.rs` and `loose_nodes.rs` stand further apart, and `buttons_tab.rs` clicks in the opened list.
+  - **For Alan to know:** what D110 changes of his: the section that folds (D108), and trying another size of the Vizlet in PREVIEW (plan 1.6). With slice 50, the empty canvas (D68) and the one list of rows (D66).
+  - **Next is 50,** a chat that shows at once.
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan): the Synapse dragged and resized in its preview, with the real window beside it; the same with an anchor in a corner and in pixels; the boxes at PREVIEW in a narrow pane; the node on the graph, which is taller.
+
 - 2026-12-30, slice 47 built. Krondor approved the sources and eight picks, with one amendment: a Synapse is always wholly inside its Vizlet, whatever its size, X, Y or anchor say. fmt, clippy and all tests pass, and so do the 19 tests of the soft effects that need a graphics card, on Linux.
   **Nobody has seen or used it in the app yet, on Linux or Windows.**
   - Decided: "How it is built" under [D108](../DECISIONS.md#d108-a-synapse-has-a-drawing-size-of-its-own), with the amendment, and a line under D42, D66, D69 and D101. The design docs follow. No new dependency, and `starvizion-provider-api` is not changed. StarCalc has four new names.
-  - The database gets new columns (upgrade 0038). Nothing has to be wiped: every Synapse there is stays as large as its Vizlet. The templates are made anew (`templates::NUMBER` is 3), as each now holds the new settings.
+  - The database gets new columns (upgrade 0038). Every Synapse there is stays as large as its Vizlet. *A database opened with a build of slice 47 has to be wiped for slice 49, see there.* The templates are made anew (`templates::NUMBER` is 3), as each now holds the new settings.
   - "Must keep working": **what each of the eight templates draws was written out before and after, and is the same to the last digit.** That was done once by hand and is not a test.
   - "Done when", by tests: in `runtime.rs` a chat and a Super Chat that wrap and are cut in frames of their own, in the order of the list; a long line going by and a slide in; a smaller Vizlet; a later Synapse that turns the area. In `synapse_area.rs` the nine anchors, and that it is always inside.
     In `still.rs` that no pixel is outside, also of words and turned; in `gpu_effects.rs` the same of a glow and a blend mode. In `app.rs` Undo, Redo and a restart, and in `crates/model/tests/database.rs` a duplicate.
@@ -411,7 +424,7 @@ Hand-off notes, newest first:
   - **Tests changed:** in `graph_view.rs` three count the four new rows; in `graph_editor.rs` those that look for the Vizlet's size, now one line with a new message, and a Synapse without an Engram, which now has those four rows; in `gpu_effects.rs` the marks have new names;
     in `button_blocks.rs`, `each_button.rs`, `buttons_tab.rs`, `copies_box.rs` and `multiplier.rs` `SynapseWidth` where new text said `VizletWidth`; the number in `templates.rs`. None were removed.
   - Found, not changed: cargo warns that `starvizion-plugin-elite-intel` is an unused dependency of the app, and `starvizion-provider-api` of that plugin. It did so before, and it is no error.
-  - **Next is 30,** New Vizlet from template.
+  - *Slices 49 and 50 were put before 30 the same day.*
   - **To check by hand,** on Linux (Krondor) and Windows (Alan): a chat in a rounded frame, with older lines cut off at the top and a long line going by; a Synapse pushed against each edge, with different anchors, and the window made smaller and larger; a glow, a blur and a blend mode at the edge of a small Synapse; a small Synapse
     turned by a later one, with and without a glow; the section on a narrow node; and Place buttons in a small Synapse.
 
@@ -3451,7 +3464,7 @@ How it works is under "How an event plays it" in [D105](../DECISIONS.md#d105-a-s
 **No margin instead of it** (Krondor, 2026-12-30): a margin implies that everything is centred in the window, and does not let the user place things freely.
 
 **Filled in (ours), for Krondor and Alan to change:**
-- The section is "Drawing size and place", after Alan's word for it. It starts folded and says "whole Vizlet" until something is changed.
+- The section is "Drawing size and place", after Alan's word for it. It started folded; since slice 49 it always shows.
 - Synapse Width, Synapse Height, Synapse X and Synapse Y are in it, under Vizlet Width and Vizlet Height, which stay the first two (D66). They have Fit / Pixels as a position has, start at 100 % and 0, and take Signals and formulas.
 - The anchor is nine dots, as the Pivot on a Kinesis has, and starts in the middle. It is called Anchor and not Pivot, as nothing turns around it. It is a plain choice: no numbers, no In Synapse switch and no name in formulas.
 - Another anchor moves the Synapse so that the new point is at X and Y, as another Pivot moves a drawing (D69). In Fit, -100 % for X and Y with the anchor at the top left is the Vizlet's top left corner.
@@ -3470,13 +3483,43 @@ How it works is under "How an event plays it" in [D105](../DECISIONS.md#d105-a-s
 **Approved by Krondor for these two, 2026-12-30:**
 - Wrap Width at 0 says "Synapse edge" on an Engram that goes into a Synapse, and "Vizlet edge" on one that does not.
 - The Synapse's own size and place are the first rows. The Vizlet's size becomes one plain line under them, "Vizlet 600 x 300", whose two numbers can still be dragged into a formula. This changes "always the first two property rows" in D66, which is Alan's.
-- W and H in PREVIEW say that they try another size of the Vizlet.
+- W and H in PREVIEW say that they try another size of the Vizlet. *Replaced by slice 49: they are the Synapse's own.*
 
 **Removes or replaces:** Nothing, unless the proposal on Vizlet Width and Vizlet Height is taken. "The position stops at the Vizlet's edge" (D42, D69), and that copies, transitions and animations go past it, hold for the Synapse's edge once it is smaller, with the cut there.
 **Must keep working:** Every Synapse there is, to the pixel. Two Synapses that share one Engram, each with its own size. The live preview in the Synapse editor. The arrangements for many buttons (D101), which are written with `VizletWidth`. An idle Vizlet still redraws nothing.
 **Done when:** a chat history and a long scrolling line both stay inside a rounded frame, with older lines cut off at its top; a Vizlet resized smaller than the Synapse never has the Synapse go over its edge; with each of the nine anchors, that point stays in place while the size changes, until an edge is reached; a chat and a Super Chat each have a frame of their own in one Vizlet, and two that overlap follow the order of the Vizlet's list; the size and place are there after a restart, in a duplicate and from the Library; and Undo takes a change back.
 **For the plan of this slice:** `drawn_layer`, `pivot_at`, `place_text`, `form` and `Slide` all take the window's size, and `Placement::of` does for Fit, so most of it is giving them the area and adding its corner. Cutting is new: a `Layer` has no edge to be cut at. egui cuts only upright boxes, so an area that a later Synapse turns needs another way, and `gpu_effects.rs` has to cut the light of a glow too. The database needs the new columns: 100 %, 0 and the anchor in the middle on every Synapse there is.
 **Depends on:** 6, 9, 12, 18e, 20, 48.
+
+#### 49. What looks like a size is the size: **built** 2026-12-30, to be checked by hand
+
+*Asked for by Krondor, 2026-12-30, after trying slice 47 ([D110](../DECISIONS.md#d110-what-a-first-time-user-sees-has-to-work-as-it-looks)). Its place, right after 47, follows from that.*
+
+**Before:** the Synapse's size and place were in a folded section on its node. W and H in its editor looked like them, but only tried another size of the Vizlet.
+**Produces:** W, H, X and Y at PREVIEW that are the Synapse's own and take effect at once; the Synapse dragged to its place in the preview, and by its corners to its size; the four rows and the anchor always on the node; the Vizlet's size as plain words.
+**Removes or replaces:** trying another size of the Vizlet in PREVIEW, and the fold of DRAWING SIZE AND PLACE.
+**Must keep working:** Fit and Pixels, Signals and formulas on the four rows; the Vizlet's size in formulas; Place buttons; Close up.
+**Done when:** a size typed or dragged in the editor shows at once in the Vizlet's window, stops at the Vizlet's edge, and is taken back by one Undo.
+**Depends on:** 47.
+
+#### 50. A chat that shows at once: **next**
+
+*Asked for by Krondor, 2026-12-30 ([D110](../DECISIONS.md#d110-what-a-first-time-user-sees-has-to-work-as-it-looks)).*
+
+**Today:** a Text canvas, YouTube and a Synapse wired together show nothing until something is put into the Canvas formula. The items for it are added by a drag or a double-click, which nothing says. With anything that changes before the history in the formula, such as `YouTubeChatAuthor + YouTubeChatHistory`, every message types and fades the whole text in again. The rows of the Engram, the Kinesis and the Glia are one list, each in the colour of its type.
+**Produces:**
+- When a Text canvas and YouTube meet on a Synapse, in either order, an empty Canvas formula becomes `YouTubeChatHistory`, and History is switched on on the YouTube node. YouTube only for now.
+- The Typewriter and Fade in play only for what is new in a text, also when something before it changes.
+- The rows of a Synapse in groups by the node they come from, each with that node's name and the colour of its header.
+- Position X and Position Y named in words, and folded at the start on a Synapse with a plugin and no device.
+- One click puts an item into the Canvas, under the line "Click to add to the text". A drag still works. An item says what it holds, such as "History: the latest lines, with names".
+- A new Engram has the name of its shape, and follows it until the user names it.
+
+**Removes or replaces:** the Canvas that starts empty (D68), the one list of rows (D66), the double-click on an item, and "New Circle" on whatever the shape is.
+**Must keep working:** a formula that is there is never changed. "Filled only". The templates. A history that loses its first line types only the new one (D56).
+**Done when:** in a new Vizlet, a Text canvas and YouTube wired to a Synapse show the chat with nothing typed or clicked; a new message types in by itself with the author or a title before the history; and one Undo takes the formula and the switch back.
+**For the plan of this slice:** `carried_over` in `effects.rs` compares the old words with the new. `canvas_row.rs` has the items, `synapse_rows.rs` the rows. Which wire was plugged in last does not matter, so the formula is best given where both ways meet. It may be too much for one session: the groups of rows can be a slice of their own.
+**Depends on:** 47, 49.
 
 ### Stage D. Library and start screen
 
@@ -3508,7 +3551,7 @@ How it works is under "How an event plays it" in [D105](../DECISIONS.md#d105-a-s
 **Done when:** the throttle gauge's I-bar is one Path and its marker goes through a Synapse; it lies down when its window is made wider than it is tall, with the triangle pointing the right way; each template works on a clean install, one that needs a device shows it as a missing device, and one that needs a plugin says so.
 **Depends on:** 3b, 14, 20, 22b, 23, 24, 28, 40b (for a stick with buttons).
 
-#### 30. New Vizlet from template: **next**
+#### 30. New Vizlet from template: todo
 
 **Produces:** the toolbar button and its list.
 **Removes or replaces:** Nothing.

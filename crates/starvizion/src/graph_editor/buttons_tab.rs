@@ -680,6 +680,14 @@ pub(super) mod tests {
             self.click(at.1, Modifiers::NONE);
         }
 
+        /// Clicks the lowest `text` of the list opened on `line`. The node at the left may have it too, lower down.
+        fn click_listed(&mut self, text: &str, line: Rect) {
+            let listed = self.texts.iter();
+            let listed = listed.filter(|(words, at)| words == text && at.x > line.left());
+            let lowest = listed.max_by(|a, b| a.1.y.total_cmp(&b.1.y));
+            self.click(lowest.expect("it is listed").1, Modifiers::NONE);
+        }
+
         pub(in crate::graph_editor) fn id(&self) -> Id {
             editor_id(
                 self.pressing.bench.document.vizlet.id(),
@@ -773,7 +781,7 @@ pub(super) mod tests {
         let line = tab.rect(line_id(tab.id(), "Button2"));
         let list = LAMP_WIDTH + NAME_WIDTH + ENGRAM_WIDTH / 2.0;
         tab.click(line.left_center() + vec2(list, 0.0), Modifiers::NONE);
-        tab.click_text("Spike");
+        tab.click_listed("Spike", line);
         assert_eq!(tab.refused, None);
         let shapes: Vec<String> = (tab.buttons().copies.into_iter())
             .map(|copy| copy.engram)
@@ -870,7 +878,7 @@ pub(super) mod tests {
         let line = tab.rect(line_id(tab.id(), "Button2"));
         let list = LAMP_WIDTH + NAME_WIDTH + ENGRAM_WIDTH / 2.0;
         tab.click(line.left_center() + vec2(list, 0.0), Modifiers::NONE);
-        tab.click_text("Spike");
+        tab.click_listed("Spike", line);
         assert_eq!(tab.refused, None);
         assert_eq!(taken_out(&tab), 0);
         assert_eq!(tab.places(), before);

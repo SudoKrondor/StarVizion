@@ -1626,7 +1626,7 @@ mod tests {
     use super::*;
     use crate::editor_tab::EditorTab;
     use crate::engram_rows::{self, Place};
-    use crate::graph_editor::{engram_editor, grip_id, synapse_editor, synapse_preview};
+    use crate::graph_editor::{engram_editor, grip_id, place_synapse, synapse_editor};
     use crate::graph_view::Source;
     use crate::library_panel::PanelAction;
     use crate::settings_file::tests::Folder;
@@ -3513,22 +3513,27 @@ mod tests {
         }
         assert!(!bench.has_text("SYNAPSES"), "none is plugged into it");
 
-        let picture = |bench: &Bench| bench.app.runtime.picture(id).unwrap().clone();
-        let before = picture(&bench);
-        let own_size = bench.app.library.vizlet(id).unwrap().window.size;
         let editor = synapse_editor::editor_id(id, node);
-        assert!(bench.has_text(synapse_preview::TRY_A_SIZE));
-        let width = on_screen(&bench, synapse_preview::side_id(editor, "W"));
+        for words in [place_synapse::WHOSE, place_synapse::FILLS] {
+            assert!(bench.has_text(words), "{words}");
+        }
+        let window = bench.app.library.vizlet(id).unwrap().window.clone();
+        let width = on_screen(&bench, place_synapse::box_id(editor, "SynapseWidth"));
         // WHY: left of the middle, which is close to the arrows.
         click_at(&mut bench, width - vec2(12.0, 0.0));
         bench.press(Modifiers::COMMAND, Key::A);
-        bench.frame(vec![Event::Text("1000".to_owned())]);
+        bench.frame(vec![Event::Text("50".to_owned())]);
         bench.press(Modifiers::NONE, Key::Enter);
         bench.frame(Vec::new());
-        assert!(bench.has_text("1000"), "the node here says it too");
+        let drawn = bench.app.runtime.area(id, node).unwrap().size.width;
+        assert_eq!(
+            drawn,
+            f64::from(window.size.width()) / 2.0,
+            "in the real window"
+        );
         let now = &bench.app.library.vizlet(id).unwrap().window;
-        assert_eq!(now.size, own_size, "the Vizlet keeps its own");
-        assert_eq!(picture(&bench), before);
+        assert_eq!(*now, window, "the Vizlet keeps its own");
+        assert!(!bench.has_text(place_synapse::FILLS));
 
         bench.click("Close up");
         bench.click("In the Vizlet window");
@@ -3898,9 +3903,6 @@ mod tests {
     fn a_synapses_size_is_one_undo_and_lasts_through_a_restart() {
         let mut bench = Bench::new("synapse-area");
         let (id, _, node) = a_synapse_in_its_tab(&mut bench);
-        let title = row_of_the_node(&bench, "DRAWING SIZE AND PLACE (whole Vizlet)");
-        click_at(&mut bench, title);
-        bench.frame(Vec::new());
         let now = |bench: &Bench| {
             let library = &bench.app.library;
             let graph = &library.vizlet(id).unwrap().graph;
@@ -3926,6 +3928,59 @@ mod tests {
         assert_eq!(now(&bench), narrow);
         bench.restart();
         assert_eq!(now(&bench), narrow);
+    }
+
+    #[test]
+    fn a_synapse_dragged_in_its_preview_changes_the_real_window_and_is_one_undo_a_drag() {
+        use crate::synapse_area::Held;
+        let mut bench = Bench::new("synapse-dragged");
+        let (id, _, node) = a_synapse_in_its_tab(&mut bench);
+        let area = |bench: &Bench| {
+            let library = &bench.app.library;
+            let graph = &library.vizlet(id).unwrap().graph;
+            crate::synapse_rows::synapse_at(graph, library, node)
+                .unwrap()
+                .area
+        };
+        let drawn = |bench: &Bench| bench.app.runtime.area(id, node).unwrap().in_window();
+        let editor = synapse_editor::editor_id(id, node);
+        let corner = |bench: &Bench, x, y| {
+            on_screen(
+                bench,
+                place_synapse::corner_id(editor, Held::Corner { x, y }),
+            )
+        };
+        let (whole, whole_drawn) = (area(&bench), drawn(&bench));
+        let (top_left, bottom_right) = (corner(&bench, -1, -1), corner(&bench, 1, 1));
+        let middle = top_left + (bottom_right - top_left) / 2.0;
+        drag_from(&mut bench, bottom_right, middle);
+        bench.frame(Vec::new());
+        let small = area(&bench);
+        let quarter = drawn(&bench);
+        assert_eq!(quarter.min, whole_drawn.min, "the other corner stays");
+        assert!(
+            (quarter.size() * 2.0 - whole_drawn.size()).length() < 4.0,
+            "{quarter:?}"
+        );
+
+        let inside = top_left + (bottom_right - top_left) / 4.0;
+        drag_from(&mut bench, inside, bottom_right);
+        bench.frame(Vec::new());
+        let moved = area(&bench);
+        let now = drawn(&bench);
+        assert!((now.max - whole_drawn.max).length() < 0.5, "{now:?}");
+        assert!((now.size() - quarter.size()).length() < 0.5);
+
+        bench.undo();
+        assert_eq!(area(&bench), small);
+        bench.undo();
+        assert_eq!(area(&bench), whole);
+        for _ in 0..2 {
+            bench.press(Modifiers::COMMAND, Key::Y);
+        }
+        assert_eq!(area(&bench), moved);
+        bench.restart();
+        assert_eq!(area(&bench), moved);
     }
 
     #[test]

@@ -186,7 +186,6 @@ pub(super) fn fold_line_of(
 
 pub fn title(section: Section) -> &'static str {
     match section {
-        Section::Area => "DRAWING SIZE AND PLACE",
         Section::Draws => "WHAT IT DRAWS",
         Section::Look => "LOOK",
         Section::StarCalc => "STARCALC",

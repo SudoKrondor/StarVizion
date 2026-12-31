@@ -536,7 +536,6 @@ fn a_database_from_a_newer_starvizion_is_refused_and_left_as_it_is() {
 /// Takes back what the scripts that gave a Synapse its size and place, and that took the NeuroNodes away, did to
 /// the tables.
 const BEFORE_NO_NEURONODES: &str = "
-    DELETE FROM folded_sections WHERE section = 'area';
     ALTER TABLE synapses DROP COLUMN width;
     ALTER TABLE synapses DROP COLUMN width_units;
     ALTER TABLE synapses DROP COLUMN height;

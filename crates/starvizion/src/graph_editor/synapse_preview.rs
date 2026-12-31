@@ -1,25 +1,28 @@
 //! The preview of a Synapse's editor (Refactor 25a): what that Synapse gives now, evaluated and
-//! painted by the code of the Vizlet's window, in a window of the size set here. It runs apart from
+//! painted by the code of the Vizlet's window, in a window of the same size. It runs apart from
 //! the Vizlet, so it also shows a Synapse of a Vizlet that is off, or one that no layer shows.
+//! The Synapse's own size and place are set over the picture and dragged in it (D110, `place_synapse.rs`).
 //! Place buttons (D101) shows the rest of the Vizlet behind it; what is dragged there is in `place_buttons.rs`.
 
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use eframe::egui::{
-    self, Button, ColorImage, Id, LayerId, Painter, Pos2, Rect, Response, Sense, Shape, Stroke,
-    StrokeKind, TextureHandle, TextureOptions, Ui, UiBuilder, Vec2, vec2,
+    self, Button, ColorImage, Id, LayerId, Painter, Rect, Response, RichText, Sense, StrokeKind,
+    TextureHandle, TextureOptions, Ui, UiBuilder, Vec2, vec2,
 };
-use starvizion_model::{Library, NodeId, NodeKind, Vizlet, WindowSize, Wire};
+use starvizion_model::{Area, Library, NodeId, NodeKind, Synapse, Vizlet, WindowSize, Wire};
 
 use super::buttons_tab::{self, Asked, ButtonsTab};
 use super::engram_editor::{Fitted, MARGIN, MOST_ENLARGED, centre_cross, paint_part, say_scale};
 use super::place_buttons::{self, Placing};
+use super::place_synapse::{self, Dragging};
 use super::synapse_at;
 use crate::fonts::SystemFonts;
 use crate::many_buttons;
-use crate::number_box::{self, Numbers};
 use crate::off_screen::{self, OffScreen};
 use crate::runtime::{Draws, Runtime};
+use crate::synapse_area::PlacedArea;
+use crate::synapse_rows;
 use crate::synapse_step::Readings;
 use crate::theme;
 use crate::vizlet_picture::{self, Picture};
@@ -32,8 +35,8 @@ pub struct Preview {
     /// The rest of the Vizlet, behind the buttons while they are placed.
     behind: Run,
     placing: Placing,
-    /// The size set here; `None` while it is the Vizlet's own.
-    size: Option<WindowSize>,
+    /// The Synapse itself, being moved or resized.
+    dragging: Dragging,
     view: View,
     /// How much of the window Close up showed last.
     close_up: Vec2,
@@ -177,6 +180,15 @@ pub(super) struct MadeFrom {
     pub(super) size: WindowSize,
 }
 
+/// What was asked for in the preview.
+#[derive(Default)]
+pub(super) struct Changed {
+    /// The size and place the Synapse was given.
+    pub(super) area: Option<Area>,
+    /// By placing its buttons.
+    pub(super) buttons: Option<Asked>,
+}
+
 /// What the preview shows.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 enum View {
@@ -189,10 +201,6 @@ enum View {
     Place,
 }
 
-/// What stands before W and H.
-pub(crate) const TRY_A_SIZE: &str = "Try a Vizlet of";
-/// The sizes the W and H boxes take, as in the mockup.
-const SIDES: std::ops::RangeInclusive<f64> = 40.0..=4000.0;
 /// The room around the drawing in Close up: this many times as large, and this much more, as in the
 /// mockup.
 const AROUND: f32 = 1.25;
@@ -372,7 +380,7 @@ impl Preview {
         let made_from = MadeFrom {
             revision: shown.revision(),
             draws: Draws::Synapse(node),
-            size: self.size(vizlet.window.size),
+            size: vizlet.window.size,
         };
         let previewed = || made_from.previewed(vizlet);
         let evaluated = (self.drawing).update(context, made_from, previewed, library, readings);
@@ -412,26 +420,16 @@ impl Preview {
         self.behind.start_again();
     }
 
-    /// The size of the window previewed; `own` is the Vizlet's.
-    pub fn size(&self, own: WindowSize) -> WindowSize {
-        match self.view {
-            // WHY: the places are kept, so they are those in the Vizlet's own window.
-            View::Place => own,
-            View::Window | View::CloseUp => self.size.unwrap_or(own),
-        }
-    }
-
-    /// PREVIEW, with its views and its size, then the picture. `own` is the Vizlet's size. `buttons` is there while
-    /// the Synapse draws a copy for each of many buttons: BUTTONS, and what it shows. Returns what was asked for by
-    /// placing them.
+    /// PREVIEW with its views, the size and place of `synapse`, then the picture. `buttons` is there while the Synapse
+    /// draws a copy for each of many buttons: BUTTONS, and what it shows. Returns what was asked for here.
     pub(super) fn show(
         &mut self,
         ui: &mut Ui,
         id: Id,
-        own: WindowSize,
+        synapse: &Synapse,
         fonts: &SystemFonts,
         buttons: Option<(&mut ButtonsTab, &buttons_tab::View)>,
-    ) -> Option<Asked> {
+    ) -> Changed {
         ui.horizontal_wrapped(|ui| {
             ui.strong("PREVIEW");
             for (view, name) in [
@@ -450,59 +448,62 @@ impl Preview {
                     ui.ctx().request_repaint();
                 }
             }
-            let has_a_size = self.view != View::Place;
-            ui.add_enabled_ui(has_a_size, |ui| self.size_boxes(ui, id, own));
         });
+        let placed = self.placed(synapse);
+        let typed = placed.and_then(|placed| {
+            let boxes = |ui: &mut Ui| place_synapse::boxes(ui, id, synapse, placed);
+            ui.horizontal_wrapped(boxes).inner
+        });
+        if let Some(placed) = placed.filter(|_| self.view == View::Window) {
+            let hint = RichText::new(place_synapse::hint(synapse, placed)).small();
+            // WHY: always one line, so that the picture does not move under the pointer as the words change.
+            ui.add(egui::Label::new(hint.weak()).truncate());
+        }
         let sense = match self.view {
-            View::Place => Sense::click_and_drag(),
-            View::Window | View::CloseUp => Sense::hover(),
+            View::Window | View::Place => Sense::click_and_drag(),
+            View::CloseUp => Sense::hover(),
         };
         let (area, response) = ui.allocate_exact_size(ui.available_size(), sense);
         let mut inside = ui.new_child(UiBuilder::new().max_rect(area));
         inside.set_clip_rect(area.intersect(ui.clip_rect()));
         match buttons.filter(|_| self.view == View::Place) {
-            Some(buttons) => self.place(&inside, id, &response, fonts, buttons),
+            Some(buttons) => Changed {
+                area: typed,
+                buttons: self.place(&inside, id, &response, fonts, buttons),
+            },
             None => {
-                self.picture(&inside, id, area, fonts);
-                None
+                let dragged = self.picture(&inside, id, &response, fonts, (synapse, placed));
+                Changed {
+                    area: typed.or(dragged),
+                    buttons: None,
+                }
             }
         }
     }
 
-    /// W and H of the window previewed. They are not the Vizlet's and are not saved.
-    fn size_boxes(&mut self, ui: &mut Ui, id: Id, own: WindowSize) {
-        let size = self.size(own);
-        let mut sides = [f64::from(size.width()), f64::from(size.height())];
-        let numbers = Numbers {
-            whole: true,
-            ..Numbers::within(SIDES)
+    /// Where `synapse` draws in the Vizlet: as it was drawn last, or by its numbers. `None` before the first update.
+    fn placed(&self, synapse: &Synapse) -> Option<PlacedArea> {
+        let vizlet = self.drawing.vizlet.as_ref()?;
+        let Draws::Synapse(node) = self.drawing.made_from?.draws else {
+            return None;
         };
-        let mut changed = false;
-        // WHY: without words they look like the size of the Synapse (Krondor, 2026-12-30).
-        ui.weak(TRY_A_SIZE);
-        for (side, name) in sides.iter_mut().zip(["W", "H"]) {
-            ui.label(name);
-            let (response, typed) = number_box::show(ui, side_id(id, name), side, &numbers, None);
-            response
-                .on_hover_text("Tries another size of the Vizlet, here only. The Vizlet keeps its own, and so does the Synapse.")
-                .on_disabled_hover_text("Buttons are placed in the Vizlet's own size");
-            changed |= typed;
-        }
-        if !changed || !ui.is_enabled() {
-            return;
-        }
-        let [width, height] = sides.map(|side| side as f32);
-        if let Ok(size) = WindowSize::new(width, height) {
-            // WHY: back at the Vizlet's own size it follows that again.
-            self.size = (size != own).then_some(size);
-            ui.ctx().request_repaint();
-        }
+        let drawn = self.runtime().area(vizlet.id(), node);
+        let size = synapse_rows::vizlet_size(vizlet.window.size);
+        Some(drawn.unwrap_or_else(|| PlacedArea::of(&synapse.area, [None; 4], size)))
     }
 
-    fn picture(&mut self, ui: &Ui, id: Id, area: Rect, fonts: &SystemFonts) {
-        let Some(vizlet) = &self.drawing.vizlet else {
-            return;
-        };
+    /// The picture, with the outline of `synapse` where it is `placed`. In the whole window that is dragged: returns
+    /// the size and place it was dragged to.
+    fn picture(
+        &mut self,
+        ui: &Ui,
+        id: Id,
+        response: &Response,
+        fonts: &SystemFonts,
+        (synapse, placed): (&Synapse, Option<PlacedArea>),
+    ) -> Option<Area> {
+        let area = response.rect;
+        let vizlet = self.drawing.vizlet.as_ref()?;
         let (vizlet, size) = (vizlet.id(), vizlet.window.size);
         let window = whole(size);
         let (shown, fitted) = match self.view {
@@ -514,43 +515,29 @@ impl Preview {
         };
         let onto = (id.with("picture"), ui.painter());
         let left_out = (self.drawing).paint(ui, onto, (shown, fitted), fonts);
-        self.show_area(ui, id, (shown, fitted));
         say_scale(ui, area, fitted.scale);
+        let mut dragged = None;
+        if let Some(placed) = placed {
+            // WHY: the picture is on a layer of its own above all that `ui` paints.
+            let above = sublayer(ui, id.with("area"));
+            if !placed.is_whole() {
+                let corner = fitted.on_screen.min - shown.min.to_vec2() * fitted.scale;
+                let on_screen = Rect::from_min_size(corner, window.size() * fitted.scale);
+                let whole = Fitted {
+                    on_screen,
+                    ..fitted
+                };
+                place_synapse::outline(ui, &above, placed, whole);
+            }
+            if self.view == View::Window {
+                let on = (response, fitted);
+                dragged = (self.dragging).show(ui, (id, &above), on, (synapse, placed));
+            }
+        }
         if left_out {
             say_under(ui, area, LEFT_OUT);
         }
-    }
-
-    /// A thin dashed line around the part of the Vizlet the Synapse draws in, if that is smaller (D108).
-    fn show_area(&self, ui: &Ui, id: Id, (shown, fitted): (Rect, Fitted)) {
-        let (Some(vizlet), Some(made_from)) = (&self.drawing.vizlet, self.drawing.made_from) else {
-            return;
-        };
-        let Draws::Synapse(node) = made_from.draws else {
-            return;
-        };
-        let Some(area) = self.runtime().area(vizlet.id(), node) else {
-            return;
-        };
-        if area.is_whole() {
-            return;
-        }
-        let on_screen = |at: Pos2| fitted.on_screen.min + (at - shown.min) * fitted.scale;
-        let area = area.in_window();
-        let mut corners = [
-            area.left_top(),
-            area.right_top(),
-            area.right_bottom(),
-            area.left_bottom(),
-            area.left_top(),
-        ];
-        corners
-            .iter_mut()
-            .for_each(|corner| *corner = on_screen(*corner));
-        let line = Stroke::new(1.0, theme::palette(ui.ctx()).note);
-        // WHY: the picture is on a layer of its own above all that `ui` paints.
-        let above = sublayer(ui, id.with("area"));
-        above.extend(Shape::dashed_line(&corners, line, 4.0, 3.0));
+        dragged
     }
 
     /// The whole Vizlet, dimmed but for the buttons, which are placed there (D101).
@@ -674,11 +661,6 @@ fn paint_image(painter: &Painter, image: &TextureHandle, on_screen: Rect) {
     let whole = Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0));
     let painter = painter.with_clip_rect(on_screen.intersect(painter.clip_rect()));
     painter.image(image.id(), rect, whole, egui::Color32::WHITE);
-}
-
-/// The id of the box of the side `name`, W or H, in the editor `editor`.
-pub fn side_id(editor: Id, name: &str) -> Id {
-    editor.with(("side", name))
 }
 
 #[cfg(test)]
