@@ -12,9 +12,9 @@ use std::time::Duration;
 use common::{StickDot, TempFolder};
 use jiff::civil::date;
 use starvizion_model::{
-    ArchiveError, Autosave, BackupKind, Backups, Database, Delays, Engram, GraphPosition, ItemId,
-    Library, Look, NodeKind, OpenedBackup, Part, Preset, Rgba, Saved, SavedCortex, SavedSummary,
-    SoundFile, UserLibrary, WholeVizlet,
+    ArchiveError, Autosave, BackupKind, Backups, Database, Delays, Engram, GraphPosition,
+    HoloFrame, ItemId, Library, Look, NodeKind, OpenedBackup, Part, Preset, Rgba, Saved,
+    SavedCortex, SavedSummary, SoundFile, UserLibrary, VizletId, WholeHoloFrame, WholeVizlet,
 };
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
@@ -149,7 +149,7 @@ fn a_backup_says_what_is_in_it_and_gives_each_thing_as_it_was() {
         Saved::Vizlet(Box::new(made.whole.clone())),
         "with its own id"
     );
-    assert_eq!(taken.picture, Some(vec![1, 2, 3]));
+    assert_eq!(taken.pictures, [Some(vec![1, 2, 3])]);
     assert!(taken.problems.is_empty());
     let nothing = opened.take(ItemId::generate(), &made.backups.sounds);
     assert!(nothing.is_err());
@@ -218,6 +218,57 @@ fn a_cortex_is_put_back_with_the_sound_in_it() {
     assert_eq!(sound.unwrap().name(), "horn (2).wav");
     let sound = fs::read_to_string(backups.sounds.join("horn (2).wav"));
     assert_eq!(sound.unwrap(), "first");
+}
+
+#[test]
+fn a_holoframe_is_taken_with_those_of_its_vizlets_that_are_asked_for() {
+    let folder = TempFolder::new();
+    let backups = backups(&folder);
+    let stick = StickDot::new().whole();
+    let throttle = stick.copy("Throttle");
+    let ids: [VizletId; 2] = [&stick, &throttle].map(|whole| whole.vizlet.id());
+    let mut racing = HoloFrame::new("Racing");
+    for id in ids {
+        racing.put_in(id);
+    }
+    let whole = WholeHoloFrame {
+        holoframe: racing.clone(),
+        vizlets: vec![stick.clone(), throttle.clone()],
+    };
+    let in_library = Saved::HoloFrame(Box::new(whole.copy("Racing")));
+    save(&backups.database, |autosave| {
+        autosave.vizlet_changed(stick.clone());
+        autosave.vizlet_changed(throttle.clone());
+        autosave.holoframe_changed(racing.clone());
+        autosave.picture_changed(ids[1], vec![2]);
+        autosave.saved_changed(in_library.clone());
+        autosave.picture_changed(in_library.summary().vizlets[1], vec![4]);
+    });
+    let now = date(2026, 12, 31).at(1, 2, 3, 0);
+    let path = backups.make(BackupKind::Own, now).unwrap().unwrap().path;
+
+    let mut opened = backups.open(&path, LARGEST_SOUND).unwrap();
+    let contents = opened.contents().unwrap();
+    assert_eq!(contents.holoframes, [racing.clone()]);
+    assert_eq!(contents.vizlets.len(), 2);
+    assert_eq!(contents.saved, [in_library.summary()]);
+
+    let mut take = |vizlets: &[VizletId]| {
+        let taken = opened.take_holoframe(racing.id(), vizlets, &backups.sounds);
+        let taken = taken.unwrap();
+        assert_eq!(taken.holoframe, racing);
+        taken.vizlets
+    };
+    assert_eq!(take(&[]), []);
+    let [missing] = &take(&ids[1..])[..] else {
+        panic!("one was asked for");
+    };
+    assert_eq!(missing.saved, Saved::Vizlet(Box::new(throttle)));
+    assert_eq!(missing.pictures, [Some(vec![2])]);
+
+    let taken = opened.take(in_library.id(), &backups.sounds).unwrap();
+    assert_eq!(taken.saved, in_library);
+    assert_eq!(taken.pictures, [None, Some(vec![4])]);
 }
 
 #[test]
@@ -422,6 +473,15 @@ fn what_is_put_back_changes_nothing_that_is_there() {
     assert_eq!(now.len(), 3);
     assert_eq!((&*now[&other], &*now[&id]), ("Stick", "Stick 2"));
     assert_eq!(now[&copy.id()], "Stick 3");
+
+    let racing = HoloFrame::new("Racing");
+    library.insert_holoframe(library.new_holoframe("Racing"));
+    let back = library.holoframe_as_new(racing.clone());
+    assert_eq!((back.id(), back.name.as_str()), (racing.id(), "Racing 2"));
+    library.insert_holoframe(back);
+    let copy = library.holoframe_as_new(racing.clone());
+    assert_ne!(copy.id(), racing.id());
+    assert_eq!(copy.name, "Racing 3");
 
     let horn = audio("Horn", "horn.wav");
     let same_name: SavedSummary = audio("Horn", "horn.wav").summary();

@@ -1,6 +1,6 @@
 //! Writing a Vizlet, with every part of it, in one transaction.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use rusqlite::{Transaction, params};
 
@@ -10,16 +10,17 @@ use crate::{
     CaptureBackground, DeviceNode, Endpoint, Engram, FIELD_COLOUR, FIELD_TEXT, Glia, Graph,
     GraphPosition, GraphSize, HoloFrame, HoloFrameNode, ItemId, Kinesis, ModeVisibility, Node,
     NodeKind, Part, PluginNode, Port, RowsView, Saved, SavedCortex, SavedKind, SettingValue, Shape,
-    Size, SizeLock, SoundFile, SwitchedOn, Synapse, Template, TurnedOnBy, Vizlet, WholeVizlet,
+    Size, SizeLock, SoundFile, SwitchedOn, Synapse, Template, TurnedOnBy, Vizlet, WholeHoloFrame,
+    WholeVizlet,
 };
-
-/// The kind of an item that is a HoloFrame.
-pub(super) const HOLOFRAME: &str = "holoframe";
 
 /// The number of the one node of a saved part.
 const SAVED_NODE: u32 = 0;
 
 type Written = Result<(), rusqlite::Error>;
+
+/// The nodes of each item that could not be read.
+type Unread = HashMap<ItemId, HashSet<u32>>;
 
 /// Which node a row belongs to.
 #[derive(Clone, Copy)]
@@ -62,9 +63,13 @@ pub(super) fn switched_on(transaction: &Transaction<'_>, on: &SwitchedOn) -> Wri
 
 /// Puts `holoframe` in place of the HoloFrame as it was, but for whether it is on. A Vizlet in it that is not
 /// saved is left out.
-pub(super) fn holoframe(transaction: &Transaction<'_>, holoframe: &HoloFrame) -> Written {
+pub(super) fn holoframe(
+    transaction: &Transaction<'_>,
+    section: InSection,
+    holoframe: &HoloFrame,
+) -> Written {
     let item = &holoframe.id().to_string();
-    let kind = (InSection::Mine, HOLOFRAME);
+    let kind = (section, SavedKind::HoloFrame.word());
     item_row(transaction, item, kind, &holoframe.name, &super::now())?;
     let query = "INSERT OR IGNORE INTO holoframes (item_id) VALUES (?1)";
     transaction.execute(query, [item])?;
@@ -112,11 +117,11 @@ pub(super) fn templates(
     templates: &[Template],
 ) -> Written {
     transaction.execute("DELETE FROM items WHERE section = 'template'", [])?;
-    for Template { whole, description } in templates {
-        vizlet(transaction, InSection::Template, whole, None)?;
+    for Template { saved, description } in templates {
+        write_saved(transaction, InSection::Template, saved, &Unread::new())?;
         transaction.execute(
             "UPDATE items SET description = ?2 WHERE id = ?1",
-            (whole.vizlet.id().to_string(), description),
+            (saved.id().to_string(), description),
         )?;
     }
     transaction.execute("UPDATE about SET templates = ?1", [number])?;
@@ -124,26 +129,58 @@ pub(super) fn templates(
 }
 
 /// Puts `saved` in place of the thing in the User Library as it was.
-pub(super) fn saved(
+pub(super) fn saved(transaction: &Transaction<'_>, saved: &Saved, unread: &Unread) -> Written {
+    write_saved(transaction, InSection::Library, saved, unread)
+}
+
+fn write_saved(
     transaction: &Transaction<'_>,
+    section: InSection,
     saved: &Saved,
-    unread: Option<&HashSet<u32>>,
+    unread: &Unread,
 ) -> Written {
+    let unread_of_it = unread.get(&saved.id());
     match saved {
-        Saved::Vizlet(whole) => vizlet(transaction, InSection::Library, whole, unread),
-        Saved::Cortex(cortex) => saved_cortex(transaction, cortex, unread),
-        Saved::Part(part) => saved_part(transaction, part),
+        Saved::Vizlet(whole) => vizlet(transaction, section, whole, unread_of_it),
+        Saved::HoloFrame(whole) => whole_holoframe(transaction, section, whole, unread),
+        Saved::Cortex(cortex) => saved_cortex(transaction, section, cortex, unread_of_it),
+        Saved::Part(part) => saved_part(transaction, section, part),
     }
+}
+
+/// A HoloFrame with Vizlets of its own. Which those are never changes.
+fn whole_holoframe(
+    transaction: &Transaction<'_>,
+    section: InSection,
+    whole: &WholeHoloFrame,
+    unread: &Unread,
+) -> Written {
+    // WHY: twice. Its Vizlets need it to be inside of, and it needs them to have them in it.
+    holoframe(transaction, section, &whole.holoframe)?;
+    for of_its_own in &whole.vizlets {
+        let vizlet = &of_its_own.vizlet;
+        let item = &vizlet.id().to_string();
+        let kind = (section, SavedKind::Vizlet.word());
+        item_row(transaction, item, kind, item, &vizlet.created().to_string())?;
+        transaction.execute(
+            "UPDATE items SET inside = ?2, name_inside = ?3 WHERE id = ?1",
+            (item, whole.holoframe.id().to_string(), &vizlet.name),
+        )?;
+        let unread = unread.get(&vizlet.id().into());
+        all_of_vizlet(transaction, item, of_its_own, unread)?;
+    }
+    holoframe(transaction, section, &whole.holoframe)
 }
 
 /// A saved Cortex is an item with its nodes and one Cortex.
 fn saved_cortex(
     transaction: &Transaction<'_>,
+    section: InSection,
     cortex: &SavedCortex,
     unread: Option<&HashSet<u32>>,
 ) -> Written {
     let (item, whole) = (&cortex.id.to_string(), &cortex.whole);
-    let kind = (InSection::Library, SavedKind::Cortex.word());
+    let kind = (section, SavedKind::Cortex.word());
     item_row(transaction, item, kind, &whole.cortex().name, &super::now())?;
     let parts = whole.parts();
     graph_rows(
@@ -162,9 +199,8 @@ fn saved_cortex(
 }
 
 /// A saved part is an item with one node.
-fn saved_part(transaction: &Transaction<'_>, part: &Part) -> Written {
+fn saved_part(transaction: &Transaction<'_>, section: InSection, part: &Part) -> Written {
     let item = &part.id().to_string();
-    let section = InSection::Library;
     item_row(
         transaction,
         item,
@@ -202,6 +238,17 @@ pub(super) fn vizlet(
     let created = vizlet.created().to_string();
     let kind = (section, SavedKind::Vizlet.word());
     item_row(transaction, item, kind, &vizlet.name, &created)?;
+    all_of_vizlet(transaction, item, whole, unread)
+}
+
+/// The part of [`vizlet`] that hangs on its item.
+fn all_of_vizlet(
+    transaction: &Transaction<'_>,
+    item: &str,
+    whole: &WholeVizlet,
+    unread: Option<&HashSet<u32>>,
+) -> Written {
+    let vizlet = &whole.vizlet;
     vizlet_rows(transaction, item, vizlet)?;
     window_row(transaction, item, vizlet)?;
     graph_rows(

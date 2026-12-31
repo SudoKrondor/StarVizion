@@ -13,8 +13,8 @@ use eframe::egui;
 use jiff::ZonedDateTime;
 use jiff::civil::DateTime;
 use starvizion_model::{
-    ArchiveError, Backup, BackupContents, BackupKind, Backups, DeviceNaming, ItemId, MadeBackup,
-    OpenedBackup, ReadyDatabase, TakenItem, VizletId,
+    ArchiveError, Backup, BackupContents, BackupKind, Backups, DeviceNaming, HoloFrameId, ItemId,
+    MadeBackup, OpenedBackup, ReadyDatabase, TakenHoloFrame, TakenItem, VizletId,
 };
 use starvizion_sound::Sound;
 
@@ -52,9 +52,11 @@ enum Job {
 }
 
 /// One thing in a backup.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Wanted {
     Vizlet(VizletId),
+    /// One of the user's HoloFrames, and these of its Vizlets: the ones the user no longer has.
+    HoloFrame(HoloFrameId, Vec<VizletId>),
     /// Something in the User Library.
     Saved(ItemId),
     /// The names of all its devices.
@@ -64,6 +66,7 @@ pub enum Wanted {
 /// What was read out of a backup, for the app to put where it goes.
 pub enum Taken {
     Vizlet(Box<TakenItem>),
+    HoloFrame(TakenHoloFrame),
     /// Something in the User Library.
     Saved(Box<TakenItem>),
     Names(Vec<DeviceNaming>),
@@ -388,6 +391,10 @@ impl Worker {
             Wanted::Vizlet(id) => {
                 let item = opened.take(id, sounds);
                 item.map(|item| Taken::Vizlet(Box::new(item)))
+            }
+            Wanted::HoloFrame(id, vizlets) => {
+                let holoframe = opened.take_holoframe(id, &vizlets, sounds);
+                holoframe.map(Taken::HoloFrame)
             }
             Wanted::Saved(id) => {
                 let item = opened.take(id, sounds);

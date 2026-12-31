@@ -1,5 +1,6 @@
 //! Where a new Vizlet's window opens (D90): at the top right of the main monitor, and further down
-//! and to the left while other new ones are still there. In egui points, as a window's settings are.
+//! and to the left while other new ones are still there. The windows of a HoloFrame go there as one, as they stand to
+//! each other (D113). In egui points, as a window's settings are.
 
 use eframe::egui::{Pos2, Rect, Vec2, pos2, vec2};
 use starvizion_model::{WindowPosition, WindowSettings};
@@ -22,6 +23,47 @@ pub fn area(window: &WindowSettings) -> Rect {
 /// Where the next new window, `size` large, goes on `screen`, the main monitor without a taskbar, when there are
 /// windows at `taken`. With every place taken it is the first one again.
 pub fn place(screen: Option<Rect>, size: Vec2, taken: &[Rect]) -> WindowPosition {
+    corner_for(screen, &[Rect::from_min_size(Pos2::ZERO, size)], taken)
+}
+
+/// Where each of the new `windows` goes, which stand to each other as they are to: as one, or each as a new one by
+/// itself if together they do not fit on `screen`.
+pub fn place_together(
+    screen: Option<Rect>,
+    windows: &[Rect],
+    taken: &[Rect],
+) -> Vec<WindowPosition> {
+    let around = around(windows);
+    if screen.is_some_and(|screen| !fits(screen, around.size())) {
+        let mut taken = taken.to_vec();
+        let one_by_one = windows.iter().map(|window| {
+            let at = place(screen, window.size(), &taken);
+            taken.push(Rect::from_min_size(pos2(at.x, at.y), window.size()));
+            at
+        });
+        return one_by_one.collect();
+    }
+    let corner = corner_for(screen, windows, taken);
+    let moved = pos2(corner.x, corner.y) - around.min;
+    let places = windows.iter().map(|window| window.min + moved);
+    places
+        .map(|at| WindowPosition { x: at.x, y: at.y })
+        .collect()
+}
+
+fn around(windows: &[Rect]) -> Rect {
+    let around = windows.iter().copied().reduce(Rect::union);
+    around.unwrap_or(Rect::ZERO)
+}
+
+fn fits(screen: Rect, size: Vec2) -> bool {
+    let room = screen.shrink(INSET).size();
+    size.x <= room.x && size.y <= room.y
+}
+
+/// Where the top left corner of the box around `windows` goes, so that they stand at the top right of `screen`.
+fn corner_for(screen: Option<Rect>, windows: &[Rect], taken: &[Rect]) -> WindowPosition {
+    let (corner, size) = (around(windows).min, around(windows).size());
     let Some(screen) = screen else {
         // WHY: the main monitor is not known only where a window cannot place itself either
         // (D52). On any other system its top left corner is most likely here.
@@ -36,9 +78,13 @@ pub fn place(screen: Option<Rect>, size: Vec2, taken: &[Rect]) -> WindowPosition
     let near = |a: f32, b: f32| (a - b).abs() < STEP / 2.0;
     // WHY: by their right edges, as windows that open here are not all as wide.
     let is_taken = |at: Pos2| {
-        let right = at.x + size.x;
-        let mut taken = taken.iter();
-        taken.any(|other| near(other.right(), right) && near(other.top(), at.y))
+        let there = |window: &Rect| {
+            let window = window.translate(at - corner);
+            let mut taken = taken.iter();
+            taken
+                .any(|other| near(other.right(), window.right()) && near(other.top(), window.top()))
+        };
+        windows.iter().any(there)
     };
     let free = places.into_iter().find(|&at| !is_taken(at));
     let at = free.unwrap_or(first);
@@ -128,5 +174,38 @@ mod tests {
     #[test]
     fn with_no_monitor_known_it_is_at_the_top_left() {
         assert_eq!(place(None, &[]), at(10.0, 10.0));
+    }
+
+    /// A tall window, and a small one below and to the right of it.
+    fn together() -> [Rect; 2] {
+        let tall = Rect::from_min_size(pos2(-500.0, 40.0), vec2(100.0, 300.0));
+        let small = Rect::from_min_size(pos2(-380.0, 240.0), vec2(200.0, 100.0));
+        [tall, small]
+    }
+
+    #[test]
+    fn windows_that_belong_together_go_to_the_corner_as_they_stand_to_each_other() {
+        let first = place_together(screen(), &together(), &[]);
+        assert_eq!(first, [at(1590.0, 10.0), at(1710.0, 210.0)]);
+
+        let there = |places: &[WindowPosition]| -> Vec<Rect> {
+            let windows = places.iter().zip(together());
+            windows
+                .map(|(at, window)| Rect::from_min_size(pos2(at.x, at.y), window.size()))
+                .collect()
+        };
+        let second = place_together(screen(), &together(), &there(&first));
+        assert_eq!(second, [at(1560.0, 40.0), at(1680.0, 240.0)], "beside them");
+        let unknown = place_together(None, &together(), &[]);
+        assert_eq!(unknown, [at(10.0, 10.0), at(130.0, 210.0)]);
+        assert_eq!(place_together(screen(), &[], &[]), []);
+    }
+
+    #[test]
+    fn windows_that_do_not_fit_together_open_each_as_a_new_one() {
+        let mut apart = together();
+        apart[1] = apart[1].translate(vec2(2500.0, 0.0));
+        let places = place_together(screen(), &apart, &[]);
+        assert_eq!(places, [at(1810.0, 10.0), at(1680.0, 40.0)]);
     }
 }

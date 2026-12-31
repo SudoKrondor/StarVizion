@@ -363,6 +363,11 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/graph_editor/holoframe_editor.rs`, `editor_tab.rs` | `HoloFrameEditor`: the tab, its nodes and lines, and the left pane's list of Vizlets; `EditorTab::HoloFrame`, `LeftPane::Vizlets` | 31b |
 | `crates/model/src/holoframe.rs`, `switched_on.rs` | `HoloFrameNode` and the place of each node; `SwitchedOn::put_into` and `taken_out_of`: a Vizlet taken out stays on | 31b |
 | `crates/starvizion/src/window_panel.rs` | `member_of`: the list of HoloFrames in the Vizlet Window tab | 31b |
+| `crates/model/src/holoframe.rs`, `library.rs`, `user_library.rs` | `WholeHoloFrame`: a HoloFrame with all its Vizlets, and `copy`; `Library::whole_holoframe`, `add_vizlets_of`; `Saved::HoloFrame`, `SavedSummary::pictured`: whose pictures a card shows | 31c |
+| `crates/model/src/database/upgrades/0042__inside_a_holoframe.sql` | `items.inside` and `name_inside`: the Vizlets that belong to a saved HoloFrame, which go with it | 31c |
+| `crates/model/src/backup/opened.rs` | `OpenedBackup::take_holoframe`, `TakenHoloFrame`: one HoloFrame out of a backup, with the Vizlets that are gone | 31c |
+| `crates/starvizion/src/app/whole_holoframes.rs` | `with_whole_holoframe`: saving and exporting once all its Vizlets are loaded; using, importing and putting back a HoloFrame. Its tests are in `app/tests/holoframes/whole.rs` | 31c |
+| `crates/starvizion/src/new_vizlet_place.rs`, `card.rs`, `templates.rs` | `place_together`: where the windows of a group open; up to four pictures on a card; `HOLOFRAMES`: the two templates | 31c |
 
 ## Open questions
 
@@ -428,6 +433,15 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-31, slice 31c built. Krondor approved the sources and eight picks, all in [D113](../DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them) under "How HoloFrames in the Library are built". fmt, clippy and all tests pass, but for those that are ignored, which need a graphics card, the internet or measure.
+  - **To check by hand** (Krondor on Linux, Alan on Windows): the new cards in every theme; a HoloFrame exported on one computer and imported on the other; where the windows of the two templates open, also on a small screen. What 31a and 31b list is still to be checked too.
+  - "Done when", by tests with clicks and drags in the whole app: `app/tests/holoframes/whole.rs`. The file is tested in `crates/model/tests/exported.rs`, between two databases and not two computers. `tests/files` has a `.svholoframe` now.
+  - **An older build cannot open this database** (layout 42).
+  - **Templates are number 9.** A HoloFrame template is made of the template Vizlets by name, so a change to one of those changes it too.
+  - **Not built:** Duplicate for a HoloFrame, as nobody asked for it. A card from the Library dropped on a HoloFrame's graph in the EDITOR does nothing, and nothing says why.
+  - **For 31d:** a HoloFrame's show/hide trigger has to be saved with it, also in the Library, in a file and in a backup, and so has a Vizlet's own. `WholeHoloFrame` carries what is in `HoloFrame`, so a field there comes along once the database has it. What is saved changes, so `tests/files` is to be looked at.
+  - **Next is 31d.** Points 3 to 5 in D113 are to be settled with Krondor first.
 
 - 2026-12-31, slice 31b built. Krondor approved the plan and the rules for triggers, all in [D113](../DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them) under "The words, which are never mixed up", "Two types of trigger" and "How the HoloFrame Editor is built". fmt, clippy and all tests pass, but for those that are ignored, which need a graphics card, the internet or measure.
   - **To check by hand** (Krondor on Linux, Alan on Windows): the editor in every theme, with long names; dragging a Vizlet from the left pane; two tabs side by side. What 31a lists is still to be checked too.
@@ -3769,7 +3783,7 @@ How it works is under "How an event plays it" in [D105](../DECISIONS.md#d105-a-s
 - **Settle first** the open points in D113 that belong to the part, each with our pick.
 - **No plugin sends a state yet,** so 31d needs a way to try it, such as a Try button **(ours)**. `starvizion-provider-api` is public and is changed only by adding to it.
 - **Window titles:** names that differ only in capitals count as different (`checked_name` in `crates/model/src/name.rs`), and a Vizlet can be called "StarVizion" as the main window is.
-- **Export** needs a file with several Vizlets. `check_about` and `read_only_item` in `exported.rs` refuse more than one item today.
+- **Export** needed a file with several Vizlets. *Done in 31c.*
 - **To check by hand:** a hidden Vizlet in OBS and Desktop+ on Windows (Alan), and in OBS on Linux (Krondor).
 
 ##### 31a. HoloFrames made, filled, turned on and off: **built** 2026-12-31, to be checked by hand
@@ -3784,13 +3798,13 @@ How it works is under "How an event plays it" in [D105](../DECISIONS.md#d105-a-s
 **Done when:** a double-click on a HoloFrame's card opens its editor, a Vizlet put in or taken out there is so on the card too, and the same in the Vizlet Window tab; each is one Undo.
 **Depends on:** 31a.
 
-##### 31c. HoloFrames in the Library: **next**
+##### 31c. HoloFrames in the Library: **built** 2026-12-31, to be checked by hand
 
 **Produces:** a HoloFrame saved to the Library and used from there, one or two templates, export and import, and one put back by itself from a backup.
 **Done when:** a template makes the HoloFrame and its Vizlets, and an exported one is the same on another computer.
 **Depends on:** 31a, 29, 36.
 
-##### 31d. Shown and hidden
+##### 31d. Shown and hidden: **next**
 
 **Produces:** a Vizlet that is hidden while it runs, its fade or motion, a state from a plugin with a way to try it, and window titles that cannot be the same.
 **Settle first:** points 3 to 5 in D113.

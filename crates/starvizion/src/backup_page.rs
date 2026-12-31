@@ -122,6 +122,17 @@ fn things(ui: &mut Ui, contents: &BackupContents, now: Now<'_>) -> Option<Wanted
             wanted = Some(Wanted::Vizlet(vizlet.id));
         }
     }
+    if !contents.holoframes.is_empty() {
+        ui.strong("HoloFrames");
+    }
+    for holoframe in &contents.holoframes {
+        let is_there = now.library.holoframe(holoframe.id()).is_some();
+        if line(ui, &holoframe.name, "", is_there) {
+            let vizlets = holoframe.vizlets();
+            let gone = vizlets.filter(|&id| !now.library.has_vizlet(id)).collect();
+            wanted = Some(Wanted::HoloFrame(holoframe.id(), gone));
+        }
+    }
     if !contents.saved.is_empty() {
         ui.strong("Library");
     }
@@ -144,7 +155,7 @@ fn things(ui: &mut Ui, contents: &BackupContents, now: Now<'_>) -> Option<Wanted
     wanted
 }
 
-/// One Vizlet or one thing in the Library. Returns whether it is to be put back.
+/// One Vizlet, HoloFrame or thing in the Library. Returns whether it is to be put back.
 fn line(ui: &mut Ui, name: &str, kind: &str, is_there: bool) -> bool {
     let (label, hint) = if is_there {
         ("Put back a copy", "It is still there, and stays as it is")

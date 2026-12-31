@@ -43,6 +43,8 @@ pub enum Question {
 pub enum Place {
     /// The Vizlets on the LIBRARY screen.
     Vizlets,
+    /// The HoloFrames there.
+    HoloFrames,
     /// The Library panel.
     Library,
     /// The window as a whole: a file was dropped on it.

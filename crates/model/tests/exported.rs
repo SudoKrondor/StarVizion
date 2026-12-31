@@ -10,9 +10,9 @@ use std::path::{Path, PathBuf};
 use common::{StickDot, TempFolder};
 use rusqlite::Connection;
 use starvizion_model::{
-    ArchiveError, DeviceIdentity, DeviceNode, Engram, GraphPosition, ImportedItem, ItemFiles,
-    Kinesis, Library, Look, NodeKind, Part, Preset, Rgba, Saved, SavedCortex, SavedKind, SoundFile,
-    WholeVizlet, file_name_for,
+    ArchiveError, DeviceIdentity, DeviceNode, Engram, GraphPosition, HoloFrame, ImportedItem,
+    ItemFiles, Kinesis, Library, Look, NodeKind, Part, Preset, Rgba, Saved, SavedCortex, SavedKind,
+    SoundFile, WholeHoloFrame, WholeVizlet, file_name_for,
 };
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
@@ -105,6 +105,48 @@ fn a_vizlet(saved: &Saved) -> &WholeVizlet {
     match saved {
         Saved::Vizlet(whole) => whole,
         other => panic!("{other:?} is no Vizlet"),
+    }
+}
+
+/// "Racing", with the [`vizlet`] and another like it called "Throttle", whose window is at another place.
+fn holoframe() -> WholeHoloFrame {
+    let stick = vizlet();
+    let mut throttle = stick.copy("Throttle");
+    throttle.vizlet.window.position.x += 400.0;
+    let vizlets = vec![stick, throttle];
+    let mut holoframe = HoloFrame::new("Racing");
+    for (x, whole) in [50.0, 20.0].into_iter().zip(&vizlets) {
+        let at = GraphPosition { x, y: 3.0 };
+        holoframe.put_in_at(whole.vizlet.id(), at);
+    }
+    WholeHoloFrame { holoframe, vizlets }
+}
+
+fn a_holoframe(saved: &Saved) -> &WholeHoloFrame {
+    match saved {
+        Saved::HoloFrame(whole) => whole,
+        other => panic!("{other:?} is no HoloFrame"),
+    }
+}
+
+/// Checks that `copy`, out of a file, is `whole` but for its ids and which devices it has.
+fn assert_same_holoframe(copy: &WholeHoloFrame, whole: &WholeHoloFrame) {
+    assert_eq!(copy.holoframe.name, whole.holoframe.name);
+    let places = |whole: &WholeHoloFrame| -> Vec<GraphPosition> {
+        whole.holoframe.nodes().map(|(_, place)| place).collect()
+    };
+    assert_eq!(places(copy), places(whole));
+    let ids = copy.vizlets.iter().map(|whole| whole.vizlet.id());
+    assert!(copy.holoframe.vizlets().eq(ids));
+    assert_eq!(copy.vizlets.len(), whole.vizlets.len());
+    for (copy, whole) in copy.vizlets.iter().zip(&whole.vizlets) {
+        assert_ne!(copy.vizlet.id(), whole.vizlet.id());
+        assert_eq!(copy.vizlet.name, whole.vizlet.name);
+        assert_eq!(copy.vizlet.window, whole.vizlet.window);
+        assert_eq!(copy.vizlet.graph.wires(), whole.vizlet.graph.wires());
+        assert_eq!(copy.synapses[0].slots, whole.synapses[0].slots);
+        let settings = copy.engrams.iter().map(Engram::settings);
+        assert!(settings.eq(whole.engrams.iter().map(Engram::settings)));
     }
 }
 
@@ -271,6 +313,45 @@ fn a_cortex_and_each_kind_of_node_go_through_a_file_too() {
         assert_eq!(summary.parts, item.summary().parts);
         assert_ne!(summary.id, item.id());
     }
+}
+
+#[test]
+fn a_holoframe_goes_through_a_file_with_its_vizlets_and_their_sounds() {
+    let (here, there) = (Computer::with_horn(), Computer::new());
+    fs::create_dir(&there.files.sounds).unwrap();
+    fs::write(there.files.sounds.join("horn.wav"), "another horn").unwrap();
+    let whole = holoframe();
+    let saved = Saved::HoloFrame(Box::new(whole.clone()));
+    let name = file_name_for(saved.kind(), saved.name()).unwrap();
+    assert_eq!(name, "Racing.svholoframe");
+    let path = here.path(&name);
+    assert_eq!(here.files.export(&saved, &path).unwrap(), [""; 0]);
+    changed(&path, &here.path("copy"), |name, bytes| {
+        for secret in [SERIAL, PORT] {
+            let mut parts = bytes.windows(secret.len());
+            assert!(!parts.any(|part| part == secret.as_bytes()), "in {name}");
+        }
+        Some(bytes)
+    });
+
+    let one = there.import(&path).unwrap();
+    assert_eq!(one.problems, [""; 0]);
+    assert_same_holoframe(a_holoframe(&one.saved), &whole);
+    assert_eq!(there.sounds(), ["horn (2).wav", "horn.wav"]);
+    for vizlet in &a_holoframe(&one.saved).vizlets {
+        let sounds = vizlet.engrams.iter().filter_map(Engram::sound_file);
+        let sounds: Vec<&str> = sounds.map(SoundFile::name).collect();
+        assert_eq!(sounds, ["horn (2).wav"]);
+    }
+    let two = there.import(&path).unwrap();
+    assert_ne!(one.saved.id(), two.saved.id());
+    assert_ne!(one.saved.summary().vizlets, two.saved.summary().vizlets);
+
+    let bad = here.path("Bad.svholoframe");
+    let of_the_second = whole.vizlets[1].vizlet.id();
+    let too_large = format!("UPDATE windows SET width = 1000000 WHERE item_id = '{of_the_second}'");
+    with_sql(&here, &path, &bad, &too_large);
+    assert!(matches!(there.import(&bad), Err(ArchiveError::Damaged(_))));
 }
 
 #[test]
@@ -454,6 +535,12 @@ fn a_file_an_older_starvizion_exported_is_imported_with_everything_in_it() {
         let imported = there.import(&path);
         let imported = imported.unwrap_or_else(|error| panic!("{}: {error}", path.display()));
         assert_eq!(imported.problems, [""; 0], "{}", path.display());
+        assert_eq!(there.sounds(), ["horn.wav"]);
+        count += 1;
+        if let Saved::HoloFrame(whole) = &imported.saved {
+            assert_same_holoframe(whole, &holoframe());
+            continue;
+        }
         let whole = a_vizlet(&imported.saved);
         let expected = vizlet();
         assert_eq!(whole.vizlet.name, "Stick");
@@ -465,20 +552,26 @@ fn a_file_an_older_starvizion_exported_is_imported_with_everything_in_it() {
         assert_eq!(graph.wires(), expected.vizlet.graph.wires());
         assert_eq!(graph.nodes().len(), expected.vizlet.graph.nodes().len());
         assert_eq!(graph.cortexes().len(), 1);
-        assert_eq!(there.sounds(), ["horn.wav"]);
-        count += 1;
     }
-    assert!(count > 0, "there is one to try");
+    assert!(count > 1, "there is a Vizlet and a HoloFrame to try");
 }
 
 /// Run it by hand when what is in the file changed and the version that made the last one is released:
 /// `cargo test -p starvizion-model --test exported -- --ignored`.
 #[test]
-#[ignore = "makes a file for the test above"]
-fn make_a_file_for_later_versions() {
-    let name = format!("exported-by-{}.svvizlet", env!("CARGO_PKG_VERSION"));
-    let path = Path::new(FROM_OLDER).join(name);
-    assert!(!path.exists(), "one that is there is never changed");
-    let saved = Saved::Vizlet(Box::new(vizlet()));
-    Computer::with_horn().files.export(&saved, &path).unwrap();
+#[ignore = "makes files for the test above"]
+fn make_files_for_later_versions() {
+    let items = [
+        Saved::Vizlet(Box::new(vizlet())),
+        Saved::HoloFrame(Box::new(holoframe())),
+    ];
+    for saved in items {
+        let name = format!("exported-by-{}", env!("CARGO_PKG_VERSION"));
+        let name = file_name_for(saved.kind(), &name).unwrap();
+        let path = Path::new(FROM_OLDER).join(name);
+        // WHY: one that is there is never changed.
+        if !path.exists() {
+            Computer::with_horn().files.export(&saved, &path).unwrap();
+        }
+    }
 }

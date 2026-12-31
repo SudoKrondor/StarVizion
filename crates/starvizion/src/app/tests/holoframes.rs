@@ -4,6 +4,8 @@ use starvizion_model::{GraphPosition, HoloFrame, HoloFrameId, HoloFrameNode};
 
 use super::*;
 
+mod whole;
+
 const NEW: &str = "+ New HoloFrame (or drop a Vizlet here)";
 
 impl Bench {

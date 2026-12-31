@@ -17,6 +17,10 @@ pub const CARD: f32 = 132.0;
 pub const NAME: f32 = 26.0;
 pub const GAP: f32 = 14.0;
 const ROUNDING: u8 = 6;
+/// How many pictures a card has at most: a HoloFrame's, of the Vizlets in it.
+pub const MOST_PICTURES: usize = 4;
+/// Around and between them.
+const CELL_GAP: f32 = 4.0;
 /// From the edge of the picture to what lies over it.
 pub const INSET: f32 = 6.0;
 /// The round button's.
@@ -29,7 +33,13 @@ pub fn in_a_row(width: f32) -> usize {
 }
 
 /// The card, its picture and the line under that.
-pub fn paint(ui: &Ui, rect: Rect, poster: Rect, picture: Option<&TextureHandle>, selected: bool) {
+pub fn paint(
+    ui: &Ui,
+    rect: Rect,
+    poster: Rect,
+    pictures: &[Option<TextureHandle>],
+    selected: bool,
+) {
     let painter = ui.painter();
     let visuals = ui.visuals();
     painter.rect_filled(rect, ROUNDING, visuals.widgets.inactive.weak_bg_fill);
@@ -38,13 +48,40 @@ pub fn paint(ui: &Ui, rect: Rect, poster: Rect, picture: Option<&TextureHandle>,
         se: 0,
         ..CornerRadius::same(ROUNDING)
     };
-    paint_poster(ui, poster, picture, top);
+    match pictures {
+        [] => paint_poster(ui, poster, None, top),
+        [picture] => paint_poster(ui, poster, picture.as_ref(), top),
+        several => {
+            paint_poster(ui, poster, None, top);
+            for (cell, picture) in cells(poster, several.len()).zip(several) {
+                if let Some(picture) = picture {
+                    paint_picture(ui, cell, picture, CornerRadius::ZERO);
+                }
+            }
+        }
+    }
     let edge = visuals.widgets.noninteractive.bg_stroke;
     painter.hline(poster.x_range(), poster.bottom(), edge);
     if selected {
         let line = (2.0, theme::palette(ui.ctx()).selected);
         painter.rect_stroke(rect, ROUNDING, line, StrokeKind::Outside);
     }
+}
+
+/// The places for `count` pictures on one poster: two beside each other in the middle, or up to four in two rows.
+fn cells(poster: Rect, count: usize) -> impl Iterator<Item = Rect> {
+    let side = (poster.width() - 3.0 * CELL_GAP) / 2.0;
+    let step = side + CELL_GAP;
+    let top = if count > 2 {
+        poster.top() + CELL_GAP
+    } else {
+        poster.center().y - side / 2.0
+    };
+    let first = pos2(poster.left() + CELL_GAP, top);
+    (0..count.min(MOST_PICTURES)).map(move |at| {
+        let place = first + vec2((at % 2) as f32 * step, (at / 2) as f32 * step);
+        Rect::from_min_size(place, Vec2::splat(side))
+    })
 }
 
 /// The picture's background, always the same, and the picture once there is one.

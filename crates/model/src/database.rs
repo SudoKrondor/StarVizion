@@ -195,6 +195,15 @@ impl Database {
         Ok(read::holoframes(&self.connection)?)
     }
 
+    /// One HoloFrame.
+    ///
+    /// # Errors
+    ///
+    /// If it is not there or cannot be read.
+    pub(crate) fn holoframe(&self, id: HoloFrameId) -> Result<HoloFrame, DatabaseError> {
+        Ok(read::holoframe(&self.connection, id)?)
+    }
+
     /// The Vizlets and HoloFrames that are on.
     ///
     /// # Errors
@@ -249,7 +258,7 @@ impl Database {
         Ok(read::templates_number(&self.connection)?)
     }
 
-    /// The Vizlets that come with StarVizion, by name. [`Database::read_saved`] reads one.
+    /// The Vizlets and HoloFrames that come with StarVizion, by name. [`Database::read_saved`] reads one.
     ///
     /// # Errors
     ///
@@ -274,7 +283,7 @@ impl Database {
         Ok(transaction.commit()?)
     }
 
-    /// Reads one thing in the User Library, or a template.
+    /// Reads one thing in the User Library, a template, or one of the user's HoloFrames with all its Vizlets.
     ///
     /// # Errors
     ///
@@ -287,7 +296,7 @@ impl Database {
             .transaction_with_behavior(TransactionBehavior::Deferred)?;
         let (read, unread) = read::saved(&transaction, id)?;
         drop(transaction);
-        self.unread.insert(id, unread);
+        self.unread.extend(unread);
         Ok(read)
     }
 
@@ -406,12 +415,12 @@ impl Database {
             let unread = self.unread.get(&(*id).into());
             write::vizlet(&transaction, InSection::Mine, vizlet, unread)?;
         }
-        for (id, saved) in &changes.saved {
-            write::saved(&transaction, saved, self.unread.get(id))?;
+        for saved in changes.saved.values() {
+            write::saved(&transaction, saved, &self.unread)?;
         }
         // WHY: after the Vizlets, so a new one is there to be in a HoloFrame.
         for holoframe in changes.holoframes.values() {
-            write::holoframe(&transaction, holoframe)?;
+            write::holoframe(&transaction, InSection::Mine, holoframe)?;
         }
         // WHY: after the items, so a new one is there to have a picture.
         for (id, png) in &changes.pictures {

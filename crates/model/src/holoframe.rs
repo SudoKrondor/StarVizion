@@ -1,7 +1,7 @@
 //! A HoloFrame: a group of the user's Vizlets that are turned on and off together
 //! (`docs/holoframes-and-persistence.md`, HoloFrames; D113). A Vizlet can be in any number of them.
 
-use crate::{GraphPosition, HoloFrameId, VizletId};
+use crate::{GraphPosition, HoloFrameId, VizletId, WholeVizlet};
 
 /// Where the first Vizlet goes in the HoloFrame Editor: beside the HoloFrame's own node, with room for the
 /// line between them.
@@ -26,6 +26,15 @@ struct Member {
     vizlet: VizletId,
     /// Where its node is in the HoloFrame Editor.
     place: GraphPosition,
+}
+
+/// A HoloFrame with every Vizlet in it in full: what is saved to the User Library or a file, and used from there, as
+/// one.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WholeHoloFrame {
+    pub holoframe: HoloFrame,
+    /// Those in `holoframe`, in the same order.
+    pub vizlets: Vec<WholeVizlet>,
 }
 
 /// A node in the HoloFrame Editor.
@@ -107,6 +116,21 @@ impl HoloFrame {
                 }
             }
         }
+    }
+}
+
+impl WholeHoloFrame {
+    /// A separate one called `name` that is otherwise the same: it, its Vizlets and all their parts have ids of their
+    /// own. The Vizlets keep their names.
+    pub fn copy(&self, name: &str) -> WholeHoloFrame {
+        let mut copy = self.clone();
+        copy.holoframe.id = HoloFrameId::generate();
+        name.clone_into(&mut copy.holoframe.name);
+        for (member, whole) in copy.holoframe.members.iter_mut().zip(&mut copy.vizlets) {
+            *whole = whole.copy(&whole.vizlet.name);
+            member.vizlet = whole.vizlet.id();
+        }
+        copy
     }
 }
 

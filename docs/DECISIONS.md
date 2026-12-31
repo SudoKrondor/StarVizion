@@ -1569,6 +1569,9 @@ plan; our picks, for Alan to change*)
 - **The copy opens as one from the Library does:** in a tab, switched on, where a new Vizlet opens, with the outline.
 - **A Vizlet that cannot be read says so above the graph,** besides in the Library, which may be folded. That goes for a card used from the EDITOR's Library too.
 
+**HoloFrames in the Library** (*2026-12-31, Refactor slice 31c, Krondor approving the sources and the eight picks*) are under [D113](#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them), with the two templates that ship. In the Library
+their templates come before those of Vizlets. The list of + New Vizlet from template has Vizlets only.
+
 **Replaces:** the Library view of D24 and `ui-layout.md`; copying a template into the User Library before it is used
 (D23, `ui-layout.md`).
 
@@ -2699,7 +2702,7 @@ one StarVizion uses. A later version brings it up to date with the same numbered
 - **Anybody can have made the file.** It is unpacked in a folder of its own, `exchange`, and its size is limited: 64 MB for the database, 10 MB for a sound and 512 MB for all of them. An export with more sounds is refused too. Its database has to have exactly the tables that StarVizion's scripts make, and nothing else in it, such as a trigger. A sound has to be one by its name and by what is in it.
 - **A sound that is missing or cannot be used** does not stop an export or an import. It is said, and the Engram keeps the name.
 - **Refused, with why, and nothing is changed:** a damaged file, one that is something else, a backup, and one from a newer StarVizion.
-- **HoloFrames** are exported once they exist (slice 31).
+- **A HoloFrame** (*2026-12-31, Refactor slice 31c, [D113](#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them)*) is one file too, `.svholoframe`, with all its Vizlets in its database. **Import…** is above the HoloFrames as well. One HoloFrame can be put back from a backup by itself.
 
 ## D79. Krondor decides the Linux side
 
@@ -2722,6 +2725,7 @@ What is different on Linux today (D32, D47, D52) stays unless Krondor changes it
 - Choices are visible buttons, not hidden in dropdowns. The app has no explanatory notes; tooltips come later.
 - Only four things open over the window: Settings, the colour picker (D29), the question about a second Kinesis or Glia,
   and the question before a Vizlet is deleted. *Since 2026-12-30 (Refactor slice 30) also the list of + New Vizlet from template, as in Alan's mockup ([D60](#d60-the-start-screen)).*
+  *Since 2026-12-31 (Refactor slices 31a and 31c) the same question also before a HoloFrame is deleted, the user's own or one in the Library ([D113](#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them)).*
 - Anything that causes an effect goes through a Synapse. Nothing is shared live between Vizlets (D44). StarVizion never
   hard-codes what a plugin or a controller offers.
 - Every number box is changed by typing, by dragging, or with up and down buttons.
@@ -4106,7 +4110,7 @@ In code: `crates/starvizion/src/axis_receptor.rs` and `crates/starvizion/src/gra
 
 ## D113. A HoloFrame turns its Vizlets on and off, and shows and hides them
 
-*Krondor and Alan, 2026-12-31 ([the main points of their discussion](decisions/HoloFrames-2026-12-31.md)). HoloFrames are Refactor slice 31, in four parts. Two are built (2026-12-31): 31a, making, filling, turning on and off, and deleting them, and 31b, the HoloFrame Editor. The words and the rules for triggers were made exact by Krondor the same day, at the start of 31b.*
+*Krondor and Alan, 2026-12-31 ([the main points of their discussion](decisions/HoloFrames-2026-12-31.md)). HoloFrames are Refactor slice 31, in four parts. Three are built (2026-12-31): 31a, making, filling, turning on and off, and deleting them, 31b, the HoloFrame Editor, and 31c, HoloFrames in the Library. The words and the rules for triggers were made exact by Krondor the same day, at the start of 31b.*
 
 **The words, which are never mixed up** (Krondor, 2026-12-31)
 
@@ -4178,7 +4182,7 @@ In code: `crates/starvizion/src/axis_receptor.rs` and `crates/starvizion/src/gra
 - **Deleting a HoloFrame that is on turns it off first.**
 - **After a restart, HoloFrames that were on come back on,** as Vizlets do. A Vizlet set to open when StarVizion starts counts as turned on by the user.
 - **Undo takes back** making, renaming and deleting a HoloFrame, and putting a Vizlet in or taking it out, but not turning on or off. A deleted HoloFrame comes back off. A deleted Vizlet comes back into its HoloFrames in the same Undo, on or off as it was.
-- **Only the user's own Vizlets go into a HoloFrame.** A card from the Library dropped on the HoloFrames is refused, and the message says where it goes.
+- **Only the user's own Vizlets go into a HoloFrame.** A Vizlet's card from the Library dropped on the HoloFrames is refused, and the message says where it goes.
 - **Names** are unique among HoloFrames. A Vizlet may have the same name.
 
 **How the HoloFrame Editor is built** (slice 31b; Krondor approved the picks, 2026-12-31)
@@ -4189,6 +4193,17 @@ In code: `crates/starvizion/src/axis_receptor.rs` and `crates/starvizion/src/gra
 - **Nodes stay where they are put,** saved with the HoloFrame. One drag is one Undo. A Vizlet put in without a place, from a card or in the Vizlet Window tab, goes below the others.
 - **The tab** follows a new name, closes when its HoloFrame is deleted or undone away, and is open again after a restart.
 - **"+ New HoloFrame…" in the Vizlet Window tab** makes one with that Vizlet in it, and the user stays where they are.
+
+**How HoloFrames in the Library are built** (slice 31c; Krondor approved the picks, 2026-12-31)
+
+- **A saved HoloFrame has its own copies of its Vizlets.** Using it makes a new HoloFrame and new Vizlets each time, with a number if a name is taken. All of that is one Undo.
+- **Its card** is under the **Vizlets** filter with a HOLOFRAME tag, and shows the pictures of up to four of its Vizlets. **Delete…** asks first, as for a Vizlet.
+- **Using it:** in LIBRARY, a drop on HoloFrames or a click on its **+** adds it OFF. In EDITOR it opens in its own tab and is ON, as a Vizlet from the Library is.
+- **Where the windows open:** from a template or a file, they keep their arrangement and go as one to the top right, where new Vizlets open ([D90](#d90-a-new-vizlet-opens-at-the-top-right-with-an-outline)). If they do not fit on the screen together, each opens as a new Vizlet does. One the user saved keeps its places.
+- **Two templates:** **Streaming** (Streaming Chat, Stick Radar and Button Lights) and **Flight Deck** (Stick Radar, Throttle Bar and Button Lights). The mockup's Fuel Gauge needs game data.
+- **Export and import:** one `.svholoframe` file with the HoloFrame, all its Vizlets and their sounds ([D78](#d78-after-05-export-import-and-backups)). An imported one arrives OFF among the HoloFrames, and its Vizlets among the Vizlets.
+- **One out of a backup** takes the Vizlets the user still has, as they are now, and only the missing ones come back from the backup. If the HoloFrame itself is still there, the user gets a second one with a number, with the same Vizlets in it.
+- **If one of its Vizlets cannot be read at all,** saving or exporting is refused, and the message names that Vizlet.
 
 **Open, with our pick, for slice 31d**
 

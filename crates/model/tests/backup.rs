@@ -149,7 +149,7 @@ fn a_backup_has_all_the_user_made_and_the_sounds_used_but_no_templates() {
     fs::write(backups.sounds.join("unused.wav"), "unused").unwrap();
     let mut database = Database::open(&folder.database()).unwrap();
     let template = Template {
-        whole: whole.copy("A template"),
+        saved: Saved::Vizlet(Box::new(whole.copy("A template"))),
         description: String::new(),
     };
     database.replace_templates(3, &[template]).unwrap();

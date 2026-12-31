@@ -3,7 +3,6 @@
 //! What a saved thing holds is read by the autosave thread when it is needed, so what is asked for
 //! is done a moment later.
 
-use eframe::egui::vec2;
 use starvizion_model::{
     CortexId, GraphPosition, Item, ItemId, LoadedSaved, Part, ReadSaved, Saved, SavedCortex,
     SavedKind, SavedSummary, VizletId, WholeCortex, WholeVizlet, WindowSize,
@@ -36,8 +35,8 @@ pub(super) enum ForSaved {
 /// Where a copy goes.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Place {
-    /// Among the user's Vizlets, switched off and selected.
-    Vizlets,
+    /// Among the user's Vizlets or HoloFrames, switched off.
+    Mine,
     /// A tab of its own, its window on.
     Tab,
     /// A graph.
@@ -55,14 +54,9 @@ impl StarVizionApp {
             .user_library
             .free_name(SavedKind::Vizlet, &whole.vizlet.name);
         let copy = whole.copy(&taken);
-        let (new, window) = (copy.vizlet.id(), copy.vizlet.window.size);
-        if !self.add_saved(Saved::Vizlet(Box::new(copy))) {
-            return;
-        }
-        if let Some(picture) = self.runtime.picture(id) {
-            self.card_pictures.take(new, picture, window);
-        } else if let Ok(autosave) = &self.autosave {
-            self.card_pictures.copy(id, new, autosave);
+        let new = copy.vizlet.id();
+        if self.add_saved(Saved::Vizlet(Box::new(copy))) {
+            self.picture_for_copy(id, new);
         }
     }
 
@@ -175,7 +169,11 @@ impl StarVizionApp {
     pub(super) fn panel_action(&mut self, action: PanelAction) {
         match action {
             PanelAction::Use(card) if self.shell.view == View::Library => {
-                self.dropped_on(&card, Column::Vizlets);
+                let column = match card.kind {
+                    SavedKind::HoloFrame => Column::HoloFrames,
+                    _ => Column::Vizlets,
+                };
+                self.dropped_on(&card, column);
             }
             PanelAction::Use(card) => {
                 let middle = self.graph_editor.place_for_new();
@@ -189,21 +187,22 @@ impl StarVizionApp {
     }
 
     /// A card was dropped on a column of the LIBRARY, or its + clicked there, which is the same as
-    /// dropping it on Vizlets.
+    /// dropping it on Vizlets, or a HoloFrame on HoloFrames.
     pub(super) fn dropped_on(&mut self, card: &SavedSummary, column: Column) {
         if column.takes(card.kind) {
-            self.use_card(card.id, Place::Vizlets);
+            self.use_card(card.id, Place::Mine);
             return;
         }
         let goes = match card.kind {
             SavedKind::Vizlet => "Drop it on Vizlets. From there it can go into a HoloFrame.",
+            SavedKind::HoloFrame => "Drop it on HoloFrames.",
             _ => "It goes inside a Vizlet, in the EDITOR.",
         };
         let what = library_panel::what_it_is(card);
         self.library_panel.refuse(format!("{what} {goes}"));
     }
 
-    /// Uses a card in the EDITOR: a Vizlet opens in a tab, and a node goes to `at` on a graph,
+    /// Uses a card in the EDITOR: a Vizlet or a HoloFrame opens in a tab, and a node goes to `at` on a graph,
     /// `None` with no Vizlet open.
     pub(super) fn use_in_editor(
         &mut self,
@@ -211,7 +210,7 @@ impl StarVizionApp {
         at: Option<(VizletId, GraphPosition)>,
     ) {
         match (card.kind, at) {
-            (SavedKind::Vizlet, _) => self.use_card(card.id, Place::Tab),
+            (SavedKind::Vizlet | SavedKind::HoloFrame, _) => self.use_card(card.id, Place::Tab),
             (_, Some((vizlet, at))) => self.use_card(card.id, Place::Graph(vizlet, at)),
             (_, None) => {
                 let what = library_panel::what_it_is(card);
@@ -307,7 +306,7 @@ impl StarVizionApp {
     /// What something the database has for the Library is called: a thing of the user's, or a template.
     fn name_in_library(&self, id: ItemId) -> Option<String> {
         let saved = self.user_library.get(id).map(|saved| &saved.name);
-        let template = || Some(&self.library_panel.template_vizlet(id)?.name);
+        let template = || Some(&self.library_panel.whole_template(id)?.saved.name);
         saved.or_else(template).cloned()
     }
 
@@ -319,6 +318,7 @@ impl StarVizionApp {
             }
             ForSaved::Use(place) => match &saved {
                 Saved::Vizlet(whole) => self.use_vizlet(whole, place),
+                Saved::HoloFrame(whole) => self.use_holoframe(whole, place),
                 Saved::Cortex(cortex) => self.use_cortex(&cortex.whole, place),
                 Saved::Part(part) => self.use_part(part, place),
             },
@@ -336,9 +336,8 @@ impl StarVizionApp {
     fn use_vizlet(&mut self, whole: &WholeVizlet, place: Place) {
         let mut vizlet = self.library.add_copy(whole);
         let from = whole.vizlet.id().into();
-        if self.library_panel.template_vizlet(from).is_some() {
-            let size = vizlet.window.size;
-            vizlet.window.position = self.place_of_new_vizlet(vec2(size.width(), size.height()));
+        if self.library_panel.whole_template(from).is_some() {
+            vizlet.window.position = self.place_of_new_window(&vizlet.window);
             self.library.insert_vizlet(vizlet.clone());
         }
         tracing::info!(name = %vizlet.name, "Vizlet made from the Library");
@@ -397,9 +396,12 @@ impl StarVizionApp {
 
     /// Takes something out of the Library. No Vizlet is touched.
     fn remove_saved(&mut self, id: ItemId) {
+        let pictured = self.user_library.get(id).map(SavedSummary::pictured);
         self.user_library.remove(id);
         let autosave = self.autosave.as_ref().ok();
-        self.card_pictures.deleted(id, autosave);
+        for id in pictured.into_iter().flatten() {
+            self.card_pictures.deleted(id, autosave);
+        }
         if let Some(autosave) = autosave {
             autosave.delete(id);
         }
@@ -412,13 +414,17 @@ impl StarVizionApp {
             return;
         };
         let was_deleted = self.user_library.get(id).is_none();
-        self.user_library.insert(saved.summary());
+        let summary = saved.summary();
+        let pictured = summary.pictured();
+        self.user_library.insert(summary);
         let autosave = self.autosave.as_ref().ok();
         if let Some(autosave) = autosave {
             autosave.saved_changed(saved);
         }
         if was_deleted {
-            self.card_pictures.restored(id, autosave);
+            for id in pictured {
+                self.card_pictures.restored(id, autosave);
+            }
         }
     }
 }

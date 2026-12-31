@@ -13,6 +13,7 @@ mod holoframes;
 mod put_back;
 mod share;
 mod user_library;
+mod whole_holoframes;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -21,13 +22,15 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
-    self, Align, Color32, Key, Layout, Modifiers, RichText, Ui, Vec2, ViewportCommand, ViewportId,
+    self, Align, Color32, Key, Layout, Modifiers, Pos2, Rect, RichText, Ui, ViewportCommand,
+    ViewportId,
 };
 use egui_winit::winit::window::Window;
 use starvizion_input::InputThread;
 use starvizion_model::{
-    Autosave, Database, DatabaseError, DeviceIdentity, Item, ItemId, Library, Loaded, SaveStatus,
-    TurnedOnBy, UserLibrary, Vizlet, VizletId, WholeVizlet, WindowPosition,
+    Autosave, Database, DatabaseError, DeviceIdentity, HoloFrame, HoloFrameId, Item, ItemId,
+    Library, Loaded, SaveStatus, TurnedOnBy, UserLibrary, Vizlet, VizletId, WholeVizlet,
+    WindowPosition, WindowSettings,
 };
 use tracing::Level;
 
@@ -66,6 +69,7 @@ use crate::ui_layout::{Layout as UiLayout, LayoutFile, MainWindow, Placement};
 use crate::unplugged::{self, UnpluggedDevice};
 use crate::vizlet_windows::{VizletWindows, WindowAction};
 use user_library::ForSaved;
+use whole_holoframes::ForWhole;
 
 use crate::{editor_view, main_screen, new_vizlet_place, pin_names, templates, theme, ui_layout};
 
@@ -104,6 +108,8 @@ pub struct StarVizionApp {
     to_save: HashSet<VizletId>,
     /// To be exported once they are loaded.
     to_export: HashSet<VizletId>,
+    /// HoloFrames that something is to be done with once all their Vizlets are loaded.
+    to_gather: Vec<(HoloFrameId, ForWhole)>,
     /// To be deleted once they are loaded, so that Undo has all of them.
     to_delete: HashSet<VizletId>,
     history: History,
@@ -263,6 +269,7 @@ impl StarVizionApp {
             to_duplicate: HashSet::new(),
             to_save: HashSet::new(),
             to_export: HashSet::new(),
+            to_gather: Vec::new(),
             to_delete: HashSet::new(),
             history: History::default(),
             gestures: Gestures::default(),
@@ -327,7 +334,7 @@ impl StarVizionApp {
                 } = opened;
                 self.library = library;
                 self.user_library = saved;
-                self.library_panel.set_template_vizlets(templates);
+                self.library_panel.set_whole_templates(templates);
                 self.autosave = Ok(autosave);
                 self.backups.started(self.settings.settings().backups_kept);
                 self.windows.start_with(on);
@@ -404,6 +411,9 @@ impl StarVizionApp {
             self.vizlet_loaded(loaded);
         }
         self.take_saved();
+        self.take_gathered();
+        let to_gather = self.to_gather.iter();
+        let to_gather = to_gather.filter_map(|&(id, _)| self.library.holoframe(id));
         let in_use: HashSet<VizletId> = self
             .loaded_vizlets()
             .chain(self.to_open)
@@ -411,6 +421,7 @@ impl StarVizionApp {
             .chain(self.to_duplicate.iter().copied())
             .chain(self.to_save.iter().copied())
             .chain(self.to_export.iter().copied())
+            .chain(to_gather.flat_map(HoloFrame::vizlets))
             .chain(self.to_delete.iter().copied())
             .collect();
         self.asked.retain(|id| in_use.contains(id));
@@ -737,7 +748,8 @@ impl StarVizionApp {
 
     /// Makes a new Vizlet and opens it in the Editor, its window on.
     fn create_vizlet(&mut self) {
-        let at = self.place_of_new_vizlet(new_vizlet_place::NEW_SIZE);
+        let new = Rect::from_min_size(Pos2::ZERO, new_vizlet_place::NEW_SIZE);
+        let at = self.places_of_new_windows(&[new])[0];
         let created = self.graph_editor.create_vizlet(&mut self.library, at);
         let id = created.id();
         self.library_changed(vec![Item::Vizlet(created)], By::User);
@@ -745,9 +757,14 @@ impl StarVizionApp {
         self.windows.set_shown(id, true);
     }
 
-    /// Where the window of a new Vizlet, `size` large, opens: at the top right of the main monitor, clear of the
-    /// new ones that are still there (D90).
-    fn place_of_new_vizlet(&self, size: Vec2) -> WindowPosition {
+    /// Where the window of a new Vizlet opens: at the top right of the main monitor, clear of the new ones that are
+    /// still there (D90).
+    fn place_of_new_window(&self, window: &WindowSettings) -> WindowPosition {
+        self.places_of_new_windows(&[new_vizlet_place::area(window)])[0]
+    }
+
+    /// The same for each of `windows`, which stay as they stand to each other if they fit there (D113).
+    fn places_of_new_windows(&self, windows: &[Rect]) -> Vec<WindowPosition> {
         let window = self.main_window_link.upgrade();
         let screen = window.and_then(|window| main_screen::free_area(&window));
         let shown = self.windows.shown().iter();
@@ -755,7 +772,7 @@ impl StarVizionApp {
             let window = &self.library.vizlet(id)?.window;
             Some(new_vizlet_place::area(window))
         });
-        new_vizlet_place::place(screen, size, &taken.collect::<Vec<_>>())
+        new_vizlet_place::place_together(screen, windows, &taken.collect::<Vec<_>>())
     }
 
     /// Makes another Vizlet like this one, now or as soon as it is loaded: with its picture,
@@ -766,11 +783,18 @@ impl StarVizionApp {
             return;
         };
         tracing::info!(name = %copy.name, "Vizlet duplicated");
-        let (new, window) = (copy.id(), copy.window.size);
+        let new = copy.id();
         self.library_changed(vec![Item::Vizlet(copy)], By::User);
         self.library_view.select(new);
-        if let Some(picture) = self.runtime.picture(id) {
-            self.card_pictures.take(new, picture, window);
+        self.picture_for_copy(id, new);
+    }
+
+    /// Gives `new`, a copy just made of the loaded Vizlet `id`, a picture of what that one draws now, or the one on
+    /// its card if it is off.
+    fn picture_for_copy(&mut self, id: VizletId, new: VizletId) {
+        let picture = self.runtime.picture(id);
+        if let (Some(picture), Some(vizlet)) = (picture, self.library.vizlet(id)) {
+            self.card_pictures.take(new, picture, vizlet.window.size);
         } else if let Ok(autosave) = &self.autosave {
             self.card_pictures.copy(id, new, autosave);
         }
@@ -811,11 +835,13 @@ impl StarVizionApp {
 
     /// Gives each template whose card is in view and has no picture its first one, of what it draws with examples.
     fn take_template_pictures(&mut self) {
-        for template in self.library_panel.template_vizlets() {
-            if self.card_pictures.is_blank(template.id)
-                && let Some((picture, window)) = templates::picture(&template.name)
-            {
-                self.card_pictures.take(template.id, &picture, window);
+        for template in self.library_panel.whole_templates() {
+            for (place, id) in template.saved.pictured().into_iter().enumerate() {
+                if self.card_pictures.is_blank(id)
+                    && let Some((picture, window)) = templates::picture(&template.saved, place)
+                {
+                    self.card_pictures.take(id, &picture, window);
+                }
             }
         }
     }
@@ -2094,8 +2120,8 @@ mod tests {
         assert!(!bench.has_text("···"), "a template has no menu");
         let gauge = |app: &StarVizionApp| {
             let mut templates = app.library_panel.template_vizlets().iter();
-            let gauge = templates.find(|template| template.name == "Throttle Gauge");
-            gauge.unwrap().id
+            let gauge = templates.find(|template| template.saved.name == "Throttle Gauge");
+            gauge.unwrap().saved.id
         };
         let id = gauge(&bench.app);
         let mut frames = 0..1000;
@@ -2115,7 +2141,7 @@ mod tests {
         let window = &bench.app.library.vizlet(new).unwrap().window;
         assert_eq!(
             window.position,
-            new_vizlet_place::place(None, Vec2::ZERO, &[]),
+            new_vizlet_place::place(None, egui::Vec2::ZERO, &[]),
             "where a new Vizlet opens"
         );
         assert!(window.outline);
@@ -2142,7 +2168,7 @@ mod tests {
         );
         let ids: Vec<ItemId> = {
             let templates = bench.app.library_panel.template_vizlets().iter();
-            templates.map(|template| template.id).collect()
+            templates.map(|template| template.saved.id).collect()
         };
         assert_eq!(ids.len(), 10);
         bench.until(|app| !ids.iter().any(|&id| app.card_pictures.is_blank(id)));
@@ -2222,9 +2248,12 @@ mod tests {
     fn templates_of_another_number_are_replaced_at_start_and_the_same_are_left() {
         let (mut bench, id) = Bench::with_a_saved_vizlet("template-numbers");
         let saved = bench.app.user_library.saved().to_vec();
-        let templates = |bench: &Bench| bench.app.library_panel.template_vizlets().to_vec();
+        let templates = |bench: &Bench| -> Vec<TemplateSummary> {
+            let templates = bench.app.library_panel.whole_templates();
+            templates.cloned().collect()
+        };
         let first = templates(&bench);
-        assert_eq!(first.len(), 10);
+        assert_eq!(first.len(), 12);
         bench.restart();
         assert_eq!(templates(&bench), first);
 
@@ -2236,7 +2265,7 @@ mod tests {
         bench.frame(Vec::new());
 
         let names = |templates: &[TemplateSummary]| -> Vec<String> {
-            let names = templates.iter().map(|template| template.name.clone());
+            let names = templates.iter().map(|template| template.saved.name.clone());
             names.collect()
         };
         assert_eq!(names(&templates(&bench)), names(&first));
@@ -3334,9 +3363,12 @@ mod tests {
         bench.open_own_backup();
         bench.click("Put everything back…");
         assert!(bench.has_text("Undo cannot take this back."));
+        bench.settle();
         bench.click("Cancel");
         assert_eq!(bench.name(id).as_deref(), Some("After"));
+        bench.settle();
         bench.click("Put everything back…");
+        bench.settle();
         let said = bench.put_back("Put everything back");
         assert_eq!(said, Ok("Everything in the backup is back.".to_owned()));
 
@@ -4465,7 +4497,7 @@ mod tests {
         let saved = Saved::Part(Box::new(part));
         files.export(&saved, &dot).unwrap();
         let radar = folder.join("Radar.svvizlet");
-        let template = templates::all().into_iter();
+        let template = templates::vizlets().into_iter();
         let mut radars = template.filter(|template| template.whole.vizlet.name == "Stick Radar");
         let whole = radars.next().unwrap().whole;
         let saved = Saved::Vizlet(Box::new(whole));

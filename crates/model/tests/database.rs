@@ -19,7 +19,7 @@ use starvizion_model::{
     NodeId, NodeKind, OutlineAlign, OutlineStyle, PRESETS, Part, PartCounts, PinId, PluginNode,
     Port, Preset, Rgba, RowInput, Saved, SavedCortex, SavedKind, SavedPlugin, Section, SignalKind,
     SignalNaming, Size, Slots, SoundFile, StopAt, SwitchedOn, Synapse, Template, TurnedOnBy, Units,
-    ValueType, VizletId, WholeVizlet, list_options,
+    ValueType, VizletId, WholeHoloFrame, WholeVizlet, list_options,
 };
 
 /// Saved only when the Autosave stops.
@@ -624,6 +624,10 @@ fn a_database_from_a_newer_starvizion_is_refused_and_left_as_it_is() {
 /// Takes back what the scripts that brought HoloFrames, gave Text its direction and a Synapse its size and place,
 /// and that took the NeuroNodes away, did to the tables.
 const BEFORE_NO_NEURONODES: &str = "
+    DROP INDEX items_by_inside;
+    ALTER TABLE items DROP COLUMN inside;
+    ALTER TABLE items DROP COLUMN name_inside;
+    DELETE FROM upgrades WHERE name = '0042__inside_a_holoframe';
     DELETE FROM upgrades WHERE name = '0041__holoframe_places';
     DROP TABLE holoframe_vizlets;
     DROP TABLE holoframes;
@@ -2141,7 +2145,23 @@ fn one_of_each(whole: &WholeVizlet) -> Vec<Saved> {
     let mut each = vec![Saved::Vizlet(Box::new(copy))];
     each.extend(parts);
     each.push(Saved::Cortex(Box::new(everything_in_a_cortex(whole))));
+    each.push(holoframe_of("Racing", whole));
     each
+}
+
+/// A HoloFrame with two Vizlets of its own that are like `whole` and have one name, each node moved.
+fn holoframe_of(name: &str, whole: &WholeVizlet) -> Saved {
+    let vizlets = [(); 2].map(|()| whole.copy(&whole.vizlet.name));
+    let mut holoframe = HoloFrame::new(name);
+    let at = |x| GraphPosition { x, y: -7.5 };
+    holoframe.move_node(HoloFrameNode::HoloFrame, at(1.0));
+    for (x, vizlet) in [400.0, 300.0].into_iter().zip(&vizlets) {
+        holoframe.put_in_at(vizlet.vizlet.id(), at(x));
+    }
+    Saved::HoloFrame(Box::new(WholeHoloFrame {
+        holoframe,
+        vizlets: vizlets.into(),
+    }))
 }
 
 /// A Cortex with every node of `whole`.
@@ -2185,7 +2205,8 @@ fn what_is_in_the_user_library_reads_back_and_is_none_of_the_users_vizlets() {
     assert_eq!(mine.len(), 1);
     assert_eq!(mine[0].id, vizlet.vizlet.id());
     let kinds: HashSet<SavedKind> = database.saved().unwrap().iter().map(|s| s.kind).collect();
-    assert_eq!(kinds.len(), 6);
+    assert_eq!(kinds.len(), 7);
+    assert_eq!(database.holoframes().unwrap(), [], "none of the user's");
     let summaries = database.saved().unwrap();
     let cortex = summaries.iter().find(|s| s.kind == SavedKind::Cortex);
     let cortex = cortex.unwrap();
@@ -2203,6 +2224,9 @@ fn what_is_in_the_user_library_reads_back_and_is_none_of_the_users_vizlets() {
         synapses: 1,
     };
     assert_eq!(cortex.parts, expected);
+    let holoframe = summaries.iter().find(|s| s.kind == SavedKind::HoloFrame);
+    assert_eq!(*holoframe.unwrap(), library[6].summary());
+    assert_eq!(holoframe.unwrap().vizlets.len(), 2);
     drop(database);
     for saved in &library {
         assert_eq!(saved_as(path, saved), *saved);
@@ -2217,6 +2241,10 @@ fn what_is_in_the_user_library_reads_back_and_is_none_of_the_users_vizlets() {
     change(path, |autosave| autosave.saved_changed(cortex.clone()));
     assert_eq!(saved_as(path, cortex), *cortex);
     assert_eq!(saved_as(path, cortex).name(), "Another Cortex");
+    let holoframe = &mut library[6];
+    holoframe.set_name("Another HoloFrame");
+    change(path, |autosave| autosave.saved_changed(holoframe.clone()));
+    assert_eq!(saved_as(path, holoframe), *holoframe);
     assert_eq!(read(path, &vizlet), vizlet);
 }
 
@@ -2235,7 +2263,7 @@ fn deleting_in_the_user_library_leaves_the_vizlet_and_the_other_way_round() {
 
     change(path, |autosave| autosave.delete(library[0].id()));
     assert_eq!(read(path, &vizlet), vizlet);
-    assert_eq!(Database::open(path).unwrap().saved().unwrap().len(), 5);
+    assert_eq!(Database::open(path).unwrap().saved().unwrap().len(), 6);
 
     change(path, |autosave| autosave.delete(vizlet.vizlet.id()));
     for saved in &library[1..] {
@@ -2249,7 +2277,16 @@ fn deleting_in_the_user_library_leaves_the_vizlet_and_the_other_way_round() {
     });
     let connection = Connection::open(path).unwrap();
     let tables = [
-        "items", "nodes", "wires", "engrams", "synapses", "kineses", "glias", "cortexes",
+        "items",
+        "nodes",
+        "wires",
+        "engrams",
+        "synapses",
+        "kineses",
+        "glias",
+        "cortexes",
+        "holoframes",
+        "holoframe_vizlets",
     ];
     let plugin_tables = [
         "plugin_nodes",
@@ -2290,6 +2327,46 @@ fn a_node_of_a_saved_cortex_that_cannot_be_read_is_left_out_and_kept_when_it_is_
 }
 
 #[test]
+fn what_cannot_be_read_in_a_saved_holoframe_is_said_with_its_vizlets_name_and_kept() {
+    let folder = TempFolder::new();
+    let path = &folder.database();
+    let saved = holoframe_of("Racing", &StickDot::new().whole());
+    change(path, |autosave| autosave.saved_changed(saved.clone()));
+    let first = saved.summary().vizlets[0].to_string();
+    let connection = Connection::open(path).unwrap();
+    let shape = |shape: &str| {
+        let query = "UPDATE engrams SET shape = ?2 WHERE item_id = ?1";
+        assert_eq!(connection.execute(query, [&first, shape]).unwrap(), 1);
+    };
+    shape("hypercube");
+
+    let mut database = Database::open(path).unwrap();
+    let read = database.read_saved(saved.id()).unwrap();
+    let [problem] = read.problems.as_slice() else {
+        panic!("{:?}", read.problems);
+    };
+    assert!(
+        problem.starts_with("in \"Stick\", \"Orange Bar\""),
+        "{problem}"
+    );
+    let mut renamed = read.saved;
+    renamed.set_name("Renamed");
+    let autosave = Autosave::start(database, AT_THE_END, |_| {}).unwrap();
+    autosave.saved_changed(renamed);
+    drop(autosave);
+    shape("rectangle");
+    let mut expected = saved.clone();
+    expected.set_name("Renamed");
+    assert_eq!(saved_as(path, &saved), expected);
+
+    let query = "UPDATE items SET created_at = 'later' WHERE id = ?1";
+    connection.execute(query, [&first]).unwrap();
+    let refused = Database::open(path).unwrap().read_saved(saved.id());
+    let refused = refused.unwrap_err().to_string();
+    assert!(refused.contains("its Vizlet \"Stick\""), "{refused}");
+}
+
+#[test]
 fn two_saved_things_can_take_each_others_names() {
     let folder = TempFolder::new();
     let path = &folder.database();
@@ -2313,14 +2390,14 @@ fn two_saved_things_can_take_each_others_names() {
 /// `whole` as a template called `name`.
 fn template(whole: &WholeVizlet, name: &str) -> Template {
     Template {
-        whole: whole.copy(name),
+        saved: Saved::Vizlet(Box::new(whole.copy(name))),
         description: format!("{name} needs a stick."),
     }
 }
 
 fn template_names(database: &Database) -> Vec<String> {
     let templates = database.templates().unwrap().into_iter();
-    templates.map(|template| template.name).collect()
+    templates.map(|template| template.saved.name).collect()
 }
 
 /// Slice 29: "Vizlets of the user are never changed when the templates are added or replaced."
@@ -2347,20 +2424,33 @@ fn replacing_the_templates_changes_nothing_of_the_users() {
     database.replace_templates(1, &first).unwrap();
     assert_eq!(database.templates().unwrap().len(), 2);
 
-    let second = [template(&vizlet, "Coming"), template(&vizlet, name)];
+    // WHY: its Vizlets have the name of another template.
+    let holoframe = Template {
+        saved: holoframe_of("Together", &vizlet),
+        description: "Two sticks.".to_owned(),
+    };
+    let second = [
+        template(&vizlet, "Coming"),
+        template(&vizlet, name),
+        holoframe,
+    ];
     database.replace_templates(2, &second).unwrap();
 
     assert_eq!(database.templates_number().unwrap(), 2);
-    assert_eq!(template_names(&database), ["Coming", name.as_str()]);
+    assert_eq!(
+        template_names(&database),
+        ["Coming", name.as_str(), "Together"]
+    );
+    let summary = &database.templates().unwrap()[2];
+    assert_eq!(summary.saved, second[2].saved.summary());
     let summary = &database.templates().unwrap()[0];
     assert_eq!(summary.description, "Coming needs a stick.");
-    for Template { whole, .. } in &second {
-        let read = database.read_saved(whole.vizlet.id().into()).unwrap();
+    for Template { saved, .. } in &second {
+        let read = database.read_saved(saved.id()).unwrap();
         assert_eq!(read.problems, [""; 0]);
-        assert_eq!(read.saved, Saved::Vizlet(Box::new(whole.clone())));
+        assert_eq!(read.saved, *saved);
     }
-    let gone = first[1].whole.vizlet.id();
-    assert!(database.read_saved(gone.into()).is_err());
+    assert!(database.read_saved(first[1].saved.id()).is_err());
     assert_eq!(database.summaries().unwrap().len(), 1);
     assert_eq!(database.saved().unwrap().len(), library.len());
     assert_eq!(database.switched_on().unwrap(), on_by_the_user(id));

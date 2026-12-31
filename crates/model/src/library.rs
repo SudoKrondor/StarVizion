@@ -8,7 +8,8 @@ use jiff::Timestamp;
 
 use crate::{
     Engram, EngramId, Glia, GliaId, HoloFrame, HoloFrameId, Kinesis, KinesisId, NameError, Node,
-    NodeKind, Part, SavedPlugin, Synapse, SynapseId, Vizlet, VizletId, checked_name, free_name,
+    NodeKind, Part, SavedPlugin, Synapse, SynapseId, Vizlet, VizletId, WholeHoloFrame,
+    checked_name, free_name,
 };
 
 /// Every Vizlet and HoloFrame there is, and everything the graphs of the loaded ones can refer to. Nothing here
@@ -409,8 +410,42 @@ impl Library {
 
     /// An empty HoloFrame that is not here yet, called `base` or with the next number that is free.
     pub fn new_holoframe(&self, base: &str) -> HoloFrame {
+        HoloFrame::new(&self.free_name_of_holoframe(base))
+    }
+
+    /// `old`, out of a backup (D78), as it can be added without changing one that is here: as itself if it was
+    /// deleted, else as another one. A name that is taken gets a number.
+    pub fn holoframe_as_new(&self, mut old: HoloFrame) -> HoloFrame {
+        old.name = self.free_name_of_holoframe(&old.name);
+        if self.holoframes.contains_key(&old.id) {
+            old.id = HoloFrameId::generate();
+        }
+        old
+    }
+
+    /// A HoloFrame with a copy of every Vizlet in it, to be saved or exported; `None` if one of them is not loaded.
+    pub fn whole_holoframe(&self, id: HoloFrameId) -> Option<WholeHoloFrame> {
+        let holoframe = self.holoframe(id)?.clone();
+        let vizlets = holoframe.vizlets().map(|vizlet| self.whole_vizlet(vizlet));
+        Some(WholeHoloFrame {
+            vizlets: vizlets.collect::<Option<_>>()?,
+            holoframe,
+        })
+    }
+
+    /// Adds copies of the Vizlets in `whole`. Returns them with the copy of the HoloFrame they are in, which is not
+    /// here yet. Each is called as it is or with the next number that is free.
+    pub fn add_vizlets_of(&mut self, whole: &WholeHoloFrame) -> (HoloFrame, Vec<Vizlet>) {
+        let copy = whole.copy(&self.free_name_of_holoframe(&whole.holoframe.name));
+        // WHY: a copy's ids are new, so each goes in as itself.
+        let vizlets = copy.vizlets.into_iter();
+        let vizlets = vizlets.map(|vizlet| self.add_old(vizlet)).collect();
+        (copy.holoframe, vizlets)
+    }
+
+    fn free_name_of_holoframe(&self, base: &str) -> String {
         let taken: Vec<String> = self.holoframes().map(|other| other.name.clone()).collect();
-        HoloFrame::new(&free_name(base, &taken))
+        free_name(base, &taken)
     }
 
     /// The name `typed` gives `holoframe`, or `None` if that is its name already.
@@ -494,6 +529,34 @@ mod tests {
         assert_eq!(named(" "), Err(NameError::Blank));
         let taken = NameError::Taken("Racing 2".to_owned());
         assert_eq!(named("Racing 2"), Err(taken));
+    }
+
+    #[test]
+    fn a_holoframe_used_twice_makes_vizlets_of_its_own_each_time() {
+        let mut library = Library::default();
+        let (stick, throttle) = (vizlet("Stick"), vizlet("Throttle"));
+        let mut racing = HoloFrame::new("Racing");
+        for one in [&stick, &throttle] {
+            racing.put_in(one.id());
+        }
+        library.insert_vizlet(stick.clone());
+        library.insert_holoframe(racing.clone());
+        assert_eq!(library.whole_holoframe(racing.id()), None, "one is missing");
+        library.insert_vizlet(throttle);
+        let whole = library.whole_holoframe(racing.id()).unwrap();
+
+        for number in [2, 3] {
+            let (holoframe, vizlets) = library.add_vizlets_of(&whole);
+
+            assert_eq!(holoframe.name, format!("Racing {number}"));
+            let names = vizlets.iter().map(|vizlet| vizlet.name.clone());
+            assert!(names.eq([format!("Stick {number}"), format!("Throttle {number}")]));
+            assert!(holoframe.vizlets().eq(vizlets.iter().map(Vizlet::id)));
+            assert!(library.holoframe(holoframe.id()).is_none(), "not here yet");
+            library.insert_holoframe(holoframe);
+        }
+        assert_eq!(library.vizlet_names().count(), 6);
+        assert_eq!(library.vizlet(stick.id()), Some(&stick));
     }
 
     #[test]

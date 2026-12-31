@@ -189,13 +189,22 @@ impl History {
             Way::Undo => self.undo.back(),
             Way::Redo => self.redo.last(),
         }?;
-        // WHY: a Vizlet first, as deleting one also takes it out of its HoloFrames.
+        let holoframe = |holoframe: &HoloFrame| format!("the HoloFrame \"{}\"", holoframe.name);
+        // WHY: a HoloFrame from the Library or a file is made with its Vizlets, and is what the user asked for.
+        let mut made = step.holoframes.iter();
+        if let Some(made) = made.find_map(|change| match (&change.before, &change.after) {
+            (None, Some(made)) => Some(made),
+            _ => None,
+        }) {
+            return Some(holoframe(made));
+        }
+        // WHY: then a Vizlet, as deleting one also takes it out of its HoloFrames.
         Some(if let Some(whole) = named(&step.vizlets) {
             format!("\"{}\"", whole.vizlet.name)
         } else if let Some(saved) = named(&step.saved) {
             format!("\"{}\" in the Library", saved.name())
-        } else if let Some(holoframe) = named(&step.holoframes) {
-            format!("the HoloFrame \"{}\"", holoframe.name)
+        } else if let Some(changed) = named(&step.holoframes) {
+            holoframe(changed)
         } else {
             "the names of devices".to_owned()
         })
@@ -470,6 +479,28 @@ mod tests {
         assert!(bench.is_over(Way::Redo));
         assert_eq!(bench.go(Way::Undo).unwrap(), "A");
         assert_eq!(bench.whole.vizlet.author, "by itself");
+    }
+
+    #[test]
+    fn a_step_that_made_a_holoframe_with_its_vizlets_is_named_after_it() {
+        let mut bench = Bench::new();
+        let next = |bench: &Bench| bench.history.next(Way::Undo).unwrap();
+        bench.gestures.single();
+        bench.name("Stick 2");
+        let racing = HoloFrame::new("Racing");
+        let gesture = bench.gestures.now();
+        let made = Some(racing.clone());
+        bench.history.holoframe_changed(None, made, gesture);
+        assert_eq!(next(&bench), "the HoloFrame \"Racing\"");
+
+        // One that a deleted Vizlet was taken out of is not what the step is about.
+        bench.gestures.single();
+        bench.name("Stick 3");
+        let mut without = racing.clone();
+        without.put_in(bench.id());
+        let gesture = bench.gestures.now();
+        (bench.history).holoframe_changed(Some(racing), Some(without), gesture);
+        assert_eq!(next(&bench), "\"Stick 3\"");
     }
 
     #[test]

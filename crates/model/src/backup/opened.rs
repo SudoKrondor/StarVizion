@@ -13,7 +13,8 @@ use zip::ZipArchive;
 use super::{Backups, FORMAT};
 use crate::archive::{self, ABOUT, ArchiveError, OwnFolder, failed, not_read, of_the_file};
 use crate::{
-    Database, DeviceNaming, ItemId, Saved, SavedSummary, SoundFile, VizletSummary, add_sound,
+    Database, DeviceNaming, HoloFrame, HoloFrameId, ItemId, Saved, SavedSummary, SoundFile,
+    VizletId, VizletSummary, add_sound,
 };
 
 /// A thousand times what a full database has, so a damaged zip does not fill the disk.
@@ -34,6 +35,7 @@ pub struct OpenedBackup {
 #[derive(Debug, Clone, PartialEq)]
 pub struct BackupContents {
     pub vizlets: Vec<VizletSummary>,
+    pub holoframes: Vec<HoloFrame>,
     /// What is in the User Library.
     pub saved: Vec<SavedSummary>,
     /// The devices with their names, also those the user gave none.
@@ -46,10 +48,18 @@ pub struct BackupContents {
 #[derive(Debug, Clone, PartialEq)]
 pub struct TakenItem {
     pub saved: Saved,
-    /// The picture on its card, a PNG.
-    pub picture: Option<Vec<u8>>,
+    /// The pictures on its card, PNGs: one for each of [`SavedSummary::pictured`], `None` for one without.
+    pub pictures: Vec<Option<Vec<u8>>>,
     /// A line for each node that could not be read, and for each sound that is not in the backup.
     pub problems: Vec<String>,
+}
+
+/// One of the user's HoloFrames out of a backup.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TakenHoloFrame {
+    pub holoframe: HoloFrame,
+    /// Those of its Vizlets that were asked for.
+    pub vizlets: Vec<TakenItem>,
 }
 
 /// The database of a backup, up to date and not in use, for [`Database::replace`]. Dropping it removes what is left
@@ -102,6 +112,7 @@ impl OpenedBackup {
         let (devices, problems) = self.database.device_names().map_err(of_the_file)?;
         Ok(BackupContents {
             vizlets: self.database.summaries().map_err(of_the_file)?,
+            holoframes: self.database.holoframes().map_err(of_the_file)?,
             saved: self.database.saved().map_err(of_the_file)?,
             devices,
             problems,
@@ -121,7 +132,9 @@ impl OpenedBackup {
     ) -> Result<TakenItem, ArchiveError> {
         let id = id.into();
         let read = self.database.read_saved(id).map_err(of_the_file)?;
-        let picture = self.database.picture(id).map_err(of_the_file)?;
+        let pictured = read.saved.summary().pictured();
+        let pictures = pictured.into_iter().map(|id| self.database.picture(id));
+        let pictures = pictures.collect::<Result<_, _>>().map_err(of_the_file)?;
         let (mut saved, mut problems) = (read.saved, read.problems);
         for engram in saved.engrams_mut() {
             let Some(file) = engram.sound_file().cloned() else {
@@ -134,9 +147,28 @@ impl OpenedBackup {
         }
         Ok(TakenItem {
             saved,
-            picture,
+            pictures,
             problems,
         })
+    }
+
+    /// Reads one of the user's HoloFrames, and those of its Vizlets that are in `vizlets` as [`OpenedBackup::take`]
+    /// does.
+    ///
+    /// # Errors
+    ///
+    /// If it is not in the backup, or one of `vizlets` cannot be taken.
+    pub fn take_holoframe(
+        &mut self,
+        id: HoloFrameId,
+        vizlets: &[VizletId],
+        sounds: &Path,
+    ) -> Result<TakenHoloFrame, ArchiveError> {
+        let holoframe = self.database.holoframe(id).map_err(of_the_file)?;
+        let in_it = holoframe.vizlets().filter(|id| vizlets.contains(id));
+        let taken = in_it.map(|id| self.take(id, sounds));
+        let vizlets = taken.collect::<Result<_, _>>()?;
+        Ok(TakenHoloFrame { holoframe, vizlets })
     }
 
     /// Puts every sound used into the folder `sounds`, as [`OpenedBackup::take`] does, and closes the database.

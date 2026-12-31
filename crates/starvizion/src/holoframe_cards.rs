@@ -34,6 +34,12 @@ pub enum HoloFrameAction {
     Open(HoloFrameId),
     /// Open a Vizlet in it in the Vizlet Editor.
     OpenVizlet(VizletId),
+    /// Save a copy of it to the Library, with all its Vizlets.
+    Save(HoloFrameId),
+    /// Export it to a file, with all its Vizlets.
+    Export(HoloFrameId),
+    /// Ask for files to import.
+    Import,
 }
 
 /// One of the user's Vizlets while its card is dragged.
@@ -58,8 +64,10 @@ const CHIP_PADDING: f32 = 8.0;
 #[derive(Default)]
 pub struct HoloFrameCards {
     renaming: Option<Renaming<HoloFrameId>>,
-    /// Why a name was refused, until dismissed or the next "Rename…".
+    /// Why a name or a file was refused, until dismissed or the next "Rename…".
     refused: Option<String>,
+    /// What was exported, imported or put back last, until dismissed.
+    done: Option<String>,
     /// The HoloFrame the user is asked about deleting.
     deleting: Option<HoloFrameId>,
     /// One just made, to be scrolled into view.
@@ -72,6 +80,24 @@ impl HoloFrameCards {
         self.just_made = Some(id);
     }
 
+    /// Says above the HoloFrames that something was done, in place of what was said there.
+    pub fn say_done(&mut self, message: String) {
+        self.refused = None;
+        self.done = Some(message);
+    }
+
+    /// Takes that away: something was undone.
+    pub fn forget_done(&mut self) {
+        self.done = None;
+    }
+
+    /// Says above the HoloFrames why something was not done.
+    pub fn refuse(&mut self, message: String) {
+        tracing::warn!("{message}");
+        self.done = None;
+        self.refused = Some(message);
+    }
+
     pub fn show(
         &mut self,
         ui: &mut Ui,
@@ -79,9 +105,19 @@ impl HoloFrameCards {
         on: &SwitchedOn,
     ) -> Option<HoloFrameAction> {
         let mut action = self.ask_about_deleting(ui, library, on);
-        let size = vec2(ui.available_width(), NEW_BUTTON);
-        let new = egui::Button::new("+ New HoloFrame (or drop a Vizlet here)");
-        let button = ui.add_sized(size, new);
+        // WHY: from the right, so the button to drop on has all the width that is left.
+        let row = vec2(ui.available_width(), NEW_BUTTON);
+        let layout = egui::Layout::right_to_left(Align::Center);
+        let buttons = ui.allocate_ui_with_layout(row, layout, |ui| {
+            let import = card::import_button(ui);
+            let new = egui::Button::new("+ New HoloFrame (or drop a Vizlet here)").wrap();
+            let new = ui.add_sized(vec2(ui.available_width(), NEW_BUTTON), new);
+            (import, new)
+        });
+        let (import, button) = buttons.inner;
+        if import {
+            action = Some(HoloFrameAction::Import);
+        }
         if button.clicked() {
             action = Some(HoloFrameAction::New(None));
         }
@@ -89,6 +125,7 @@ impl HoloFrameCards {
             action = Some(HoloFrameAction::New(Some(vizlet)));
         }
         card::refusal(ui, &mut self.refused);
+        card::done(ui, &mut self.done);
         ui.add_space(4.0);
         let mut holoframes: Vec<&HoloFrame> = library.holoframes().collect();
         if holoframes.is_empty() {
@@ -167,7 +204,7 @@ impl HoloFrameCards {
         let typed = card::name(ui, strip, (id, &holoframe.name), &mut self.renaming);
         match typed.map(|typed| library.new_name_of_holoframe(holoframe, &typed)) {
             Some(Ok(new)) => action = new.map(|new| HoloFrameAction::Rename(id, new)).or(action),
-            Some(Err(error)) => self.refused = Some(error.to_string()),
+            Some(Err(error)) => self.refuse(error.to_string()),
             None => {}
         }
         let layout = egui::Layout::right_to_left(Align::Center);
@@ -180,6 +217,12 @@ impl HoloFrameCards {
             if ui.button("Rename…").clicked() {
                 self.refused = None;
                 self.renaming = Some(Renaming::new(id, &holoframe.name));
+            }
+            if ui.button("Save to Library").clicked() {
+                action = Some(HoloFrameAction::Save(id));
+            }
+            if ui.button("Export…").clicked() {
+                action = Some(HoloFrameAction::Export(id));
             }
             if ui.button("Delete…").clicked() {
                 self.deleting = Some(id);

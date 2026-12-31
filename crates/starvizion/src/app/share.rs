@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use eframe::egui::{self, Align2, FontId, Id, LayerId, Order, StrokeKind, vec2};
+use eframe::egui::{self, Align2, FontId, Id, LayerId, Order, StrokeKind};
 use starvizion_model::{ImportedItem, Item, Part, Saved, SavedKind, VizletId, WholeVizlet};
 
 use super::put_back::said_of;
@@ -71,24 +71,30 @@ impl StarVizionApp {
             return self.say_shared(place, Err(why));
         }
         let (mut done, mut refused) = (Vec::new(), Vec::new());
-        let mut has_vizlet = false;
+        let mut goes_to = None;
         for (file, item) in files {
             // WHY: asked for a while ago, so not part of what the user is doing now; and each is a step of its own.
             self.gestures.single();
             match item {
                 Ok(item) => {
-                    has_vizlet |= item.saved.kind() == SavedKind::Vizlet;
+                    goes_to = match item.saved.kind() {
+                        SavedKind::HoloFrame => Some(Place::HoloFrames),
+                        SavedKind::Vizlet => goes_to.or(Some(Place::Vizlets)),
+                        _ => goes_to,
+                    };
                     done.push(self.imported(item));
                 }
                 Err(why) => refused.push(format!("{file} was not imported: {why}.")),
             }
         }
-        let place = if has_vizlet && self.shell.view == View::Editor {
-            // WHY: so the user sees that it is there, and where.
-            self.shell.view = View::Library;
-            Place::Vizlets
-        } else {
-            place
+        let place = match (goes_to, self.shell.view, place) {
+            (Some(goes_to), View::Editor, _) => {
+                // WHY: so the user sees that it is there, and where.
+                self.shell.view = View::Library;
+                goes_to
+            }
+            (Some(goes_to), View::Library, Place::Window) => goes_to,
+            _ => place,
         };
         let said = if refused.is_empty() {
             Ok(done.join(" "))
@@ -104,8 +110,10 @@ impl StarVizionApp {
             mut saved,
             problems,
         } = item;
-        if let Saved::Vizlet(whole) = saved {
-            return self.imported_vizlet(&whole, &problems);
+        match &saved {
+            Saved::Vizlet(whole) => return self.imported_vizlet(whole, &problems),
+            Saved::HoloFrame(whole) => return self.imported_holoframe(whole, &problems),
+            Saved::Cortex(_) | Saved::Part(_) => {}
         }
         let name = (self.user_library).free_name(saved.kind(), saved.name());
         saved.set_name(&name);
@@ -123,7 +131,7 @@ impl StarVizionApp {
                         self.card_pictures.take_engram(id, engram);
                     }
                 }
-                Saved::Vizlet(_) => {}
+                Saved::Vizlet(_) | Saved::HoloFrame(_) => {}
             }
         }
         said_of(&format!("\"{name}\" is in the Library"), &problems)
@@ -133,8 +141,7 @@ impl StarVizionApp {
     /// nothing on another computer.
     fn imported_vizlet(&mut self, whole: &WholeVizlet, problems: &[String]) -> String {
         let mut vizlet = self.library.add_copy(whole);
-        let size = vizlet.window.size;
-        vizlet.window.position = self.place_of_new_vizlet(vec2(size.width(), size.height()));
+        vizlet.window.position = self.place_of_new_window(&vizlet.window);
         self.library.insert_vizlet(vizlet.clone());
         let (id, name) = (vizlet.id(), vizlet.name.clone());
         self.library_changed(vec![Item::Vizlet(vizlet)], By::User);
@@ -158,6 +165,10 @@ impl StarVizionApp {
             (Place::Library, _) => match said {
                 Ok(done) => self.library_panel.say_done(done),
                 Err(why) => self.library_panel.refuse(why),
+            },
+            (Place::HoloFrames, _) => match said {
+                Ok(done) => self.library_view.holoframes.say_done(done),
+                Err(why) => self.library_view.holoframes.refuse(why),
             },
             (Place::Vizlets, _) | (Place::Window, View::Library) => match said {
                 Ok(done) => self.library_view.say_done(done),

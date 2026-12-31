@@ -183,7 +183,7 @@ The main window has two views, switched at the top left: **Library** (the landin
 
 ## Library View
 
-> **Changed for 0.5** by [D60](DECISIONS.md#d60-the-start-screen). The three columns and the Vizlets are built (slice 27 of the [refactor brief](build-plan/refactor.md)), and so are the Library (slice 28) and the HoloFrames (slices 31a and 31b). What is below about HoloFrames follows [D113](DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them) (2026-12-31).
+> **Changed for 0.5** by [D60](DECISIONS.md#d60-the-start-screen). The three columns and the Vizlets are built (slice 27 of the [refactor brief](build-plan/refactor.md)), and so are the Library (slice 28) and the HoloFrames (slices 31a to 31c). What is below about HoloFrames follows [D113](DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them) (2026-12-31).
 
 The landing page, in three equal columns: Vizlets, HoloFrames, Library.
 
@@ -205,19 +205,19 @@ Which Vizlets are on is in the database, and they come back on at the next start
 
 ### HoloFrames (middle)
 
-*Built 2026-12-31 (Refactor slices 31a and 31b, [D113](DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them)), but for what is under "Not built yet".*
+*Built 2026-12-31 (Refactor slices 31a to 31c, [D113](DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them)), but for what is under "Not built yet".*
 
-**+ New HoloFrame (or drop a Vizlet here)** at the top makes an empty one, or one with the Vizlet whose card is dropped on it. Below it is one wide card per [HoloFrame](holoframes-and-persistence.md#holoframes), by name:
+**+ New HoloFrame (or drop a Vizlet here)** at the top makes an empty one, or one with the Vizlet whose card is dropped on it. **Import…** is beside it. Below them is one wide card per [HoloFrame](holoframes-and-persistence.md#holoframes), by name:
 
 - **ON** or **OFF,** and a **play** button that turns the whole group on or off. Several can be on at once.
-- **Name,** and **"···"** with **Edit**, **Rename…** and **Delete…**, which asks first and does not delete the Vizlets.
+- **Name,** and **"···"** with **Edit**, **Rename…**, **Save to Library**, **Export…** and **Delete…**, which asks first and does not delete the Vizlets.
 - **A chip for each Vizlet in it,** with a **×** that takes it out and does not delete it. An empty HoloFrame says "Drag Vizlets here".
 
 A double-click on the card, or **Edit**, opens [the HoloFrame Editor](#the-holoframe-editor).
 
-**Dragging a Vizlet's card onto a HoloFrame puts it in.** While it is dragged, every place that takes it is outlined, with a thicker line under the pointer. A HoloFrame that has it already is not outlined, and dropping it there does nothing. A Vizlet can be in several HoloFrames. A card from the Library is refused, with a message: it goes to Vizlets first.
+**Dragging a Vizlet's card onto a HoloFrame puts it in.** While it is dragged, every place that takes it is outlined, with a thicker line under the pointer. A HoloFrame that has it already is not outlined, and dropping it there does nothing. A Vizlet can be in several HoloFrames. A Vizlet's card from the Library is refused, with a message: it goes to Vizlets first. A HoloFrame's card from the Library, dropped anywhere on this column, makes a new HoloFrame with new Vizlets, off.
 
-**Not built yet:** **Import…** beside the button at the top, and **Save to Library** and **Export…** in the "···" menu, as Vizlets have, with HoloFrames in the Library (31c); its show/hide trigger (31d).
+**Not built yet:** its show/hide trigger (31d).
 
 ### Library (right)
 
@@ -228,10 +228,11 @@ What can be used again, as cards. The same panel is the first tab of the Editor'
 - **Filters:** **Vizlets**, **Nodes** or **Cortexes**, and **Template** or **User**. **Search library…** finds a part of a name.
 - **A card** shows the picture of a Vizlet, the shape of an Engram, or a line on what a Synapse, Kinesis or Glia does; its kind at the top left; and its name.
 - **To use one,** click its **+**, double-click it, or drag it to where it goes. That always makes a separate copy. A Vizlet goes on the Vizlets column or into the Editor, a node onto a graph. Anywhere else a short message says where it goes.
-- **"···"** on the user's own cards: **Rename…**, **Export…** (not for a Plugin node) and **Delete** (**Delete…** for a Vizlet, which asks first). Templates have no menu: they cannot be changed or deleted.
+- **"···"** on the user's own cards: **Rename…**, **Export…** (not for a Plugin node) and **Delete** (**Delete…** for a Vizlet or a HoloFrame, which asks first). Templates have no menu: they cannot be changed or deleted.
 - **To save one,** use **Save to Library** in a Vizlet card's "···" menu, in Selected Node, or in the menu of a right-click on a node (*Refactor slice 42a, 2026-12-29*). That menu saves only the node clicked, and with the right pane folded a line above the graph says that it is saved. A Synapse is saved without its Signals.
 - **Cortexes** (*Refactor slice 35, 2026-12-29*): **Save to Library** is in Selected Node and in the menu of a right-click on a Cortex. Its card shows what it draws, with a small piece and a count for each kind of node in it; one that draws nothing says it in words. Used on a graph it arrives closed and plugged in nowhere, with an empty place for each Signal that came from outside. There are no templates of Cortexes yet **(ours)**.
 - **Template Vizlets** (*Refactor slice 29, 2026-12-29, [D60](DECISIONS.md#d60-the-start-screen)*): under Vizlets and Template there are ten, by name (eight until slice 32c). Resting the pointer on one says what it shows and what it needs, such as a throttle or YouTube. The copy's window opens where a new Vizlet's does, with its outline on.
+- **HoloFrames** (*Refactor slice 31c, 2026-12-31, [D113](DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them)*): under Vizlets, with a HOLOFRAME tag. The card shows the pictures of up to four of its Vizlets, or how many are in it while there is no picture. Used, it makes a new HoloFrame with new Vizlets, which one Undo takes back: off with **+** or dropped on HoloFrames, and in the Editor in its own tab and on. Under Template there are two, **Flight Deck** and **Streaming**.
 - **Plugins** (*Refactor slice 13b, 2026-12-26*): under Nodes and Template there is a card for each plugin StarVizion has, which adds that plugin's node as a new one starts. A Plugin node saved from Selected Node keeps its switches, numbers and folds. Its card says "Data from a program, read by name in formulas" **(ours)**.
 
 Nothing done in the Library changes a Vizlet, and the other way round. Undo and Redo work here too.
@@ -243,9 +244,9 @@ A Vizlet's own settings are on the Vizlet node and in the [Vizlet Window panel](
 *Built 2026-12-30 (Refactor slice 36, [D78](DECISIONS.md#d78-after-05-export-import-and-backups)); the picks are ours, so Alan can change them.* What is in a file is under [Export and Import](holoframes-and-persistence.md#export-and-import).
 
 - **Export…** in a card's "···" menu asks where to put the file, with the name of the item filled in.
-- **Import…** is above the Vizlets and beside the Library's filters. Either takes files of any kind, and several at once.
+- **Import…** is above the Vizlets, above the HoloFrames and beside the Library's filters. Either takes files of any kind, and several at once.
 - **Files can be dropped anywhere on the main window,** also in the Editor. While they are held over it, it is outlined and says "Drop to import". On Linux this works only where the window runs through X11.
-- **A line says how it went,** above the cards where it was asked for. For dropped files it is above the graph while the Editor is open. A Vizlet dropped there opens the LIBRARY screen with the new card selected.
+- **A line says how it went,** above the cards where it was asked for. For dropped files it is above the graph while the Editor is open. A Vizlet dropped there opens the LIBRARY screen with the new card selected, and a HoloFrame opens it with the line above the HoloFrames.
 
 ## Editor View
 

@@ -1,5 +1,5 @@
-//! Putting back what was read out of a backup (D78): one Vizlet, one thing in the User Library or the names of
-//! devices, which Undo takes back, or everything, which it does not.
+//! Putting back what was read out of a backup (D78): one Vizlet, one HoloFrame (`whole_holoframes.rs`), one thing in
+//! the User Library or the names of devices, which Undo takes back, or everything, which it does not.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -26,6 +26,10 @@ impl StarVizionApp {
                     let said = self.vizlet_from_backup(*item);
                     self.backups.put_back(Ok(said));
                 }
+                Taken::HoloFrame(taken) => {
+                    let said = self.holoframe_from_backup(taken);
+                    self.backups.put_back(Ok(said));
+                }
                 Taken::Saved(item) => {
                     let said = self.saved_from_backup(*item);
                     self.backups.put_back(Ok(said));
@@ -45,9 +49,15 @@ impl StarVizionApp {
 
     /// Adds a Vizlet out of a backup, switched off and selected. Returns what is said of it.
     fn vizlet_from_backup(&mut self, item: TakenItem) -> String {
+        let (name, problems) = self.add_vizlet_from_backup(item);
+        said_of(&format!("\"{name}\" is back, switched off"), &problems)
+    }
+
+    /// The same. Returns what it is called now, and a line for each part of it that is missing.
+    pub(super) fn add_vizlet_from_backup(&mut self, item: TakenItem) -> (String, Vec<String>) {
         let TakenItem {
             saved,
-            picture,
+            pictures,
             problems,
         } = item;
         let Saved::Vizlet(whole) = saved else {
@@ -58,23 +68,25 @@ impl StarVizionApp {
         // WHY: Redo would switch it on, as it does one that was on when it was deleted.
         self.on_when_deleted.remove(&id);
         self.library_changed(vec![Item::Vizlet(vizlet)], By::User);
-        if let Some(picture) = picture {
+        for picture in pictures.into_iter().flatten() {
             let autosave = self.autosave.as_ref().ok();
             self.card_pictures.give(id, picture, autosave);
         }
         self.library_view.select(id);
-        said_of(&format!("\"{name}\" is back, switched off"), &problems)
+        (name, problems)
     }
 
     /// Adds something out of a backup to the User Library. Returns what is said of it.
     fn saved_from_backup(&mut self, item: TakenItem) -> String {
         let saved = self.user_library.as_new(item.saved);
-        let (id, name) = (saved.id(), saved.name().to_owned());
-        if self.add_saved(saved)
-            && let Some(picture) = item.picture
-        {
+        let (pictured, name) = (saved.summary().pictured(), saved.name().to_owned());
+        if self.add_saved(saved) {
             let autosave = self.autosave.as_ref().ok();
-            self.card_pictures.give(id, picture, autosave);
+            for (id, picture) in pictured.into_iter().zip(item.pictures) {
+                if let Some(picture) = picture {
+                    self.card_pictures.give(id, picture, autosave);
+                }
+            }
         }
         said_of(&format!("\"{name}\" is in the Library"), &item.problems)
     }
@@ -140,6 +152,7 @@ impl StarVizionApp {
         self.to_duplicate.clear();
         self.to_save.clear();
         self.to_export.clear();
+        self.to_gather.clear();
         self.to_delete.clear();
         self.on_when_deleted.clear();
         self.open_database(context, &tabs.into_iter().collect::<Vec<_>>());

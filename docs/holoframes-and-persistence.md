@@ -2,7 +2,7 @@
 
 ## HoloFrames
 
-*Written anew 2026-12-31 after Krondor and Alan's discussion ([D113](DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them)), which also lists what is open and what is our reading. **Built so far** (Refactor slice 31a, 2026-12-31): making, filling, renaming, deleting and turning on and off, and the HoloFrame Editor (31b, the same day). Not built yet: HoloFrames in the Library (31c), and showing and hiding (31d).*
+*Written anew 2026-12-31 after Krondor and Alan's discussion ([D113](DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them)), which also lists what is open and what is our reading. **Built so far** (Refactor slice 31a, 2026-12-31): making, filling, renaming, deleting and turning on and off, the HoloFrame Editor (31b, the same day), and HoloFrames in the Library, in files and out of a backup (31c, the same day). Not built yet: showing and hiding (31d).*
 
 A **HoloFrame** is a named group of Vizlets that are turned on and off, and shown and hidden, together. These words are used throughout, and never for each other:
 
@@ -30,7 +30,7 @@ A **HoloFrame** is a named group of Vizlets that are turned on and off, and show
 
 **The HoloFrame Editor:** a HoloFrame has an editor of its own, similar to the Vizlet Editor. The only things in it are its Vizlets and, from 31d, the plugins that have show/hide triggers. That is where its trigger will be set ([UI Layout](ui-layout.md#the-holoframe-editor)).
 
-**In the Library:** a HoloFrame is there as Vizlets are ([UI Layout](ui-layout.md#library-view)).
+**In the Library:** a HoloFrame is there as Vizlets are ([UI Layout](ui-layout.md#library-view)). A saved one has its own copies of its Vizlets, so nothing done to the user's Vizlets changes it. Using it makes a new HoloFrame and new Vizlets each time. If one of its Vizlets cannot be read, it is not saved, and the message names that Vizlet.
 
 **Deleting a Vizlet** that is in a HoloFrame gives a warning. If the user agrees, it is deleted from its HoloFrames and from StarVizion. One Undo brings back both.
 
@@ -119,22 +119,27 @@ Malformed node entries are logged and skipped on load; other nodes in the same V
 | Engram | `.svengram` |
 | Kinesis | `.svkinesis` |
 | Glia | `.svglia` |
+| HoloFrame | `.svholoframe` |
 
 The file is a zip with a small database, like a backup. It says a device's name, model, VID, PID, numbers and Signal names. It does not say its serial number or USB port, whether the Vizlet is on, or what its card showed.
 
 ### Importing
 
-**Import…** above the Vizlets or in the Library, or drop files anywhere on the main window.
+**Import…** above the Vizlets, above the HoloFrames or in the Library, or drop files anywhere on the main window.
 
 - What arrives is always new and separate. Nothing that is there changes, and importing a file twice gives two. A taken name gets a number.
-- An imported Vizlet is switched off. Everything else goes to the Library.
+- An imported Vizlet is switched off, and so is a HoloFrame. Everything else goes to the Library.
 - A device whose model is not on this PC is marked as missing, and the user picks another one on its node.
 - A file that is damaged, is something else or is from a newer StarVizion is refused, with why.
 - **A file exported by StarVizion 1.0 can be imported in every later version** (Krondor, 2026-12-30).
 
 ### Exporting a HoloFrame
 
-*Not built; HoloFrames are slice 31.* One file with the HoloFrame and all its Vizlets.
+*Built 2026-12-31 (Refactor slice 31c, [D113](DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them)).* One file with the HoloFrame, where its nodes are in its editor, all its Vizlets and their sounds. Imported, the HoloFrame is among the HoloFrames and its Vizlets are among the Vizlets, all switched off. Their windows keep their arrangement and open as one at the top right. If one of its Vizlets cannot be read, it is not exported, and the message names that Vizlet.
+
+### Putting back one HoloFrame
+
+*Built 2026-12-31 (Refactor slice 31c).* A backup's page in Settings lists its HoloFrames. One put back arrives off. The Vizlets the user still has go into it as they are now, and only the missing ones come back from the backup. If the HoloFrame itself is still there, a second one with a number is made.
 
 ### Community Sharing
 

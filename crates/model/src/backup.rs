@@ -18,7 +18,7 @@ use zip::ZipWriter;
 
 use crate::archive::{self, ABOUT, ArchiveError, DATABASE, add, failed, remove_if_there};
 use crate::database::copy_of_the_users;
-pub use opened::{BackupContents, OpenedBackup, ReadyDatabase, TakenItem};
+pub use opened::{BackupContents, OpenedBackup, ReadyDatabase, TakenHoloFrame, TakenItem};
 
 /// Raised when what is in a backup changes so that an older StarVizion cannot read it.
 const FORMAT: u32 = 1;

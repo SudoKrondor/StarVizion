@@ -7,7 +7,8 @@ use serde::Serialize;
 
 use crate::{
     Engram, Glia, GliaId, Item, ItemId, Kinesis, KinesisId, NameError, Node, NodeKind, PluginNode,
-    Synapse, SynapseId, WholeCortex, WholeVizlet, checked_name, free_name,
+    Synapse, SynapseId, VizletId, WholeCortex, WholeHoloFrame, WholeVizlet, checked_name,
+    free_name,
 };
 
 /// What kind of thing is saved. Names are unique within one.
@@ -15,6 +16,8 @@ use crate::{
 #[serde(rename_all = "snake_case")]
 pub enum SavedKind {
     Vizlet,
+    #[serde(rename = "holoframe")]
+    HoloFrame,
     Cortex,
     Synapse,
     Engram,
@@ -27,6 +30,8 @@ pub enum SavedKind {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Saved {
     Vizlet(Box<WholeVizlet>),
+    /// With Vizlets of its own, which are in no other and not among the user's.
+    HoloFrame(Box<WholeHoloFrame>),
     Cortex(Box<SavedCortex>),
     Part(Box<Part>),
 }
@@ -88,6 +93,19 @@ pub struct SavedSummary {
     pub name: String,
     /// What is in a Cortex; none of anything else.
     pub parts: PartCounts,
+    /// The Vizlets in a HoloFrame, in the order they were put in; none of anything else.
+    pub vizlets: Vec<VizletId>,
+}
+
+impl SavedSummary {
+    /// The items whose pictures its card shows, in the same order for every copy of it: the Vizlets in a HoloFrame,
+    /// and of anything else itself.
+    pub fn pictured(&self) -> Vec<ItemId> {
+        match self.kind {
+            SavedKind::HoloFrame => self.vizlets.iter().map(|&id| id.into()).collect(),
+            _ => vec![self.id],
+        }
+    }
 }
 
 /// How many nodes of each kind a Cortex has.
@@ -118,10 +136,10 @@ impl PartCounts {
     }
 }
 
-/// A Vizlet that comes with StarVizion. The user makes copies of it and never changes it (D60).
+/// A Vizlet or a HoloFrame that comes with StarVizion. The user makes copies of it and never changes it (D60).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Template {
-    pub whole: WholeVizlet,
+    pub saved: Saved,
     /// What it is for and what it needs, for its card.
     pub description: String,
 }
@@ -129,8 +147,7 @@ pub struct Template {
 /// What is known of a template without reading it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TemplateSummary {
-    pub id: ItemId,
-    pub name: String,
+    pub saved: SavedSummary,
     pub description: String,
 }
 
@@ -144,6 +161,7 @@ impl Saved {
     pub fn id(&self) -> ItemId {
         match self {
             Saved::Vizlet(whole) => whole.vizlet.id().into(),
+            Saved::HoloFrame(whole) => whole.holoframe.id().into(),
             Saved::Cortex(cortex) => cortex.id,
             Saved::Part(part) => part.id(),
         }
@@ -152,6 +170,7 @@ impl Saved {
     pub fn kind(&self) -> SavedKind {
         match self {
             Saved::Vizlet(_) => SavedKind::Vizlet,
+            Saved::HoloFrame(_) => SavedKind::HoloFrame,
             Saved::Cortex(_) => SavedKind::Cortex,
             Saved::Part(part) => part.kind(),
         }
@@ -160,6 +179,7 @@ impl Saved {
     pub fn name(&self) -> &str {
         match self {
             Saved::Vizlet(whole) => &whole.vizlet.name,
+            Saved::HoloFrame(whole) => &whole.holoframe.name,
             Saved::Cortex(cortex) => &cortex.whole.cortex().name,
             Saved::Part(part) => part.name(),
         }
@@ -168,6 +188,7 @@ impl Saved {
     pub fn set_name(&mut self, name: &str) {
         let of = match self {
             Saved::Vizlet(whole) => &mut whole.vizlet.name,
+            Saved::HoloFrame(whole) => &mut whole.holoframe.name,
             Saved::Cortex(cortex) => return cortex.whole.set_name(name),
             Saved::Part(part) => part.name_mut(),
         };
@@ -178,6 +199,10 @@ impl Saved {
     pub(crate) fn engrams_mut(&mut self) -> Vec<&mut Engram> {
         match self {
             Saved::Vizlet(whole) => whole.engrams.iter_mut().collect(),
+            Saved::HoloFrame(whole) => {
+                let vizlets = whole.vizlets.iter_mut();
+                vizlets.flat_map(|vizlet| &mut vizlet.engrams).collect()
+            }
             Saved::Cortex(cortex) => cortex.whole.engrams_mut().collect(),
             Saved::Part(part) => match &mut **part {
                 Part::Engram(engram) => vec![engram],
@@ -190,6 +215,11 @@ impl Saved {
     pub(crate) fn forget_which_devices(&mut self) {
         match self {
             Saved::Vizlet(whole) => whole.vizlet.graph.forget_which_devices(),
+            Saved::HoloFrame(whole) => {
+                for vizlet in &mut whole.vizlets {
+                    vizlet.vizlet.graph.forget_which_devices();
+                }
+            }
             Saved::Cortex(cortex) => cortex.whole.forget_which_devices(),
             // WHY: a device's node is not saved by itself.
             Saved::Part(_) => {}
@@ -200,6 +230,7 @@ impl Saved {
     pub fn copy(&self, name: &str) -> Saved {
         match self {
             Saved::Vizlet(whole) => Saved::Vizlet(Box::new(whole.copy(name))),
+            Saved::HoloFrame(whole) => Saved::HoloFrame(Box::new(whole.copy(name))),
             Saved::Cortex(cortex) => Saved::Cortex(Box::new(SavedCortex::new(name, &cortex.whole))),
             Saved::Part(part) => Saved::Part(Box::new(part.copy(name))),
         }
@@ -212,7 +243,11 @@ impl Saved {
             name: self.name().to_owned(),
             parts: match self {
                 Saved::Cortex(cortex) => PartCounts::of(cortex.whole.graph().nodes()),
-                Saved::Vizlet(_) | Saved::Part(_) => PartCounts::default(),
+                Saved::Vizlet(_) | Saved::HoloFrame(_) | Saved::Part(_) => PartCounts::default(),
+            },
+            vizlets: match self {
+                Saved::HoloFrame(whole) => whole.holoframe.vizlets().collect(),
+                Saved::Vizlet(_) | Saved::Cortex(_) | Saved::Part(_) => Vec::new(),
             },
         }
     }

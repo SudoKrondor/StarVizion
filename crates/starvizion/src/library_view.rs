@@ -1,9 +1,9 @@
-//! The LIBRARY, the landing page (`docs/ui-layout.md`, Library View): Vizlets, HoloFrames and
-//! Library, in thirds. The Vizlets are cards with a still picture of what each last drew
-//! (`card_pictures.rs`): its play button switches its window on or off, a click selects it, a
-//! double-click opens it in the Editor, and its "···" menu renames, duplicates, saves, exports or
-//! deletes it. A Vizlet card dragged from the Library (`library_panel.rs`) onto the Vizlets makes one
-//! there. The HoloFrames in the middle are in `holoframe_cards.rs`; a Vizlet's card dragged there goes into one.
+//! The LIBRARY, the landing page (`docs/ui-layout.md`, Library View): Vizlets, HoloFrames and Library, in thirds. The
+//! Vizlets are cards with a still picture of what each last drew (`card_pictures.rs`): its play button switches its
+//! window on or off, a click selects it, a double-click opens it in the Editor, and its "···" menu renames, duplicates,
+//! saves, exports or deletes it. A Vizlet card dragged from the Library (`library_panel.rs`) onto the Vizlets makes one
+//! there, and a HoloFrame card dragged onto the HoloFrames one there. The HoloFrames in the middle are in
+//! `holoframe_cards.rs`; a Vizlet's card dragged there goes into one.
 
 use eframe::egui::{
     self, Id, Rect, Response, Role, Sense, StrokeKind, TextureHandle, Ui, Vec2, WidgetInfo, vec2,
@@ -55,7 +55,10 @@ pub enum Column {
 
 impl Column {
     pub fn takes(self, kind: SavedKind) -> bool {
-        self == Column::Vizlets && kind == SavedKind::Vizlet
+        match self {
+            Column::Vizlets => kind == SavedKind::Vizlet,
+            Column::HoloFrames => kind == SavedKind::HoloFrame,
+        }
     }
 }
 
@@ -101,6 +104,7 @@ impl LibraryView {
     /// Takes that away: something was undone.
     pub fn forget_done(&mut self) {
         self.done = None;
+        self.holoframes.forget_done();
     }
 
     /// Says above the Vizlets why something was not done.
@@ -220,7 +224,8 @@ impl LibraryView {
         let response = ui.interact(rect, id_of_card, Sense::click_and_drag());
         response.widget_info(|| WidgetInfo::selected(Role::Button, true, card.selected, card.name));
         let poster = Rect::from_min_size(rect.min, Vec2::splat(CARD));
-        card::paint(ui, rect, poster, card.picture.as_ref(), card.selected);
+        let picture = std::slice::from_ref(&card.picture);
+        card::paint(ui, rect, poster, picture, card.selected);
         let (word, colour) = if card.on {
             ("ON", POSTER.on)
         } else {

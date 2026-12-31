@@ -1,5 +1,6 @@
-//! One Vizlet, or one thing in the User Library, as a file for somebody else (D78): `Roll Gauge.svvizlet`. It is a zip with
-//! `about.json`, a database that has only that item, and the sound files it uses, as a backup has everything.
+//! One Vizlet, one HoloFrame with its Vizlets, or one thing in the User Library, as a file for somebody else (D78):
+//! `Roll Gauge.svvizlet`. It is a zip with `about.json`, a database that has only that item, and the sound files it
+//! uses, as a backup has everything.
 //!
 //! It says nothing of whose it is: no serial number, no USB port and no picture of what was on the screen. A database,
 //! so that the scripts that upgrade the user's own upgrade it too: what StarVizion 1.0 exports, every later one imports
@@ -65,8 +66,9 @@ struct FoundAbout {
 
 impl SavedKind {
     /// Every kind that can be exported. A plugin's node only has switches, which are set in a moment.
-    pub const EXPORTED: [SavedKind; 6] = [
+    pub const EXPORTED: [SavedKind; 7] = [
         SavedKind::Vizlet,
+        SavedKind::HoloFrame,
         SavedKind::Cortex,
         SavedKind::Synapse,
         SavedKind::Engram,
@@ -78,6 +80,7 @@ impl SavedKind {
     pub fn file_ending(self) -> Option<&'static str> {
         Some(match self {
             SavedKind::Vizlet => "svvizlet",
+            SavedKind::HoloFrame => "svholoframe",
             SavedKind::Cortex => "svcortex",
             SavedKind::Synapse => "svsynapse",
             SavedKind::Engram => "svengram",
@@ -279,11 +282,13 @@ fn read_only_item(path: &Path) -> Result<(Saved, Vec<String>), ArchiveError> {
 
 /// WHY: a window of any size can be opened only up to a point, and the editor allows none larger.
 fn check_window(saved: &Saved) -> Result<(), ArchiveError> {
-    let Saved::Vizlet(whole) = saved else {
-        return Ok(());
+    let vizlets = match saved {
+        Saved::Vizlet(whole) => std::slice::from_ref(&**whole),
+        Saved::HoloFrame(whole) => &whole.vizlets,
+        Saved::Cortex(_) | Saved::Part(_) => &[],
     };
-    let size = whole.vizlet.window.size;
-    if size.width().max(size.height()) > WindowSize::LARGEST {
+    let mut sizes = vizlets.iter().map(|whole| whole.vizlet.window.size);
+    if sizes.any(|size| size.width().max(size.height()) > WindowSize::LARGEST) {
         return Err(ArchiveError::Damaged("its window is too large".to_owned()));
     }
     Ok(())

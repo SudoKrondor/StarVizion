@@ -1,5 +1,5 @@
-//! The Vizlets that come with StarVizion (Refactor slice 29, D60): the cards under Vizlets and Template in the
-//! Library. People learn from them how a Vizlet is made, so each has as few nodes and wires as it can.
+//! The Vizlets and HoloFrames that come with StarVizion (Refactor slices 29 and 31c, D60): the cards under Vizlets and
+//! Template in the Library. People learn from them how a Vizlet is made, so each has as few nodes and wires as it can.
 //!
 //! They are made here, with the functions the editor uses for the same drop or click, and kept in the database in a
 //! section of their own, which [`crate::storage`] fills again when [`NUMBER`] is another. Using one makes the user's
@@ -10,9 +10,10 @@ use std::num::NonZeroU16;
 use starvizion_input::SignalKind;
 use starvizion_model::{
     DeviceIdentity, DeviceNode, Endpoint, Engram, FIELD_POSITION_X, FIELD_POSITION_Y,
-    FIELD_ROTATION, GraphPosition, Join, Kinesis, Library, Local, Look, NodeId, NodeKind, Point,
-    Port, Preset, Rgba, RowsView, Section, SignalNaming, Synapse, Template, TextAlignment,
-    TextGrowth, Units, Vizlet, WindowPosition, WindowSize,
+    FIELD_ROTATION, GraphPosition, HoloFrame, Join, Kinesis, Library, Local, Look, NodeId,
+    NodeKind, Point, Port, Preset, Rgba, RowsView, Saved, SavedKind, SavedSummary, Section,
+    SignalNaming, Synapse, Template, TextAlignment, TextGrowth, Units, Vizlet, WholeHoloFrame,
+    WholeVizlet, WindowPosition, WindowSize,
 };
 use starvizion_provider_api::Description;
 use starvizion_streaming::{Feed, MixedChat};
@@ -27,10 +28,26 @@ use crate::{example_picture, synapse_rows};
 
 /// Which set of templates this is. Raise it with every change to one of them: only then are those in a database
 /// that has an older set replaced.
-pub const NUMBER: u32 = 8;
+pub const NUMBER: u32 = 9;
 
-/// Makes the template with this name.
-type Make = fn(&str) -> Template;
+/// A Vizlet that comes with StarVizion.
+#[derive(Debug, Clone)]
+pub struct VizletTemplate {
+    pub whole: WholeVizlet,
+    /// What it is for and what it needs, for its card.
+    pub description: String,
+}
+
+/// A HoloFrame that comes with StarVizion.
+struct HoloFrameTemplate {
+    name: &'static str,
+    /// The templates of the Vizlets in it, and where the window of each is to the others.
+    vizlets: &'static [(&'static str, (f32, f32))],
+    description: &'static str,
+}
+
+/// Makes the template of a Vizlet with this name.
+type Make = fn(&str) -> VizletTemplate;
 
 /// How each is made, by its name.
 const TEMPLATES: [(&str, Make); 10] = [
@@ -44,6 +61,30 @@ const TEMPLATES: [(&str, Make); 10] = [
     ("Button Lights", button_lights),
     ("Range Rings", range_rings),
     ("Dot Grid", dot_grid),
+];
+
+/// The HoloFrames, of Vizlets that are templates too (Krondor, 2026-12-31).
+const HOLOFRAMES: [HoloFrameTemplate; 2] = [
+    HoloFrameTemplate {
+        name: "Flight Deck",
+        vizlets: &[
+            ("Stick Radar", (120.0, 40.0)),
+            ("Throttle Bar", (0.0, 0.0)),
+            ("Button Lights", (400.0, 40.0)),
+        ],
+        description: "Your stick, throttle and buttons side by side. Needs a stick with buttons and a throttle: pick \
+                      yours in each Vizlet.",
+    },
+    HoloFrameTemplate {
+        name: "Streaming",
+        vizlets: &[
+            ("Streaming Chat", (120.0, 0.0)),
+            ("Stick Radar", (0.0, 320.0)),
+            ("Button Lights", (280.0, 320.0)),
+        ],
+        description: "Your chat, and under it your stick and its buttons. Needs YouTube or Twitch: connect it under \
+                      Input sources. Needs a stick with buttons: pick yours in each Vizlet.",
+    },
 ];
 
 const ORANGE: Rgba = Rgba::opaque(0xFF, 0x71, 0x00);
@@ -61,16 +102,57 @@ const VIZLET: f32 = 1260.0;
 
 /// Every template, made now.
 pub fn all() -> Vec<Template> {
+    let vizlets = vizlets().into_iter().map(|template| Template {
+        saved: Saved::Vizlet(Box::new(template.whole)),
+        description: template.description,
+    });
+    let holoframes = HOLOFRAMES.iter().map(|template| Template {
+        saved: Saved::HoloFrame(Box::new(holoframe(template))),
+        description: template.description.to_owned(),
+    });
+    vizlets.chain(holoframes).collect()
+}
+
+/// Every template of a Vizlet, made now.
+pub fn vizlets() -> Vec<VizletTemplate> {
     TEMPLATES.iter().map(|(name, make)| make(name)).collect()
 }
 
-/// What the template `name` draws with examples, in a window of its size; `None` if there is no such template.
-pub fn picture(name: &str) -> Option<(Picture, WindowSize)> {
+/// The template of a Vizlet called `name`, made now.
+fn vizlet(name: &str) -> Option<VizletTemplate> {
     let (_, make) = TEMPLATES.iter().find(|(other, _)| *other == name)?;
-    example_picture::of_vizlet(&make(name).whole)
+    Some(make(name))
 }
 
-fn youtube_chat(name: &str) -> Template {
+fn holoframe(template: &HoloFrameTemplate) -> WholeHoloFrame {
+    let mut holoframe = HoloFrame::new(template.name);
+    let vizlets = template.vizlets.iter().map(|&(name, (x, y))| {
+        let mut whole = vizlet(name).expect("it is made of templates").whole;
+        whole.vizlet.window.position = WindowPosition { x, y };
+        holoframe.put_in(whole.vizlet.id());
+        whole
+    });
+    WholeHoloFrame {
+        vizlets: vizlets.collect(),
+        holoframe,
+    }
+}
+
+/// What `template` draws with examples, in a window of its size: of a HoloFrame, the Vizlet at `place` in it. `None`
+/// if there is no such template.
+pub fn picture(template: &SavedSummary, place: usize) -> Option<(Picture, WindowSize)> {
+    let name = match template.kind {
+        SavedKind::HoloFrame => {
+            let mut all = HOLOFRAMES.iter();
+            let found = all.find(|other| other.name == template.name)?;
+            found.vizlets.get(place)?.0
+        }
+        _ => &template.name,
+    };
+    example_picture::of_vizlet(&vizlet(name)?.whole)
+}
+
+fn youtube_chat(name: &str) -> VizletTemplate {
     let youtube = (starvizion_youtube::description(), "YouTubeChatHistory");
     live_chat(
         name,
@@ -79,7 +161,7 @@ fn youtube_chat(name: &str) -> Template {
     )
 }
 
-fn twitch_chat(name: &str) -> Template {
+fn twitch_chat(name: &str) -> VizletTemplate {
     let twitch = (starvizion_twitch::description(), "TwitchChatHistory");
     live_chat(
         name,
@@ -89,7 +171,7 @@ fn twitch_chat(name: &str) -> Template {
 }
 
 /// The chats of both platforms, in the order the lines came (D111).
-fn streaming_chat(name: &str) -> Template {
+fn streaming_chat(name: &str) -> VizletTemplate {
     let streaming = (MixedChat::description(), "StreamingChatHistory");
     live_chat(
         name,
@@ -100,7 +182,11 @@ fn streaming_chat(name: &str) -> Template {
 }
 
 /// The latest chat lines of a plugin, its `history`, as one text that grows upwards, so the newest is at the bottom.
-fn live_chat(name: &str, (plugin, history): (&Description, &str), description: &str) -> Template {
+fn live_chat(
+    name: &str,
+    (plugin, history): (&Description, &str),
+    description: &str,
+) -> VizletTemplate {
     let mut making = Making::new(name, (420.0, 300.0));
     let words = making.engram(chat_text(), 0.0);
     let chat = making.plugin(plugin, &["chat.history"], 0.0);
@@ -112,7 +198,7 @@ fn live_chat(name: &str, (plugin, history): (&Description, &str), description: &
 }
 
 /// The chat, and above it the Super Chat that has its turn, in the colour of its tier. Both Synapses use one Engram.
-fn super_chat_on_top(name: &str) -> Template {
+fn super_chat_on_top(name: &str) -> VizletTemplate {
     let mut making = Making::new(name, (420.0, 380.0));
     let mut words = chat_text();
     words.set_in_synapse("FontSize", true);
@@ -178,7 +264,7 @@ fn from_the_left(name: &str, down: f64) -> Kinesis {
 
 /// An I-bar and a marker beside it that the throttle moves. Both look at the window's shape, and lie down when it is
 /// wider than it is tall (D60).
-fn throttle_gauge(name: &str) -> Template {
+fn throttle_gauge(name: &str) -> VizletTemplate {
     let mut making = Making::new(name, (140.0, 300.0));
     let bar = making.engram(i_bar(), 0.0);
     let marker = making.engram(shape("Marker", "Triangle", ORANGE, (18.0, 18.0)), 760.0);
@@ -256,7 +342,7 @@ fn i_bar() -> Engram {
 }
 
 /// A bar that grows from the bottom of its window.
-fn throttle_bar(name: &str) -> Template {
+fn throttle_bar(name: &str) -> VizletTemplate {
     let mut making = Making::new(name, (100.0, 300.0));
     let mut bar = shape("Bar", "Rectangle", ORANGE, (50.0, 150.0));
     bar.set_in_synapse("Height", true);
@@ -276,7 +362,7 @@ fn throttle_bar(name: &str) -> Template {
 }
 
 /// A dot that a stick's two axes move over rings.
-fn stick_radar(name: &str) -> Template {
+fn stick_radar(name: &str) -> VizletTemplate {
     let mut making = Making::new(name, (260.0, 260.0));
     let dot = making.engram(shape("Dot", "Circle", ORANGE, (18.0, 18.0)), 0.0);
     let rings = making.engram(grid("Rings", "Polar grid"), 600.0);
@@ -294,7 +380,7 @@ fn stick_radar(name: &str) -> Template {
 }
 
 /// One circle, drawn once for each of eight buttons and filled while its button is pressed (D100).
-fn button_lights(name: &str) -> Template {
+fn button_lights(name: &str) -> VizletTemplate {
     let mut making = Making::new(name, (260.0, 260.0));
     let light = making.engram(shape("Light", "Circle", ORANGE, (40.0, 40.0)), 0.0);
     let stick = making.device("Stick", &[], 8, 0.0);
@@ -312,7 +398,7 @@ fn button_lights(name: &str) -> Template {
 }
 
 /// Rings that fill the window: an Engram straight in the Vizlet.
-fn range_rings(name: &str) -> Template {
+fn range_rings(name: &str) -> VizletTemplate {
     let mut making = Making::new(name, (300.0, 300.0));
     let mut rings = grid("Rings", "Polar grid");
     rings.set_number("Spokes", 12.0);
@@ -321,7 +407,7 @@ fn range_rings(name: &str) -> Template {
 }
 
 /// Dots that fill the window: an Engram straight in the Vizlet.
-fn dot_grid(name: &str) -> Template {
+fn dot_grid(name: &str) -> VizletTemplate {
     let mut making = Making::new(name, (400.0, 240.0));
     let mut dots = grid("Dots", "Dot grid");
     dots.set_number("Columns", 10.0);
@@ -538,7 +624,7 @@ impl Making {
     }
 
     /// Plugs `drawings` into the Vizlet, the first in front.
-    fn done(mut self, drawings: &[NodeId], description: &str) -> Template {
+    fn done(mut self, drawings: &[NodeId], description: &str) -> VizletTemplate {
         // WHY: with one drawing straight from its Engram there is nothing between them.
         let has_synapses = self.vizlet.graph.nodes().iter();
         let has_synapses = has_synapses
@@ -552,7 +638,7 @@ impl Making {
         let id = self.vizlet.id();
         self.library.insert_vizlet(self.vizlet);
         let whole = self.library.whole_vizlet(id);
-        Template {
+        VizletTemplate {
             whole: whole.expect("it was just put there"),
             description: description.to_owned(),
         }
@@ -579,6 +665,7 @@ mod tests {
     use super::*;
     use crate::device_names::DeviceNames;
     use crate::devices::{Devices, Presence};
+    use crate::new_vizlet_place;
     use crate::pin_names;
     use crate::plugins::Plugins;
     use crate::runtime::Runtime;
@@ -597,9 +684,8 @@ mod tests {
 
     impl Used {
         fn new(name: &str) -> Used {
-            let (_, make) = TEMPLATES.iter().find(|(other, _)| *other == name).unwrap();
             let mut library = Library::default();
-            let vizlet = library.add_copy(&make(name).whole);
+            let vizlet = library.add_copy(&vizlet(name).unwrap().whole);
             Used {
                 vizlet,
                 library,
@@ -660,7 +746,7 @@ mod tests {
 
     #[test]
     fn each_template_runs_on_a_clean_install_without_a_problem_and_says_what_it_needs() {
-        for Template { whole, description } in all() {
+        for VizletTemplate { whole, description } in vizlets() {
             let name = &whole.vizlet.name;
             let used = Used::new(name);
             assert_eq!(used.run().problems(&used.library), [], "{name}");
@@ -693,12 +779,50 @@ mod tests {
                 }
             }
             assert_eq!(description.contains("Needs"), needs, "{name}");
-            let (picture, _) = picture(name).unwrap();
+            let saved = Saved::Vizlet(Box::new(whole.clone()));
+            let (picture, _) = picture(&saved.summary(), 0).unwrap();
             assert!(
                 !picture.layers.is_empty(),
                 "{name} has something on its card"
             );
         }
+    }
+
+    #[test]
+    fn a_holoframe_has_its_vizlets_beside_each_other_and_says_what_each_of_them_needs() {
+        let all = all();
+        let mut count = 0;
+        for Template { saved, description } in &all {
+            let Saved::HoloFrame(whole) = saved else {
+                continue;
+            };
+            count += 1;
+            let windows = whole.vizlets.iter();
+            let windows = windows.map(|whole| new_vizlet_place::area(&whole.vizlet.window));
+            let windows: Vec<Rect> = windows.collect();
+            for (at, one) in windows.iter().enumerate() {
+                for other in &windows[..at] {
+                    assert!(!one.intersects(*other), "{}: {windows:?}", saved.name());
+                }
+                assert!(picture(&saved.summary(), at).is_some());
+            }
+            assert!(picture(&saved.summary(), windows.len()).is_none());
+            let others = all.iter();
+            for whole in &whole.vizlets {
+                let name = &whole.vizlet.name;
+                let own = others.clone().find(|other| other.saved.name() == name);
+                for needed in ["YouTube or Twitch", "stick", "throttle"] {
+                    let needs = &own.unwrap().description;
+                    let needs = needs.split_once("Needs").unwrap().1;
+                    if needs.contains(needed) {
+                        assert!(description.contains(needed), "{}: {needed}", saved.name());
+                    }
+                }
+            }
+            let same_name = others.filter(|other| other.saved.name() == saved.name());
+            assert_eq!(same_name.count(), 1);
+        }
+        assert_eq!(count, HOLOFRAMES.len());
     }
 
     #[test]
@@ -796,9 +920,15 @@ mod tests {
 
     /// `text`, a template's, with its ids numbered in the order they come and without when it was made.
     fn without_ids_and_times(text: &str) -> String {
-        let (before, after) = text.split_once("created: ").unwrap();
-        let (_, after) = after.split_once(", window").unwrap();
-        let text = [before, after].concat();
+        let mut without_times = String::new();
+        for (number, part) in text.split("created: ").enumerate() {
+            let after = match number {
+                0 => part,
+                _ => part.split_once(", window").unwrap().1,
+            };
+            without_times += after;
+        }
+        let text = without_times;
         let mut ids: Vec<&str> = Vec::new();
         let mut same = String::new();
         for word in text.split_inclusive(|c: char| !c.is_ascii_hexdigit() && c != '-') {
@@ -830,7 +960,7 @@ mod tests {
         });
         assert_eq!(
             (NUMBER, format!("{fingerprint:x}")),
-            (8, "a03f47d426e76686".to_owned()),
+            (9, "855771681a0ae823".to_owned()),
             "The templates, or what they are made of, changed. Raise NUMBER so they are replaced, and put both here"
         );
     }

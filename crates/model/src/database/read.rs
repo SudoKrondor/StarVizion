@@ -1,7 +1,7 @@
 //! Reading what is saved: the list of Vizlets, the HoloFrames, which of them are on, and one Vizlet with every part of
 //! it.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::num::NonZeroU16;
 
 use jiff::Timestamp;
@@ -9,7 +9,7 @@ use rusqlite::{Connection, OptionalExtension as _, Params, Row, params};
 use uuid::Uuid;
 
 use super::words::{self, Word};
-use super::write::{FIXED, GLIA, HOLOFRAME, KINESIS, OLD_SIGNAL, PIN, PLUGIN, TRIGGER};
+use super::write::{FIXED, GLIA, KINESIS, OLD_SIGNAL, PIN, PLUGIN, TRIGGER};
 use super::{DatabaseError, ReadSaved, ReadVizlet, RowError, unknown_word, word};
 use crate::engram::StoredEngram;
 use crate::graph::{Cortex, CortexId, NodeId};
@@ -24,8 +24,8 @@ use crate::{
     PartCounts, Path, PluginNode, Point, Port, Rgba, RowInput, Saved, SavedCortex, SavedKind,
     SavedPlugin, SavedSummary, Setting, SettingValue, Shape, SignalKind, SignalNaming, Size,
     SizeLock, Slots, SoundFile, SwitchedOn, Synapse, SynapseId, TemplateSummary, Text, TurnedOnBy,
-    ValueInput, Vizlet, VizletId, VizletSummary, WholeCortex, WholeVizlet, WindowPosition,
-    WindowSettings, WindowSize, Wire,
+    ValueInput, Vizlet, VizletId, VizletSummary, WholeCortex, WholeHoloFrame, WholeVizlet,
+    WindowPosition, WindowSettings, WindowSize, Wire,
 };
 
 pub(super) fn summaries(connection: &Connection) -> Result<Vec<VizletSummary>, RowError> {
@@ -40,28 +40,34 @@ pub(super) fn summaries(connection: &Connection) -> Result<Vec<VizletSummary>, R
     })
 }
 
-/// Every HoloFrame, by name.
+/// Every one of the user's HoloFrames, by name.
 pub(super) fn holoframes(connection: &Connection) -> Result<Vec<HoloFrame>, RowError> {
-    let query = "SELECT id, name, x, y FROM items JOIN holoframes ON item_id = id \
-                 WHERE section = 'mine' AND kind = ?1 ORDER BY name";
-    let mut holoframes = list(connection, query, [HOLOFRAME], |row| {
-        let name: String = row.get(1)?;
+    let query = "SELECT id FROM items JOIN holoframes ON item_id = id \
+                 WHERE section = 'mine' ORDER BY name";
+    let ids = list(connection, query, [], |row| Ok(HoloFrameId(uuid(row, 0)?)))?;
+    let holoframes = ids.into_iter().map(|id| holoframe(connection, id));
+    holoframes.collect()
+}
+
+/// One HoloFrame: the user's, one in the User Library, or a template.
+pub(super) fn holoframe(connection: &Connection, id: HoloFrameId) -> Result<HoloFrame, RowError> {
+    let item = &id.to_string();
+    let query = "SELECT name, x, y FROM items JOIN holoframes ON item_id = id WHERE id = ?1";
+    let mut holoframe = one(connection, query, [item], |row| {
+        let name: String = row.get(0)?;
         let mut holoframe = HoloFrame::new(&name);
-        holoframe.id = HoloFrameId(uuid(row, 0)?);
-        holoframe.move_node(HoloFrameNode::HoloFrame, position(row, 2)?);
+        holoframe.move_node(HoloFrameNode::HoloFrame, position(row, 1)?);
         Ok(holoframe)
     })?;
+    holoframe.id = id;
     let query = "SELECT vizlet, x, y FROM holoframe_vizlets WHERE item_id = ?1 ORDER BY position";
-    for holoframe in &mut holoframes {
-        let id = holoframe.id.to_string();
-        let vizlets = list(connection, query, [id], |row| {
-            Ok((VizletId(uuid(row, 0)?), position(row, 1)?))
-        })?;
-        for (vizlet, place) in vizlets {
-            holoframe.put_in_at(vizlet, place);
-        }
+    let vizlets = list(connection, query, [item], |row| {
+        Ok((VizletId(uuid(row, 0)?), position(row, 1)?))
+    })?;
+    for (vizlet, place) in vizlets {
+        holoframe.put_in_at(vizlet, place);
     }
-    Ok(holoframes)
+    Ok(holoframe)
 }
 
 pub(super) fn switched_on(connection: &Connection) -> Result<SwitchedOn, RowError> {
@@ -87,19 +93,36 @@ pub(super) fn switched_on(connection: &Connection) -> Result<SwitchedOn, RowErro
 
 /// Everything in the User Library, by name.
 pub(super) fn saved_summaries(connection: &Connection) -> Result<Vec<SavedSummary>, RowError> {
-    let query = "SELECT id, name, kind FROM items WHERE section = 'library' ORDER BY name";
-    let mut saved = list(connection, query, [], |row| {
-        Ok(SavedSummary {
-            id: ItemId(uuid(row, 0)?),
-            name: row.get(1)?,
-            kind: word(row, 2)?,
-            parts: PartCounts::default(),
-        })
-    })?;
-    for cortex in (saved.iter_mut()).filter(|saved| saved.kind == SavedKind::Cortex) {
-        cortex.parts = part_counts(connection, &cortex.id.to_string())?;
+    let query = "SELECT id, name, kind FROM items \
+                 WHERE section = 'library' AND inside IS NULL ORDER BY name";
+    let mut saved = list(connection, query, [], summary_row)?;
+    for summary in &mut saved {
+        what_is_in(connection, summary)?;
     }
     Ok(saved)
+}
+
+/// A row of an item's id, name and kind, without what is in it.
+fn summary_row(row: &Row<'_>) -> Result<SavedSummary, RowError> {
+    Ok(SavedSummary {
+        id: ItemId(uuid(row, 0)?),
+        name: row.get(1)?,
+        kind: word(row, 2)?,
+        parts: PartCounts::default(),
+        vizlets: Vec::new(),
+    })
+}
+
+fn what_is_in(connection: &Connection, summary: &mut SavedSummary) -> Result<(), RowError> {
+    match summary.kind {
+        SavedKind::Cortex => summary.parts = part_counts(connection, &summary.id.to_string())?,
+        SavedKind::HoloFrame => {
+            let holoframe = holoframe(connection, HoloFrameId(summary.id.0))?;
+            summary.vizlets = holoframe.vizlets().collect();
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 /// How many nodes of each kind the Cortex `item` has.
@@ -128,24 +151,30 @@ pub(super) fn templates_number(connection: &Connection) -> Result<u32, rusqlite:
     connection.query_row("SELECT templates FROM about", [], |row| row.get(0))
 }
 
-/// The Vizlets that come with StarVizion, by name.
+/// The Vizlets and HoloFrames that come with StarVizion, by name.
 pub(super) fn templates(connection: &Connection) -> Result<Vec<TemplateSummary>, RowError> {
-    let query = "SELECT id, name, description FROM items \
-                 WHERE section = 'template' AND kind = 'vizlet' ORDER BY name";
-    list(connection, query, [], |row| {
+    let query = "SELECT id, name, kind, description FROM items \
+                 WHERE section = 'template' AND inside IS NULL ORDER BY name";
+    let mut templates = list(connection, query, [], |row| {
         Ok(TemplateSummary {
-            id: ItemId(uuid(row, 0)?),
-            name: row.get(1)?,
-            description: row.get(2)?,
+            saved: summary_row(row)?,
+            description: row.get(3)?,
         })
-    })
+    })?;
+    for template in &mut templates {
+        what_is_in(connection, &mut template.saved)?;
+    }
+    Ok(templates)
 }
 
-/// One thing in the User Library, or a template, and the numbers of its nodes that could not be read.
+/// The numbers of the nodes that could not be read, of each item read.
+type Unread = HashMap<ItemId, HashSet<u32>>;
+
+/// One thing in the User Library, a template, or one of the user's HoloFrames, and what could not be read of it.
 pub(super) fn saved(
     connection: &Connection,
     id: ItemId,
-) -> Result<(ReadSaved, HashSet<u32>), DatabaseError> {
+) -> Result<(ReadSaved, Unread), DatabaseError> {
     let item = &id.to_string();
     let query = "SELECT kind, name FROM items WHERE id = ?1";
     let (kind, name): (SavedKind, String) = one(connection, query, [item], |row| {
@@ -157,10 +186,14 @@ pub(super) fn saved(
             saved: Saved::Vizlet(Box::new(read.vizlet)),
             problems: read.problems,
         };
-        return Ok((read, unread));
+        return Ok((read, Unread::from([(id, unread)])));
+    }
+    if kind == SavedKind::HoloFrame {
+        return whole_holoframe(connection, HoloFrameId(id.0));
     }
     if kind == SavedKind::Cortex {
-        return cortex(connection, id);
+        let (read, unread) = cortex(connection, id)?;
+        return Ok((read, Unread::from([(id, unread)])));
     }
     let query = "SELECT number, name, kind, layer, cortex FROM nodes WHERE item_id = ?1";
     let row = one(connection, query, [item], node_row)?;
@@ -179,7 +212,42 @@ pub(super) fn saved(
         saved: Saved::Part(Box::new(part)),
         problems: Vec::new(),
     };
-    Ok((read, HashSet::new()))
+    Ok((read, Unread::new()))
+}
+
+/// A HoloFrame with all its Vizlets, and what could not be read of each.
+///
+/// # Errors
+///
+/// Also if one of the Vizlets cannot be read, which it names.
+fn whole_holoframe(
+    connection: &Connection,
+    id: HoloFrameId,
+) -> Result<(ReadSaved, Unread), DatabaseError> {
+    let holoframe = holoframe(connection, id)?;
+    let (mut vizlets, mut problems, mut all_unread) = (Vec::new(), Vec::new(), Unread::new());
+    for id in holoframe.vizlets() {
+        let (read, unread) = match vizlet(connection, id) {
+            Ok(read) => read,
+            Err(DatabaseError::Failed(why)) => {
+                let query = "SELECT COALESCE(name_inside, name) FROM items WHERE id = ?1";
+                let name: String = one(connection, query, [id.to_string()], |row| Ok(row.get(0)?))?;
+                let why = format!("its Vizlet \"{name}\" could not be read: {why}");
+                return Err(DatabaseError::Failed(why));
+            }
+            Err(error) => return Err(error),
+        };
+        let name = &read.vizlet.vizlet.name;
+        problems.extend((read.problems.iter()).map(|problem| format!("in \"{name}\", {problem}")));
+        vizlets.push(read.vizlet);
+        all_unread.insert(id.into(), unread);
+    }
+    let whole = WholeHoloFrame { holoframe, vizlets };
+    let read = ReadSaved {
+        saved: Saved::HoloFrame(Box::new(whole)),
+        problems,
+    };
+    Ok((read, all_unread))
 }
 
 /// A Cortex in the User Library, and the numbers of its nodes that could not be read.
@@ -349,7 +417,7 @@ fn vizlet_row(connection: &Connection, id: VizletId, item: &str) -> Result<Vizle
     let window = window(connection, item)?;
     one(
         connection,
-        "SELECT name, created_at, author, visibility, node_x, node_y, next_node, \
+        "SELECT COALESCE(name_inside, name), created_at, author, visibility, node_x, node_y, next_node, \
          node_width, node_height \
          FROM items JOIN vizlets ON item_id = id WHERE id = ?1",
         [item],

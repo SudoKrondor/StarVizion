@@ -6,6 +6,8 @@ use std::collections::HashSet;
 use starvizion_model::{HoloFrame, HoloFrameId, Library, SwitchedOn, VizletId};
 
 use super::StarVizionApp;
+use super::whole_holoframes::ForWhole;
+use crate::exchange;
 use crate::holoframe_cards::HoloFrameAction;
 use crate::shell::View;
 
@@ -38,6 +40,9 @@ impl StarVizionApp {
                 self.graph_editor.open_holoframe(id, &self.library);
             }
             HoloFrameAction::OpenVizlet(vizlet) => self.open_in_editor(vizlet),
+            HoloFrameAction::Save(id) => self.with_whole_holoframe(id, ForWhole::Save),
+            HoloFrameAction::Export(id) => self.with_whole_holoframe(id, ForWhole::Export),
+            HoloFrameAction::Import => self.exchange.choose_files(exchange::Place::HoloFrames),
         }
     }
 
@@ -47,6 +52,11 @@ impl StarVizionApp {
         if let Some(vizlet) = vizlet {
             holoframe.put_in(vizlet);
         }
+        self.add_holoframe(holoframe);
+    }
+
+    /// Adds a new HoloFrame, off, for the user, and brings its card into view.
+    pub(super) fn add_holoframe(&mut self, holoframe: HoloFrame) {
         let id = holoframe.id();
         tracing::info!(name = %holoframe.name, "HoloFrame made");
         self.library_view.holoframes.made(id);
@@ -142,7 +152,7 @@ impl StarVizionApp {
     }
 
     /// Turns a HoloFrame on with all its Vizlets, or off with those that nothing else keeps on.
-    fn switch_holoframe(&mut self, id: HoloFrameId, on: bool) {
+    pub(super) fn switch_holoframe(&mut self, id: HoloFrameId, on: bool) {
         match self.library.holoframe(id) {
             Some(holoframe) if on => self
                 .windows

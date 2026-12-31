@@ -4241,7 +4241,7 @@ mod tests {
     fn no_two_nodes_of_a_template_overlap() {
         // WHY: the user picks a device of their own, whose node is taller than the template's.
         let mine = DeviceNode::new(stick().device, "Large Stick", 8, 100);
-        let templates = || crate::templates::all().into_iter();
+        let templates = || crate::templates::vizlets().into_iter();
         let as_they_come = templates().map(|template| (template, false));
         let mut overlapping = Vec::new();
         for (template, with_mine) in as_they_come.chain(templates().map(|it| (it, true))) {

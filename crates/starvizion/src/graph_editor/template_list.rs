@@ -68,7 +68,7 @@ fn list(ui: &mut Ui, templates: Templates<'_>, room: Vec2) -> Option<ItemId> {
                 ui.horizontal(|ui| {
                     for (template, words) in row {
                         if entry(ui, size, template, words, templates.picture_of) {
-                            picked = Some(template.id);
+                            picked = Some(template.saved.id);
                         }
                     }
                 });
@@ -95,7 +95,7 @@ impl Words {
         };
         Words {
             name: lay_out(
-                &template.name,
+                &template.saved.name,
                 TextStyle::Button,
                 visuals.strong_text_color(),
             ),
@@ -120,8 +120,8 @@ fn entry(
     if !ui.is_rect_visible(rect) {
         return false;
     }
-    let response = ui.interact(rect, entry_id(template.id), Sense::click());
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &template.name));
+    let response = ui.interact(rect, entry_id(template.saved.id), Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &template.saved.name));
     if response.hovered() || response.has_focus() {
         let painter = ui.painter();
         painter.rect_filled(rect, ROUNDING, ui.visuals().widgets.hovered.weak_bg_fill);
@@ -130,7 +130,7 @@ fn entry(
     }
     let inside = rect.shrink(PADDING);
     let poster = Rect::from_min_size(inside.min, Vec2::splat(PICTURE));
-    let picture = picture_of(Shown::Item(template.id));
+    let picture = picture_of(Shown::Item(template.saved.id));
     card::paint_poster(ui, poster, picture.as_ref(), CornerRadius::same(ROUNDING));
     let at = poster.right_top() + vec2(PADDING, 0.0);
     let under = at + vec2(0.0, words.name.size().y + BETWEEN);
@@ -148,6 +148,7 @@ fn entry_id(template: ItemId) -> Id {
 #[cfg(test)]
 mod tests {
     use eframe::egui::{Context, Event, Modifiers, PointerButton, RawInput, Shape, pos2};
+    use starvizion_model::SavedKind;
 
     use super::*;
 
@@ -189,7 +190,7 @@ mod tests {
         }
         let places = vizlets
             .iter()
-            .filter_map(|template| context.read_response(entry_id(template.id)))
+            .filter_map(|template| context.read_response(entry_id(template.saved.id)))
             .map(|response| response.rect)
             .collect();
         (places, texts)
@@ -198,10 +199,10 @@ mod tests {
     fn templates() -> Vec<TemplateSummary> {
         let all = crate::templates::all().into_iter();
         all.map(|template| TemplateSummary {
-            id: template.whole.vizlet.id().into(),
-            name: template.whole.vizlet.name.clone(),
+            saved: template.saved.summary(),
             description: template.description,
         })
+        .filter(|template| template.saved.kind == SavedKind::Vizlet)
         .collect()
     }
 
@@ -212,7 +213,7 @@ mod tests {
         assert_eq!(places.len(), vizlets.len(), "all in view");
         assert_eq!(places[0].top(), places[1].top(), "two columns");
         for (template, place) in vizlets.iter().zip(places) {
-            for text in [&template.name, &template.description] {
+            for text in [&template.saved.name, &template.description] {
                 let found = texts
                     .iter()
                     .find(|(shown, at)| shown == text && place.contains_rect(*at));
