@@ -4,15 +4,16 @@
 use std::time::Instant;
 
 use crate::folders::Folders;
-use crate::plugins::{self, Answers, Control, Plugin, State, Status, Trial};
+use crate::plugins::{self, Answers, Control, MadeUp, Plugin, State, Status, Trial};
 use crate::settings_file::LatestSave;
 
 use eframe::egui;
 use serde::{Deserialize, Serialize};
 use starvizion_provider_api::Description;
+use starvizion_streaming::{Feed, SHOWING_SECONDS};
 use starvizion_youtube::{
     ChatConnection, ChatEvent, ChatFeed, ChatMessage, ChatStatus, EndReason, EventKind, Membership,
-    MembershipKind, SHOWING_SECONDS, Settings, SuperChat, video_id,
+    MembershipKind, Settings, SuperChat, video_id,
 };
 
 use crate::settings_file;
@@ -189,6 +190,12 @@ pub fn examples() -> impl Trial {
         chat.try_super_chat();
     }
     chat
+}
+
+impl MadeUp for ChatFeed {
+    fn trial() -> Box<dyn Trial> {
+        Box::new(Chat::default())
+    }
 }
 
 impl Trial for Chat {
@@ -414,7 +421,7 @@ fn log_status(status: &ChatStatus) {
 
 #[cfg(test)]
 mod tests {
-    use starvizion_youtube::FieldValue;
+    use starvizion_streaming::FieldValue;
 
     use super::*;
     use crate::plugins::Answer;

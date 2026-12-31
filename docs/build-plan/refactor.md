@@ -237,7 +237,7 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/model/src/engram.rs`, `preset.rs`, `database/upgrades/0028__grid.sql` | `Shape::Grid` with `GridStyle` and `GridSize`, and its four presets; `Engram::uses_setting`, `used_settings`, `fills_window`; `drive_option`, `set_option` for a Synapse, which leaves the switches | 24 |
 | `crates/render/src/form.rs`, `figure.rs` | `Form::Grid`, `Grid`, `GridPattern`; `Dot`; `Polyline::strength`: a line fainter than the others | 24 |
 | `crates/starvizion/src/vizlet_picture.rs` | `sized_grid`: a Grid as big as its window, or its box | 24 |
-| `crates/youtube/src/turns.rs` | `Turns`: the Super Chats, or the memberships, that arrived, and whose turn it is at a time, for a number of seconds each | 21 |
+| `crates/streaming/src/turns.rs` | `Turns`: the events of one kind that arrived, and whose turn it is at a time, for a number of seconds each. In `crates/youtube` until slice 32a | 21, 32a |
 | `crates/youtube/src/feed.rs` | `ChatFeed`: its fields asked for with the seconds each event shows; `superchat.waiting`, `superchat.colour`, `membership.waiting`; Super Chats in `History` | 21 |
 | `crates/starvizion/src/plugins.rs` | `Plugin::value` and `is_changing` take the node, not one number, so an item can depend on another's: `showing_seconds` | 21 |
 | `crates/model/src/vizlet.rs`, `database/upgrades/0029__window_outline.sql` | `WindowSettings::outline`: the line around the window's edge | 26c |
@@ -335,6 +335,9 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/graph_editor/place_synapse.rs`, `synapse_preview.rs` | `boxes`, `Dragging`: the Synapse's size and place set and dragged in its preview; `Changed`: what was asked for there | 49 |
 | `crates/starvizion/src/synapse_area.rs` | `Held`, `PlacedArea::dragged`: the numbers that a drag makes | 49 |
 | `crates/starvizion/src/when_met.rs` | `Apart`: where two nodes have not met on a Synapse, and what follows once they do: the first text of a Text canvas (50a), the Kinesis's rows folded (50b) | 50a, 50b |
+| `crates/streaming/src/` | What YouTube and Twitch share: `Feed` (how the app reads both), `ChatLines` (the latest line and the history), `items` (the words for what every kind of event has) | 32a |
+| `crates/twitch/src/` | Twitch: its `Event`s, the `ChatFeed` that keeps them, and its description | 32a |
+| `crates/starvizion/src/twitch_chat.rs`, `streams.rs` | `TwitchChat`: Twitch's made-up events and its `Control`; `Streams`: the plugins built in, in one place | 32a |
 | `crates/starvizion/src/graph_editor/row_groups.rs` | The groups of a Synapse's rows under the bars of their nodes; `PropertyRow::group` in `synapse_rows.rs` | 50b |
 | `crates/starvizion/src/graph_editor/template_list.rs`, `card.rs` | `Templates`, `button`: + New Vizlet from template and its list; `paint_poster`: a card's picture at any size | 30 |
 | `crates/starvizion/src/app/user_library.rs` | `use_template`; `could_not_read`: said above the graph too | 30 |
@@ -389,7 +392,7 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 | 13 | 21 Chat history | 25b Synapse editor: StarCalc, then 25c: All formulas, Try it, then 22c `spin()`, then 26c New Vizlets easy to find | 19 Blend modes and the rest |
 | 13a | 38 Duplicate a node, then 39a Released and Pressed, then 39b When pressed, then 40a One look for many buttons, then 40b Each button its own place and shape, then 41 One drop zone, and Copies that fold, then 17d Gradient over the Vizlet, then 42a Save to Library in the node's menu, then 43a Triggers, then 43b A trigger only for some Super Chats, then 44a The Audio Engram, then 44b An event plays it, then 42b Copy to another Vizlet | | |
 | 14 | 34a Making a Cortex, then 34b The closed box, then 34c Copying a Cortex | 29 Templates | 37a Making backups, then 37b Putting back |
-| 15 | 35 Cortexes in the Library | 48 No NeuroNodes, then 47 A Synapse with a size and place of its own, then 49 A size that is one, then 50 A chat that shows at once, then 30 New from template, then 45 Turned text and 46 Text direction | 32 Twitch |
+| 15 | 35 Cortexes in the Library | 48 No NeuroNodes, then 47 A Synapse with a size and place of its own, then 49 A size that is one, then 50 A chat that shows at once, then 30 New from template, then 45 Turned text and 46 Text direction | 32a The Twitch plugin, then 32b Twitch live, then 32c Twitch Chat and Streaming Chat |
 | 16 | 31 HoloFrames | 36 Export and import | |
 
 **Only when running a row side by side:**
@@ -409,6 +412,20 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 
 Hand-off notes, newest first:
 
+- 2026-12-30, slice 32a built. Krondor approved the split of 32, signing in as the way to connect, and six picks. fmt, clippy and all tests pass, but for those that are ignored, which need a graphics card, a live stream or measure.
+  **Nobody has seen or used it in the app yet, on Linux or Windows.**
+  - Decided: [D111](../DECISIONS.md#d111-twitch-signed-in-with-five-kinds-of-event). `signals-and-synapses.md` has the list of items, and `ui-layout.md` the panel. No new dependency from outside, no
+    upgrade of the database, and `starvizion-provider-api` is not changed.
+  - In code: `crates/streaming` has what was YouTube's own and is now shared; `Streaming` in `plugins.rs` is the one plugin for both, so what `YouTube::is_picked` did is `Feed::pick` now. What YouTube
+    says of itself was compared before and after, and is the same to the letter.
+  - "Done when", by tests: `twitch_chat.rs` tries every button and form; `graph_editor.rs` puts Twitch and YouTube on one Synapse, with a Text canvas; `app.rs` clicks the icon and "Try chat line".
+  - **Tests changed:** the graph editor's bench has Twitch beside YouTube, and the one that reads every item of YouTube reads Twitch's too. None were removed.
+  - **For Alan to know:** the list of what Twitch offers is in D111, for him to agree. "Author" stands for who did it in all five kinds.
+  - **For 32b:** `TwitchChat` in `twitch_chat.rs` is where the connection goes, and `Streams::drain` has to drain it. A connection with boxes gets **Go live** by itself; signing in has no box to fill in, so the
+    description may need something for it, which is an addition to `starvizion-provider-api`. `connected` and `status` are fixed in `ChatFeed::field` until then.
+  - **Next is 32b,** which Krondor's Client ID is there for. 46 still waits for Alan.
+  - **To check by hand:** the TW icon in every theme; Twitch dragged onto a graph and plugged into a Synapse with a Text canvas, then Try chat line; a raid's trigger plugged into a Synapse, then Try raid.
+
 - 2026-12-30, slice 45 built. Krondor approved the sources and four picks. fmt, clippy and all tests pass, but for the 30 that are ignored, which need a graphics card or measure.
   **Krondor has seen Scroll long in the app** (Linux): a long chat line stays inside its frame, once the Chat Synapse is narrower than the frame. Turned text is still to be checked by hand.
   - Decided: "How it is built" under [D106](../DECISIONS.md#d106-turned-text-has-its-room-along-its-own-direction), with notes at D57 and D69. No new setting, no new dependency, no upgrade of the database, and `starvizion-provider-api` and the templates are not changed.
@@ -417,7 +434,7 @@ Hand-off notes, newest first:
   - **Vizlets made before can look different** in three cases: a Text held by its right end with Wrap Width 0, a Text that a later Synapse moves or resizes, and Scroll long on a Text that does not start at the edge.
   - **Found, not in this slice:** with the pivot in the middle and Wrap Width 0, moving a Text left of the middle does nothing, as its box is already the whole room. A first-time user expects it to move (D110). It needs a slice of its own.
   - **Found, for Krondor to decide:** a Wrap Width turns Scroll long off (D69), so a text's own width cannot narrow the lines that go by; only the Synapse's Width can. Suggested: with both set, long lines go by inside the Wrap Width.
-  - **Next is 46,** which waits for Alan's answer on the pivot of vertical text. Without it, 32 Twitch, 31 HoloFrames or 36 Export and import can be done.
+  - 46 waits for Alan's answer on the pivot of vertical text.
   - **To check by hand:** a Text box with "Pitch: 0%" at Rotation -90 in a 30 x 200 Vizlet, then Position X; Rotation dragged through a whole turn with the pivot in the middle, left and right.
 
 - 2026-12-30, a fix between slices, asked for by Krondor: the buttons of a stick picked on a template's node could not be seen. fmt, clippy and all tests pass, but for the 30 that are ignored.
@@ -3647,7 +3664,7 @@ How it works is under "How an event plays it" in [D105](../DECISIONS.md#d105-a-s
 **Depends on:** 27, 29, and that talk, which also settles where the settings go. No other slice waits for it. *In 0.5 (Krondor
 and Alan, 2026-12-26, D84), in round 16 **(ours)**: the talk with Alan comes first.*
 
-#### 32. Twitch, and combined streaming chat: todo (in 0.5 since 2026-12-26, D84; round 15)
+#### 32. Twitch, and combined streaming chat: split in three (in 0.5 since 2026-12-26, D84; round 15)
 
 **Today:** there is no Twitch code in the app.
 **Produces:** Twitch as a plugin that describes itself, then the Twitch chat and streaming chat templates.
@@ -3660,6 +3677,41 @@ and Alan, 2026-12-26, D84), in round 16 **(ours)**: the talk with Alan comes fir
 Triggers for Twitch's events, such as raids, subs, follows and bits, are talked about later (*2026-12-29: slice 43a, whose pieces they get by being a Showing*). The plugin says it can be used once,
 and its names in formulas start with `Twitch`. *Krondor, 2026-12-26 (D84):* it is in 0.5, built in as YouTube is, which settles
 "whether Twitch is built in" above. It goes in round 15 **(ours)**, after slice 29 that it needs.
+
+*Split on 2026-12-30, Krondor approving it with six picks ([D111](../DECISIONS.md#d111-twitch-signed-in-with-five-kinds-of-event)).*
+
+#### 32a. The Twitch plugin: **built** 2026-12-30, to be checked by hand
+
+**Produces:** the Twitch icon under Input sources, its node with Chat, Cheer, Subscription, Follow, Raid and Connection, a trigger for each of the
+five kinds, and Try buttons and forms for them. It works without Twitch.
+**Must keep working:** YouTube, alone and beside Twitch on one Synapse.
+**Done when:** a tried Twitch line shows in a Vizlet, and a Text canvas beside a Twitch node fills itself with `TwitchChatHistory`.
+
+#### 32b. Twitch live: **next**
+
+**Produces:** signing in to Twitch from Input sources, and the channel's real events in the items of 32a.
+**Must keep working:** everything of 32a without signing in. YouTube live. No secret is logged, or kept where a support bundle takes it along.
+**Done when:** a live chat line, a cheer, a subscription, a follow and a raid each arrive, as far as they can be made to happen on Krondor's own channel.
+**Needs first:** the Client ID of StarVizion's registration at Twitch, which Krondor has since 2026-12-30 (no Client Secret); Krondor's approval of a
+WebSocket library and of a way to open the browser, both new dependencies; and where the sign-in is kept.
+
+**What Twitch's documentation says** (read 2026-12-30; check it again when building):
+
+- Signing in: `https://id.twitch.tv/oauth2/device` gives a code and an address with the code in it; then `https://id.twitch.tv/oauth2/token` is asked
+  until the user has agreed. A Public client needs no secret. An access token lasts 4 hours; a refresh token can be used once and lasts 30 days. An
+  app that stays signed in has to ask `/validate` as well.
+- Events: `wss://eventsub.wss.twitch.tv/ws` with the user's token. Subscribe within 10 seconds of the Welcome; after `session_reconnect` there are 30
+  seconds to move over; `max_total_cost` is 10.
+- `channel.chat.message` v1 has the chat lines and, in `cheer.bits`, the cheers. `channel.chat.notification` v1 has new, renewed and gifted
+  subscriptions (gifts with `total`) and raids (`viewer_count`). Both need `user:read:chat`. `channel.follow` v2 needs `moderator:read:followers`.
+- A gift to many comes as one event for all and one for each viewer. Only the first is to be taken, as fifty gifts are one event (D111).
+
+#### 32c. Twitch Chat and Streaming Chat: todo
+
+**Produces:** the two templates. **Krondor chooses then** how the two chats are mixed: one chat with the lines of both in the order they came needs a source
+of its own, as the two histories are two texts.
+**Done when:** a live Twitch line shows in the first, and the second shows both.
+**Depends on:** 32b.
 
 #### 33. Undo and Redo: **built** 2026-12-25, to be checked by hand
 

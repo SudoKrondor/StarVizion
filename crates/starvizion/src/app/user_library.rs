@@ -13,7 +13,7 @@ use super::{By, StarVizionApp};
 use crate::graph_editor::{ToSave, left_behind};
 use crate::library_panel::{self, PanelAction};
 use crate::library_view::Column;
-use crate::plugins::{Plugin, Plugins};
+use crate::plugins::Plugins;
 use crate::runtime::{Draws, Runtime};
 use crate::shell::{RightTab, View};
 use crate::synapse_rows;
@@ -108,8 +108,8 @@ impl StarVizionApp {
         let mut vizlet = self.library.vizlet(vizlet)?.clone();
         // WHY: a capture window's solid colour is for OBS to take out.
         vizlet.window.capture_window = false;
-        let youtube = self.youtube.plugin();
-        let list: [&dyn Plugin; 1] = [&youtube];
+        let streams = self.streams.now();
+        let list = streams.plugins();
         let readings = Readings {
             signals: &self.signals,
             plugins: Plugins::new(&list),

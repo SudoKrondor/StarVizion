@@ -459,6 +459,7 @@ pub fn draggable(
 mod tests {
     use eframe::egui::{Event, Modifiers, PointerButton, Pos2, RawInput};
     use starvizion_input::{DeviceInfo, DeviceKey, InputEvent};
+    use starvizion_streaming::Feed as _;
 
     use super::*;
     use crate::device_names::DeviceNames;
@@ -545,9 +546,9 @@ mod tests {
             match self
                 .youtube
                 .feed()
-                .field(item, now, starvizion_youtube::SHOWING_SECONDS)
+                .field(item, now, starvizion_streaming::SHOWING_SECONDS)
             {
-                Some(starvizion_youtube::FieldValue::Text(text)) => text.to_owned(),
+                Some(starvizion_streaming::FieldValue::Text(text)) => text.to_owned(),
                 other => panic!("{item} is {other:?}"),
             }
         }

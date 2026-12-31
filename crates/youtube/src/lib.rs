@@ -17,15 +17,11 @@ mod description;
 mod feed;
 mod message;
 mod stream;
-mod turns;
 mod video_id;
 
 pub use connection::{ChatConnection, ChatError, ChatEvent, ChatStatus, EndReason, Settings};
 pub use description::{ID, description};
-pub use feed::{
-    AGE_LIMIT, ChatFeed, EventKind, Field, FieldValue, HISTORY_LINES, MOST_HISTORY_LINES,
-    SHOWING_SECONDS,
-};
+pub use feed::{ChatFeed, EventKind, Field};
 pub use message::{ChatMessage, Membership, MembershipKind, SuperChat};
 pub use video_id::video_id;
 

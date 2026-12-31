@@ -49,7 +49,7 @@ use crate::off_screen::{OffScreen, OffScreenLink};
 use crate::output_log::OutputLog;
 use crate::own_window::{MonitorsLink, OwnWindowsLink};
 use crate::per_second::PerSecond;
-use crate::plugins::{self, Control, Plugin, Plugins};
+use crate::plugins::{self, Plugins};
 use crate::problems::{self, InGraph};
 use crate::runtime::{Problem, Runtime};
 use crate::settings_dialog::{SettingsAction, SettingsDialog};
@@ -57,11 +57,11 @@ use crate::shell::{Drawer, RightTab, Shell, View};
 use crate::signal_table::SignalTable;
 use crate::sounds::{self, Sounds};
 use crate::storage::{self, Opened};
+use crate::streams::Streams;
 use crate::synapse_step::Readings;
 use crate::ui_layout::{Layout as UiLayout, LayoutFile, MainWindow, Placement};
 use crate::unplugged::{self, UnpluggedDevice};
 use crate::vizlet_windows::{VizletWindows, WindowAction};
-use crate::youtube_chat::YouTubeChat;
 use user_library::ForSaved;
 
 use crate::{editor_view, main_screen, new_vizlet_place, pin_names, templates, theme, ui_layout};
@@ -74,8 +74,8 @@ pub struct StarVizionApp {
     /// The user's names for devices and Signals.
     names: DeviceNames,
     input_sources: InputSourcesState,
-    /// The YouTube chat data source; connected only when the pilot asks.
-    youtube: YouTubeChat,
+    /// The plugins built in: YouTube and Twitch.
+    streams: Streams,
     output_log: OutputLog,
     library: Library,
     /// What the user saved to use again.
@@ -231,8 +231,8 @@ impl StarVizionApp {
         let to_draw = off_screen
             .as_ref()
             .map(|(off_screen, _)| off_screen.clone());
-        let youtube = YouTubeChat::load(&folders);
-        let library_panel = LibraryPanel::new(&[Control::description(&youtube)]);
+        let streams = Streams::load(&folders);
+        let library_panel = LibraryPanel::new(&streams.descriptions());
         let sounds = Sounds::start(context, folders.sounds());
         sounds.share(context);
         let mut app = StarVizionApp {
@@ -241,7 +241,7 @@ impl StarVizionApp {
             signals: SignalTable::default(),
             names: DeviceNames::default(),
             input_sources: InputSourcesState::default(),
-            youtube,
+            streams,
             output_log,
             library: Library::default(),
             user_library: UserLibrary::default(),
@@ -846,8 +846,8 @@ impl StarVizionApp {
         for &id in shown {
             self.runtime.lines_go_by(id, self.windows.lines_go_by(id));
         }
-        let youtube = self.youtube.plugin();
-        let list: [&dyn Plugin; 1] = [&youtube];
+        let streams = self.streams.now();
+        let list = streams.plugins();
         let plugins = Plugins::new(&list);
         let readings = Readings {
             signals: &self.signals,
@@ -1013,8 +1013,8 @@ impl StarVizionApp {
             let Some(vizlet) = self.library.vizlet(id) else {
                 continue;
             };
-            let youtube = self.youtube.plugin();
-            let list: [&dyn Plugin; 1] = [&youtube];
+            let streams = self.streams.now();
+            let list = streams.plugins();
             if let Some(graph) = plugins::with_triggers(&vizlet.graph, Plugins::new(&list)) {
                 let mut vizlet = vizlet.clone();
                 vizlet.graph = graph;
@@ -1042,32 +1042,32 @@ impl StarVizionApp {
         editor_view::show(ui, tab, shell, widths, |ui, part| match part {
             EditorPart::Left(LeftPane::Shapes) => {
                 if input_sources::line_above_shapes(ui, &mut self.input_sources) {
-                    let sources = (&self.names, &self.signals, &mut self.youtube);
+                    let sources = (&self.names, &self.signals, &mut self.streams);
                     // WHY: there is no graph on this tab to select a device's node on.
                     input_sources(ui, &mut self.input_sources, sources, input_error);
                 }
                 ui.separator();
-                let youtube = self.youtube.plugin();
-                let list: [&dyn Plugin; 1] = [&youtube];
+                let streams = self.streams.now();
+                let list = streams.plugins();
                 let parts = (&*self.fonts, Plugins::new(&list));
                 changed.extend(self.graph_editor.shapes(ui, &mut self.library, parts));
             }
             EditorPart::Left(LeftPane::Attached) => {
                 if input_sources::line_above_shapes(ui, &mut self.input_sources) {
-                    let sources = (&self.names, &self.signals, &mut self.youtube);
+                    let sources = (&self.names, &self.signals, &mut self.streams);
                     signals_to_drag(ui, &mut self.input_sources, sources, input_error);
                 }
                 ui.separator();
                 let of_devices = (&self.signals, &mut self.names);
                 let fonts = &self.fonts;
-                let youtube = self.youtube.plugin();
-                let list: [&dyn Plugin; 1] = [&youtube];
+                let streams = self.streams.now();
+                let list = streams.plugins();
                 let parts = (&**fonts, Plugins::new(&list), &self.runtime);
                 let library = &mut self.library;
                 changed.extend(self.graph_editor.attached(ui, library, of_devices, parts));
             }
             EditorPart::Left(LeftPane::InputSources) => {
-                let sources = (&self.names, &self.signals, &mut self.youtube);
+                let sources = (&self.names, &self.signals, &mut self.streams);
                 let clicked = input_sources(ui, &mut self.input_sources, sources, input_error);
                 if let Some(device) = clicked {
                     self.graph_editor.select_device(&device, &self.signals);
@@ -1076,8 +1076,8 @@ impl StarVizionApp {
             EditorPart::Centre => {
                 let (signals, names) = (&self.signals, &mut self.names);
                 let (library, fonts) = (&mut self.library, &self.fonts);
-                let youtube = self.youtube.plugin();
-                let list: [&dyn Plugin; 1] = [&youtube];
+                let streams = self.streams.now();
+                let list = streams.plugins();
                 let editor = (&**fonts, Plugins::new(&list), &self.runtime);
                 let autosave = self.autosave.as_ref().ok();
                 let pictures = &mut self.card_pictures;
@@ -1096,8 +1096,8 @@ impl StarVizionApp {
             }
             EditorPart::SelectedNode => {
                 selected_node_shown = true;
-                let youtube = self.youtube.plugin();
-                let list: [&dyn Plugin; 1] = [&youtube];
+                let streams = self.streams.now();
+                let list = streams.plugins();
                 let edits = self.graph_editor.selected_node(
                     ui,
                     &mut self.library,
@@ -1146,7 +1146,7 @@ impl StarVizionApp {
 fn input_sources(
     ui: &mut Ui,
     state: &mut InputSourcesState,
-    (names, table, youtube): (&DeviceNames, &SignalTable, &mut YouTubeChat),
+    (names, table, streams): (&DeviceNames, &SignalTable, &mut Streams),
     input_error: Option<&str>,
 ) -> Option<DeviceIdentity> {
     let devices = Devices {
@@ -1154,7 +1154,7 @@ fn input_sources(
         table,
         on_graph: &[],
     };
-    let mut plugins: [&mut dyn Control; 1] = [youtube];
+    let mut plugins = streams.controls();
     input_sources::show(ui, state, devices, input_error, &mut plugins)
 }
 
@@ -1162,7 +1162,7 @@ fn input_sources(
 fn signals_to_drag(
     ui: &mut Ui,
     state: &mut InputSourcesState,
-    (names, table, youtube): (&DeviceNames, &SignalTable, &mut YouTubeChat),
+    (names, table, streams): (&DeviceNames, &SignalTable, &mut Streams),
     input_error: Option<&str>,
 ) {
     let devices = Devices {
@@ -1170,7 +1170,7 @@ fn signals_to_drag(
         table,
         on_graph: &[],
     };
-    let mut plugins: [&mut dyn Control; 1] = [youtube];
+    let mut plugins = streams.controls();
     input_sources::show_with_signals(ui, state, devices, input_error, &mut plugins);
 }
 
@@ -1306,7 +1306,7 @@ impl eframe::App for StarVizionApp {
         self.drain_input();
         self.save_serials();
         self.sync_pin_names();
-        self.youtube.drain();
+        self.streams.drain();
         self.window_actions(context);
         self.put_back_from_backup(context);
         self.keep_loaded();
@@ -1698,7 +1698,7 @@ mod tests {
             let nowhere = folders(self.folder.file().with_file_name("closed"));
             self.app.settings = SettingsDialog::load(&nowhere);
             self.app.layout_file = LayoutFile::load(&nowhere).0;
-            self.app.youtube = YouTubeChat::load(&nowhere);
+            self.app.streams = Streams::load(&nowhere);
         }
 
         fn frame(&mut self, events: Vec<Event>) {
@@ -3487,7 +3487,7 @@ mod tests {
         bench.frame(Vec::new());
         assert_eq!(bench.app.sounds.played(), []);
 
-        Control::try_event(&mut bench.app.youtube, "superchat");
+        crate::plugins::Control::try_event(&mut bench.app.streams.youtube, "superchat");
         bench.frame(Vec::new());
         let played = bench.app.sounds.played();
         assert_eq!(played.len(), 1);
@@ -3502,6 +3502,53 @@ mod tests {
         assert!(bench.has_text("🔇") && !bench.has_text("🔊"));
         bench.click("🔇");
         assert!(!bench.app.settings.settings().is_muted);
+    }
+
+    #[test]
+    fn twitch_is_tried_from_its_icon_without_a_connect_and_its_chat_reaches_a_vizlet() {
+        use starvizion_model::{Endpoint, FIELD_CANVAS, Port};
+        let mut bench = Bench::new("twitch");
+        let (id, _) = an_engram_through_two_synapses(&mut bench);
+        bench.click("Twitch");
+        assert!(bench.has_text("⏺ Not connected."));
+        assert!(!bench.has_text("Connect") && !bench.has_text("Go live"));
+
+        let mut vizlet = bench.app.library.vizlet(id).unwrap().clone();
+        let synapse = vizlet.graph.layers()[0];
+        let mut twitch = crate::plugins::new_node(starvizion_twitch::description());
+        twitch.switch("chat.history", true);
+        let at = GraphPosition { x: 0.0, y: 1200.0 };
+        let library = &mut bench.app.library;
+        let twitch = (vizlet.graph)
+            .add_node(NodeKind::Plugin(twitch), at, library)
+            .unwrap();
+        let end = |node, port| Endpoint { node, port };
+        let (from, to) = (end(twitch, Port::Fixed), end(synapse, Port::Plugin));
+        vizlet.graph.plug(from, to, library).unwrap();
+        let NodeKind::Synapse(synapse) = vizlet.graph.node(synapse).unwrap().kind else {
+            panic!("not a Synapse");
+        };
+        let mut synapse = library.synapse(synapse).unwrap().clone();
+        synapse
+            .slots
+            .set_formula(FIELD_CANVAS, Some("TwitchChatHistory"));
+        library.insert_synapse(synapse);
+        bench.app.vizlet_changed(vizlet, By::User);
+        for _ in 0..2 {
+            bench.click("Try chat line");
+        }
+        assert!(!bench.has_text("does not have"), "the name is known");
+        let streams = bench.app.streams.now();
+        let list = streams.plugins();
+        let node = bench.app.library.vizlet(id).unwrap().graph.node(twitch);
+        let Some(NodeKind::Plugin(node)) = node.map(|node| &node.kind) else {
+            panic!("not a plugin");
+        };
+        let shown = Plugins::new(&list).value(node, "chat.history");
+        let Some(starvizion_starcalc::Value::Text(shown)) = shown else {
+            panic!("{shown:?}");
+        };
+        assert!(shown.starts_with("starvizion_test: o7 Commander!\nLongRangeLarry: "));
     }
 
     /// Where the widget `id` is on screen.

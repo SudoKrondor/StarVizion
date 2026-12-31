@@ -2759,7 +2759,7 @@ are in [Plugin-Answers-2026-12-26.md](decisions/Plugin-Answers-2026-12-26.md).*
 - **Frameshift Command is left alone for now** (*Krondor*): Dominik, its developer, has his own VR overlays, and adding them
   to StarVizion would bring users little.
 - **Twitch gets a plugin like YouTube's** (*Krondor*). Triggers for its events, such as raids, subs, follows and bits, are
-  talked about later. It is in 0.5 ([D84](#d84-everything-is-in-05-and-05-becomes-10)).
+  talked about later. It is in 0.5 ([D84](#d84-everything-is-in-05-and-05-becomes-10)). *Its items: [D111](#d111-twitch-signed-in-with-five-kinds-of-event).*
 
 **Chosen for the plan**
 
@@ -3271,7 +3271,7 @@ docs link to it.*
 - **`showing` has no gap between two turns,** as in the mockup. So a shape that fades in with it does not fade in again for the second one;
   words that change do arrive again.
 - **Each Plugin node has a line of its own,** by its own Showing's seconds, also with that item's switch off. Whose turn it is is worked
-  out from when each arrived (`crates/youtube/src/turns.rs`); nothing about it is stored. **Known limit:** more seconds, set during a
+  out from when each arrived (`crates/streaming/src/turns.rs`, which Twitch uses too); nothing about it is stored. **Known limit:** more seconds, set during a
   stream, can bring back one that already had its turn.
 - The latest 1000 Super Chats and the latest 1000 memberships are kept.
 - **The colours are ours,** close to YouTube's, which sends only the tier: blue, light blue, green, yellow, orange, magenta and red.
@@ -3964,3 +3964,33 @@ Krondor looked at the Synapse "as someone who has never seen it", and found too 
 - **Every row has its name in words,** also Rotation and Fill colour. The round button that turns a Signal the other way comes after the name once there is a Signal. Fill colour keeps its disc.
 - **"on New Kinesis" is gone from the rows,** as the bar says it. Its hint is on the row's name. "only here" stays.
 - **"Filled only" leaves out a group** with no row in use.
+
+## D111. Twitch: signed in, with five kinds of event
+
+*Krondor, 2026-12-30, approving the split of Refactor slice 32, the way to connect and six picks. Alan is to agree the list of what Twitch
+offers ([Questions-for-Alan-32a.md](decisions/Questions-for-Alan-32a.md)); it was built before his answer, and is his to change.*
+
+**Decided**
+
+- **Slice 32 is three slices.** 32a: the icon, the node, its items, its triggers and its Try buttons, all of which work without Twitch.
+  32b: signing in, and the live channel. 32c: the templates Twitch Chat and Streaming Chat, and how the two chats are mixed.
+- **StarVizion signs in to Twitch** (32b), with the code that Twitch shows for an app without a secret, and reads the channel's events as Twitch
+  sends them (EventSub). It asks to read only. Reading the chat without signing in, as older apps do (IRC), would have no follows, does
+  not say how many subscriptions a gift was, and rests on a guest login that Twitch does not describe.
+- **Five kinds of event,** each a group on the node: Chat, Cheer, Subscription, Follow and Raid; and Connection, as YouTube has.
+- **What is their own:** a cheer has its Bits; a subscription its Kind (new, renewed, gifted), Tier, Months and Gifts; a raid its Viewers.
+- **All but chat lines take turns,** each kind in a line of its own, as Super Chats do ([D94](#d94-super-chats-and-memberships-take-turns-and-super-chats-are-in-the-chat-history)).
+- **Fifty gifted subscriptions are one event,** with Gifts at 50, not fifty alerts.
+- **Cheers are not in the chat history,** as Super Chats are not.
+- **No Go live until 32b,** so there is no Connect that does nothing.
+
+**How slice 32a is built** (*ours, for Krondor to change*)
+
+- **Who did it is always "Author",** also for a raid and a follow, so a formula made for one kind works for another after changing one word.
+- **The tier is a text,** "Tier 1", "Tier 2", "Tier 3" or "Prime", ready to show. Neither bits nor tiers have picks of their own yet, as a Super
+  Chat's tiers do (D104).
+- **YouTube and Twitch share how events are kept** (`crates/streaming`): the turns, the chat history, how long an event shows, and the
+  words for what every kind has. An event of one platform lasts and waits exactly as one of the other does. A plugin made by others does not use
+  that crate, and `starvizion-provider-api` is not changed.
+- **The two histories are two texts.** A Synapse with both plugins can show both, one after the other; one chat with the lines of both in the order
+  they came is for 32c.

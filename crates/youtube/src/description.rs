@@ -5,16 +5,17 @@
 use std::sync::LazyLock;
 
 use starvizion_provider_api::{
-    Behaviour, BoxKind, Connection, Description, Form, Group, Icon, InputBox, Item, NodeNumber,
-    Pick, TryButton, Unit, ValueType,
+    Behaviour, BoxKind, Connection, Description, Group, Icon, InputBox, Item, Pick, TryButton,
+    ValueType,
 };
+use starvizion_streaming::items::{self, age, count, typed, waiting};
 
-use crate::feed::{
-    AGE_LIMIT, HISTORY_LINES, MOST_HISTORY_LINES, SHOWING_SECONDS, TIER_COLOURS, TIER_PICKS,
-};
+use crate::feed::{TIER_COLOURS, TIER_PICKS};
 
 /// The plugin's id, which saved Vizlets name.
 pub const ID: &str = "youtube";
+
+const NAME: &str = "YouTube";
 
 /// What YouTube says about itself.
 pub fn description() -> &'static Description {
@@ -22,58 +23,16 @@ pub fn description() -> &'static Description {
     &DESCRIPTION
 }
 
-// WHY: the casts below are of constants that fit in a u16: 600 seconds, 5 and 50 lines.
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "the constants are small whole numbers"
-)]
 fn describe() -> Description {
-    use Behaviour::{Age, Count, Value};
+    use Behaviour::Value;
     use ValueType::{Colour, Number, OnOff, Text};
-    let seconds = NodeNumber::new(1, AGE_LIMIT as u16, SHOWING_SECONDS as u16, Unit::Seconds);
-    let lines = NodeNumber::new(
-        1,
-        MOST_HISTORY_LINES as u16,
-        HISTORY_LINES as u16,
-        Unit::Lines,
-    );
-    let showing = |id: &str, what: &str| {
-        let hint = format!(
-            "On for a while after each {what}, like a held button. Set how many seconds in the \
-             YouTube node."
-        );
-        Item::new(id, "Showing", OnOff, Behaviour::Showing(seconds), &hint)
-    };
-    let queued = |id: &str, what: &str| {
-        let hint = format!(
-            "On while a {what} shows. Set how many seconds each one gets in the YouTube node: the \
-             next waits until then."
-        );
-        Item::new(id, "Showing", OnOff, Behaviour::Showing(seconds), &hint)
-    };
-    let waiting = |id: &str, what: &str| {
-        let hint = format!("How many wait for the {what} on the screen to have had its time.");
-        Item::new(id, "Waiting", Number, Value, &hint)
-    };
-    let age = |id: &str, what: &str| {
-        let hint = format!("Seconds since the {what} began to show, up to 10 minutes (600).");
-        Item::new(id, "Age", Number, Age, &hint)
-    };
-    let count = |id: &str, what: &str| {
-        let hint = format!(
-            "Rises by one with each {what} that shows, so a new one can be told from the last."
-        );
-        Item::new(id, "Count", Number, Count, &hint)
-    };
+    let showing = |id: &str, what: &str| items::showing(NAME, id, what);
+    let queued = |id: &str, what: &str| items::queued(NAME, id, what);
     let chat = Group::new("chat", "CHAT", true)
         .item(Item::new("chat.author", "Author", Text, Value, "Who wrote the latest chat line.").switched_on())
         .item(Item::new("chat.message", "Message", Text, Value, "The latest chat line.").switched_on())
-        .item(Item::new(
+        .item(items::history(
             "chat.history",
-            "History",
-            Text,
-            Behaviour::History(lines),
             "The latest chat lines, \"Author: message\", oldest first, without the Super Chats. Set how \
              many in the YouTube node, up to 50.",
         ))
@@ -173,7 +132,7 @@ fn describe() -> Description {
             "off, looking up, connected, reconnecting or ended.",
         ));
     let icon = Icon::letters("YT", [0xD0, 0x1E, 0x1E]);
-    Description::new(ID, "YouTube", env!("CARGO_PKG_VERSION"), icon)
+    Description::new(ID, NAME, env!("CARGO_PKG_VERSION"), icon)
         .group(chat)
         .group(super_chat)
         .group(membership)
@@ -247,20 +206,10 @@ fn connection_needs() -> Connection {
         )))
 }
 
-/// A made-up event of the kind `id` with an author and a message, as typed.
-fn typed(id: &str, label: &str) -> Form {
-    Form::new(id, label)
-        .input(InputBox::new(
-            "author",
-            "Author",
-            BoxKind::line("StarVizion test", ""),
-            "",
-        ))
-        .input(InputBox::new("message", "Message", BoxKind::lines(""), ""))
-}
-
 #[cfg(test)]
 mod tests {
+    use starvizion_streaming::SHOWING_SECONDS;
+
     use super::*;
     use crate::ChatFeed;
 

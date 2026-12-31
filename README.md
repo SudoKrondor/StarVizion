@@ -79,6 +79,8 @@ Dangerous. It will ship with StarVizion and stay idle until Elite Intel runs. Ne
 | `crates/input` | Controllers, through SDL3's joystick API |
 | `crates/render` | Turns shapes, looks and effects into what a Vizlet window draws |
 | `crates/sound` | Reads sound files and plays them |
+| `crates/streaming` | What the streaming plugins share: how events are kept, timed and described |
+| `crates/twitch` | Twitch: chat, cheers, subscriptions, follows and raids; not connected to Twitch yet ([D111](docs/DECISIONS.md#d111-twitch-signed-in-with-five-kinds-of-event)) |
 | `crates/youtube` | YouTube live chat ([D31](docs/DECISIONS.md#d31-youtube-live-chat-is-built-in-like-controller-input)) |
 | `crates/provider-api` | The API for plugins, a draft |
 | `plugins/elite-intel` | The Elite Intel plugin, a placeholder so far |

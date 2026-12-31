@@ -3,6 +3,8 @@
 
 use std::collections::VecDeque;
 
+use crate::feed::Shown;
+
 /// The most events kept. A stream does not reach it in one sitting; beyond it the oldest go.
 const MOST_EVENTS: usize = 1000;
 
@@ -11,7 +13,7 @@ const MOST_EVENTS: usize = 1000;
 /// Whose turn it is follows from the arrival times and the seconds each shows, and nothing is
 /// stored about it: every Plugin node has seconds of its own, so each has a line of its own.
 #[derive(Debug)]
-pub(crate) struct Turns<T> {
+pub struct Turns<T> {
     /// Oldest first.
     events: VecDeque<Arrived<T>>,
     /// How many were let go from the front.
@@ -26,7 +28,7 @@ struct Arrived<T> {
 
 /// The event on the screen, or the last one that was.
 #[derive(Debug, PartialEq)]
-pub(crate) struct Turn<'a, T> {
+pub struct Turn<'a, T> {
     pub event: &'a T,
     /// When its turn began.
     pub began: f64,
@@ -34,6 +36,17 @@ pub(crate) struct Turn<'a, T> {
     pub count: u32,
     /// How many wait behind it.
     pub waiting: u32,
+}
+
+impl<T> Turn<'_, T> {
+    /// When it began, and how many came before and wait behind it.
+    pub fn shown(&self) -> Shown {
+        Shown {
+            began: self.began,
+            count: self.count,
+            waiting: self.waiting,
+        }
+    }
 }
 
 impl<T> Default for Turns<T> {

@@ -19,6 +19,8 @@ starvizion-render = { path = "crates/render" }
 starvizion-sound = { path = "crates/sound" }
 starvizion-provider-api = { path = "crates/provider-api" }
 starvizion-plugin-elite-intel = { path = "plugins/elite-intel" }
+starvizion-streaming = { path = "crates/streaming" }
+starvizion-twitch = { path = "crates/twitch" }
 starvizion-youtube = { path = "crates/youtube" }
 
 # WHY: sdl3-sys, not the `sdl3` wrapper: the wrapper only runs on the main thread and does not expose a joystick's

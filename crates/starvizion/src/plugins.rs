@@ -11,10 +11,9 @@ use eframe::egui;
 use starvizion_model::{Endpoint, Graph, NodeId, NodeKind, PluginNode, Synapse, ValueType};
 use starvizion_provider_api::{self as api, Behaviour, Description, Item};
 use starvizion_starcalc::{Color, Value};
-use starvizion_youtube::{ChatFeed, EventKind, FieldValue, SHOWING_SECONDS};
+use starvizion_streaming::{Feed, FieldValue, SHOWING_SECONDS};
 
 use crate::synapse_check::{self, PluginInput};
-use crate::youtube_chat::Chat;
 
 /// A plugin as it is now: what it says about itself, and what each of its items gives.
 pub trait Plugin {
@@ -467,37 +466,48 @@ pub fn inputs_of(graph: &Graph, synapse: NodeId, plugins: Plugins) -> Vec<Plugin
     read.map(|read| read.input).collect()
 }
 
-/// YouTube's live chat as a plugin: its feed on its own clock.
-pub struct YouTube<'a> {
-    pub feed: &'a ChatFeed,
+/// A streaming plugin built into StarVizion, on its feed's own clock.
+pub struct Streaming<'a, F> {
+    pub feed: &'a F,
     pub now: f64,
 }
 
-/// How many seconds an event of `kind` shows on YouTube's `node`: the number of that kind's Showing,
+/// YouTube's live chat as a plugin.
+pub type YouTube<'a> = Streaming<'a, starvizion_youtube::ChatFeed>;
+
+/// A Twitch channel as a plugin.
+pub type Twitch<'a> = Streaming<'a, starvizion_twitch::ChatFeed>;
+
+/// A feed that made-up events can be sent to.
+pub trait MadeUp: Feed {
+    /// One with nothing received yet, apart from the real one.
+    fn trial() -> Box<dyn Trial>;
+}
+
+/// How many seconds an event of `kind` shows on the `node` of `F`'s plugin: the number of that kind's Showing,
 /// with its switch on or off.
-fn showing_seconds(node: &PluginNode, kind: EventKind) -> f64 {
-    let mut items = starvizion_youtube::description().items();
+fn showing_seconds<F: Feed>(node: &PluginNode, kind: F::Kind) -> f64 {
+    let mut items = F::description().items();
     let showing = items.find(|item| {
-        matches!(item.behaviour, Behaviour::Showing(_))
-            && EventKind::of_field(&item.id) == Some(kind)
+        matches!(item.behaviour, Behaviour::Showing(_)) && F::kind_of(&item.id) == Some(kind)
     });
     let showing = showing.expect("every kind of event has a Showing");
     f64::from(number_of(node, showing))
 }
 
-impl YouTube<'_> {
-    /// Whether `node` lets the event of `kind` on the screen turn the Showing `item` on: that its tier's
-    /// pick is on, for a Super Chat (D104).
-    fn is_picked(&self, item: &Item, node: &PluginNode, kind: EventKind) -> bool {
-        let seconds = showing_seconds(node, kind);
+impl<F: Feed> Streaming<'_, F> {
+    /// Whether `node` lets the event of `kind` on the screen turn the Showing `item` on: that its
+    /// pick is on, such as a Super Chat's tier (D104).
+    fn is_picked(&self, item: &Item, node: &PluginNode, kind: F::Kind) -> bool {
+        let seconds = showing_seconds::<F>(node, kind);
         let pick = self.feed.pick(kind, self.now, seconds);
         pick.is_none_or(|pick| node.is_picked(&item.id, pick))
     }
 }
 
-impl Plugin for YouTube<'_> {
+impl<F: MadeUp> Plugin for Streaming<'_, F> {
     fn description(&self) -> &Description {
-        starvizion_youtube::description()
+        F::description()
     }
 
     fn value(&self, item: &Item, node: &PluginNode) -> Option<Value<'_>> {
@@ -506,13 +516,13 @@ impl Plugin for YouTube<'_> {
             return Some(Value::Text(self.feed.history(lines)));
         }
         // WHY: the connection's items belong to no event, and do not read the seconds.
-        let kind = EventKind::of_field(&item.id);
+        let kind = F::kind_of(&item.id);
         if let (Behaviour::Showing(_), Some(kind)) = (item.behaviour, kind)
             && !self.is_picked(item, node, kind)
         {
             return Some(Value::Boolean(false));
         }
-        let seconds = kind.map_or(SHOWING_SECONDS, |kind| showing_seconds(node, kind));
+        let seconds = kind.map_or(SHOWING_SECONDS, |kind| showing_seconds::<F>(node, kind));
         Some(match self.feed.field(&item.id, self.now, seconds)? {
             FieldValue::Boolean(value) => Value::Boolean(value),
             FieldValue::Number(value) => Value::Number(value),
@@ -522,10 +532,11 @@ impl Plugin for YouTube<'_> {
     }
 
     fn is_changing(&self, item: &Item, node: &PluginNode) -> bool {
-        let Some(kind) = EventKind::of_field(&item.id) else {
+        let Some(kind) = F::kind_of(&item.id) else {
             return false;
         };
-        let (feed, now, seconds) = (self.feed, self.now, showing_seconds(node, kind));
+        let (feed, now) = (self.feed, self.now);
+        let seconds = showing_seconds::<F>(node, kind);
         let changing = match item.behaviour {
             Behaviour::Age => feed.is_counting(kind, now, seconds),
             Behaviour::Showing(_) => {
@@ -537,7 +548,7 @@ impl Plugin for YouTube<'_> {
     }
 
     fn trial(&self) -> Option<Box<dyn Trial>> {
-        Some(Box::new(Chat::default()))
+        Some(F::trial())
     }
 }
 
@@ -548,7 +559,7 @@ pub mod tests {
     use starvizion_provider_api::{
         BoxKind, Connection, Group, Icon, InputBox, NodeNumber, TryButton, Unit,
     };
-    use starvizion_youtube::{ChatMessage, SuperChat};
+    use starvizion_youtube::{ChatFeed, ChatMessage, SuperChat};
 
     use super::*;
 
@@ -840,12 +851,19 @@ pub mod tests {
     }
 
     #[test]
-    fn youtube_gives_every_item_with_its_type() {
-        let feed = ChatFeed::default();
-        let youtube = youtube_at(&feed, 0.0);
-        let node = new_node(youtube.description());
-        for item in youtube.description().items() {
-            let value = youtube.value(item, &node);
+    fn youtube_and_twitch_give_every_item_with_its_type() {
+        gives_every_item_with_its_type(&youtube_at(&ChatFeed::default(), 0.0));
+        let feed = starvizion_twitch::ChatFeed::default();
+        gives_every_item_with_its_type(&Twitch {
+            feed: &feed,
+            now: 0.0,
+        });
+    }
+
+    fn gives_every_item_with_its_type(plugin: &dyn Plugin) {
+        let node = new_node(plugin.description());
+        for item in plugin.description().items() {
+            let value = plugin.value(item, &node);
             let same = matches!(
                 (value_type(item), value),
                 (Some(ValueType::Number), Some(Value::Number(_)))

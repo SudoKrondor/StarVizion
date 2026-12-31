@@ -188,6 +188,31 @@ Gifted memberships as each viewer receives them are not read: one gift to fifty 
 `gifting` event already covers it. Deleted messages, polls and bans are not read either. Chat from before connecting
 (YouTube sends the last few minutes on connect) is skipped.
 
+### Twitch Signals
+
+*Refactor slice 32a, 2026-12-30 ([D111](DECISIONS.md#d111-twitch-signed-in-with-five-kinds-of-event)); Alan is to agree the list.* The built-in Twitch
+source (`crates/twitch`) offers these, each an item of the Twitch plugin's node, in its groups CHAT, CHEER, SUBSCRIPTION, FOLLOW, RAID and
+CONNECTION (`crates/twitch/src/description.rs`). In a formula `chat.author` is `TwitchChatAuthor` and `raid.viewers` is `TwitchRaidViewers`.
+**Until slice 32b they are filled by the Try buttons and forms only.**
+
+| Field | Type | What it holds |
+|---|---|---|
+| `connected`, `status` | boolean, text | False and `off` until slice 32b |
+| `chat.author`, `chat.message` | text | The latest chat line and who wrote it |
+| `chat.history` | text | The latest chat lines, as YouTube's: 5, or what its node is set to, 1 to 50. Only chat lines are in it, no cheers |
+| `cheer.author`, `cheer.message` | text | Who cheered, and what they wrote; empty for bits alone |
+| `cheer.bits` | number | How many bits it was |
+| `subscription.author`, `subscription.message` | text | Who subscribed or gave subscriptions to others, and what they wrote |
+| `subscription.kind` | text | `new`, `renewed` or `gifted` |
+| `subscription.tier` | text | `Tier 1`, `Tier 2`, `Tier 3` or `Prime` |
+| `subscription.months` | number | How many months in all; 0 for gifts |
+| `subscription.gifts` | number | How many were given at once; 0 unless they are gifts. Fifty at once are one event |
+| `follow.author` | text | Who began to follow |
+| `raid.author`, `raid.viewers` | text, number | The channel that sent its viewers over, and how many came |
+| `*.count` | number | Rises by one with each chat line, and as each of the others gets its turn |
+| `*.waiting` | number | How many wait for their turn; not for chat lines, which do not wait (D94) |
+| `*.age`, `*.showing` | number, boolean | As YouTube's, above |
+
 ### Simulator Signals
 
 *After 0.5, as an icon under Input sources (plan, section 2.5).*

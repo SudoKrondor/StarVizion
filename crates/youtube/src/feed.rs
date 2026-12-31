@@ -2,26 +2,11 @@
 //! (D94), and the connection. These are the YouTube Signals a Vizlet reads
 //! (`docs/signals-and-synapses.md`, YouTube Chat Signals).
 
-use std::collections::VecDeque;
+use starvizion_provider_api::Description;
+use starvizion_streaming::{ChatLines, Feed, FieldValue, HISTORY_LINES, Shown, Turns};
 
 use crate::connection::{ChatEvent, ChatStatus};
 use crate::message::{ChatMessage, Membership, SuperChat};
-use crate::turns::Turns;
-
-/// The most an `age` field counts to, in seconds: ten minutes. It stays there, as it reads before
-/// the first event of its kind, so an idle stream gives a Vizlet nothing to evaluate.
-pub const AGE_LIMIT: f64 = 600.0;
-
-/// How long an event shows, in seconds, unless the Plugin node reading it says otherwise. What Input
-/// sources shows.
-pub const SHOWING_SECONDS: f64 = 5.0;
-
-/// How many lines `chat.history` holds unless the Plugin node reading it says otherwise. What
-/// Input sources shows.
-pub const HISTORY_LINES: usize = 5;
-
-/// The most chat lines kept for `chat.history`.
-pub const MOST_HISTORY_LINES: usize = 50;
 
 /// What `superchat.colour` is for each tier, from 1 up, close to the colours YouTube gives them:
 /// blue, light blue, green, yellow, orange, magenta, red. YouTube sends the tier only.
@@ -51,11 +36,7 @@ pub(crate) const TIER_PICKS: [&str; 7] = ["1", "2", "3", "4", "5", "6", "7"];
 #[derive(Debug, Default)]
 pub struct ChatFeed {
     status: ChatStatus,
-    chat_author: String,
-    chat_message: String,
-    chat_count: u32,
-    chat_at: Option<f64>,
-    history: History,
+    chat: ChatLines,
     super_chats: Turns<SuperChat>,
     memberships: Turns<Membership>,
 }
@@ -89,15 +70,6 @@ pub struct Field<'a> {
     pub value: FieldValue<'a>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum FieldValue<'a> {
-    Boolean(bool),
-    Number(f64),
-    /// Red, green and blue.
-    Colour([u8; 3]),
-    Text(&'a str),
-}
-
 impl ChatFeed {
     /// Takes what the connection reported, at `now`.
     pub fn apply(&mut self, event: ChatEvent, now: f64) {
@@ -111,13 +83,7 @@ impl ChatFeed {
     /// tried out without one being paid for.
     pub fn receive(&mut self, message: ChatMessage, now: f64) {
         match message {
-            ChatMessage::Chat { author, text } => {
-                self.history.add(&author, &text);
-                self.chat_author = author;
-                self.chat_message = text;
-                self.chat_count = self.chat_count.saturating_add(1);
-                self.chat_at = Some(now);
-            }
+            ChatMessage::Chat { author, text } => self.chat.add(author, text, now),
             // WHY: neither goes into the history: it is usually shown apart from them (D94).
             ChatMessage::SuperChat(super_chat) => self.super_chats.arrive(super_chat, now),
             ChatMessage::Membership(membership) => self.memberships.arrive(membership, now),
@@ -137,74 +103,6 @@ impl ChatFeed {
         self.status == ChatStatus::Connected
     }
 
-    /// When the event of `kind` that shows now, or showed last, began to, if each shows for
-    /// `seconds`.
-    fn began(&self, kind: EventKind, now: f64, seconds: f64) -> Option<f64> {
-        match kind {
-            EventKind::Chat => self.chat_at,
-            EventKind::SuperChat => Some(self.super_chats.turn(now, seconds)?.began),
-            EventKind::Membership => Some(self.memberships.turn(now, seconds)?.began),
-        }
-    }
-
-    /// Seconds since the event of `kind` on the screen began to show, at most [`AGE_LIMIT`], which
-    /// it also reads before the first one. Each shows for `seconds`.
-    pub fn age(&self, kind: EventKind, now: f64, seconds: f64) -> f64 {
-        self.began(kind, now, seconds)
-            .map_or(AGE_LIMIT, |at| (now - at).clamp(0.0, AGE_LIMIT))
-    }
-
-    /// Whether an event of `kind` is on the screen, if each shows for `seconds`: an event held like
-    /// a button for that long. False before the first one.
-    pub fn showing(&self, kind: EventKind, now: f64, seconds: f64) -> bool {
-        // WHY: added up as `Turns` does, so it is not off for a frame between two turns.
-        self.began(kind, now, seconds)
-            .is_some_and(|at| now < at + seconds)
-    }
-
-    /// Whether the `age` of `kind` is still counting, so what reads it changes every frame.
-    pub fn is_counting(&self, kind: EventKind, now: f64, seconds: f64) -> bool {
-        self.age(kind, now, seconds) < AGE_LIMIT
-    }
-
-    /// Whether an event of `kind` waits for its turn, so every field of that kind changes with time
-    /// alone. Never for chat lines, which do not take turns.
-    pub fn is_waiting(&self, kind: EventKind, now: f64, seconds: f64) -> bool {
-        let waiting = match kind {
-            EventKind::Chat => None,
-            EventKind::SuperChat => self.super_chats.turn(now, seconds).map(|turn| turn.waiting),
-            EventKind::Membership => self.memberships.turn(now, seconds).map(|turn| turn.waiting),
-        };
-        waiting.is_some_and(|waiting| waiting > 0)
-    }
-
-    /// The id of the pick, in the description of `kind`'s Showing, that the event on the screen or
-    /// the last one there is (D104): a Super Chat's tier. `None` for a kind without picks, and before
-    /// the first event.
-    pub fn pick(&self, kind: EventKind, now: f64, seconds: f64) -> Option<&'static str> {
-        match kind {
-            EventKind::SuperChat => {
-                let turn = self.super_chats.turn(now, seconds)?;
-                Some(TIER_PICKS[tier_place(turn.event.tier)])
-            }
-            EventKind::Chat | EventKind::Membership => None,
-        }
-    }
-
-    /// The latest `lines` chat lines, "Author: message", oldest first, one to a line: fewer
-    /// before that many have come. Super Chats and memberships are not among them.
-    pub fn history(&self, lines: usize) -> &str {
-        self.history.latest(lines)
-    }
-
-    /// The field `name` at `now`, if each event shows for `seconds`, and `chat.history`
-    /// [`HISTORY_LINES`] long.
-    pub fn field(&self, name: &str, now: f64, seconds: f64) -> Option<FieldValue<'_>> {
-        let fields = self.fields(now, seconds);
-        let found = fields.into_iter().find(|field| field.name == name)?;
-        Some(found.value)
-    }
-
     // WHY: one list, so the order the panel shows is read in one place.
     /// Every field at `now`, if each event shows for `seconds`, in the order Input sources lists
     /// them. The counts rise by one with each event, so a Vizlet can tell a new one from the last
@@ -214,18 +112,19 @@ impl ChatFeed {
         let membership = self.memberships.turn(now, seconds);
         let (super_chat, membership) = (super_chat.as_ref(), membership.as_ref());
         let (paid, joined) = (super_chat.map(|t| t.event), membership.map(|t| t.event));
-        let number = |value: Option<u32>| FieldValue::Number(f64::from(value.unwrap_or(0)));
+        let (text, number) = (FieldValue::text, FieldValue::number);
+        let field = |name, value| Field { name, value };
         let age = |kind| FieldValue::Number(self.age(kind, now, seconds));
         let showing = |kind| FieldValue::Boolean(self.showing(kind, now, seconds));
         [
             field("connected", FieldValue::Boolean(self.is_connected())),
-            field("chat.author", FieldValue::Text(&self.chat_author)),
-            field("chat.message", FieldValue::Text(&self.chat_message)),
+            field("chat.author", FieldValue::Text(self.chat.author())),
+            field("chat.message", FieldValue::Text(self.chat.message())),
             field(
                 "chat.history",
                 FieldValue::Text(self.history(HISTORY_LINES)),
             ),
-            field("chat.count", FieldValue::Number(f64::from(self.chat_count))),
+            field("chat.count", number(Some(self.chat.count()))),
             field("chat.age", age(EventKind::Chat)),
             field("chat.showing", showing(EventKind::Chat)),
             field("superchat.author", text(paid.map(|s| s.author.as_str()))),
@@ -273,45 +172,44 @@ impl ChatFeed {
     }
 }
 
-/// The latest [`MOST_HISTORY_LINES`] chat lines as one text, so any number of the latest is a
-/// slice of it, with no text built per Vizlet or per frame.
-#[derive(Debug, Default)]
-struct History {
-    text: String,
-    /// Where each line starts in `text`, oldest first.
-    starts: VecDeque<usize>,
-}
+impl Feed for ChatFeed {
+    type Kind = EventKind;
 
-impl History {
-    /// Adds the line "author: message".
-    fn add(&mut self, author: &str, message: &str) {
-        if !self.text.is_empty() {
-            self.text.push('\n');
-        }
-        self.starts.push_back(self.text.len());
-        self.text.push_str(author);
-        self.text.push_str(": ");
-        // WHY: a line break inside a message would read as two chat lines.
-        let one_line = message.split(['\r', '\n']).filter(|part| !part.is_empty());
-        for (at, part) in one_line.enumerate() {
-            if at > 0 {
-                self.text.push(' ');
-            }
-            self.text.push_str(part);
-        }
-        if self.starts.len() > MOST_HISTORY_LINES {
-            self.starts.pop_front();
-            let cut = self.starts[0];
-            self.text.drain(..cut);
-            for start in &mut self.starts {
-                *start -= cut;
-            }
+    fn description() -> &'static Description {
+        crate::description()
+    }
+
+    fn kind_of(name: &str) -> Option<EventKind> {
+        EventKind::of_field(name)
+    }
+
+    fn field(&self, name: &str, now: f64, seconds: f64) -> Option<FieldValue<'_>> {
+        let fields = self.fields(now, seconds);
+        let found = fields.into_iter().find(|field| field.name == name)?;
+        Some(found.value)
+    }
+
+    fn history(&self, lines: usize) -> &str {
+        self.chat.history(lines)
+    }
+
+    fn shown(&self, kind: EventKind, now: f64, seconds: f64) -> Option<Shown> {
+        match kind {
+            EventKind::Chat => self.chat.shown(),
+            EventKind::SuperChat => Some(self.super_chats.turn(now, seconds)?.shown()),
+            EventKind::Membership => Some(self.memberships.turn(now, seconds)?.shown()),
         }
     }
 
-    fn latest(&self, lines: usize) -> &str {
-        let first = self.starts.len().saturating_sub(lines);
-        self.starts.get(first).map_or("", |&at| &self.text[at..])
+    /// A Super Chat's tier.
+    fn pick(&self, kind: EventKind, now: f64, seconds: f64) -> Option<&'static str> {
+        match kind {
+            EventKind::SuperChat => {
+                let turn = self.super_chats.turn(now, seconds)?;
+                Some(TIER_PICKS[tier_place(turn.event.tier)])
+            }
+            EventKind::Chat | EventKind::Membership => None,
+        }
     }
 }
 
@@ -328,17 +226,10 @@ fn tier_place(tier: u32) -> usize {
     usize::try_from(tier.saturating_sub(1)).map_or(last, |at| at.min(last))
 }
 
-/// A text field of something not received yet: empty.
-fn text(value: Option<&str>) -> FieldValue<'_> {
-    FieldValue::Text(value.unwrap_or(""))
-}
-
-fn field<'a>(name: &'static str, value: FieldValue<'a>) -> Field<'a> {
-    Field { name, value }
-}
-
 #[cfg(test)]
 mod tests {
+    use starvizion_streaming::{AGE_LIMIT, MOST_HISTORY_LINES, SHOWING_SECONDS};
+
     use super::*;
     use crate::message::MembershipKind;
 

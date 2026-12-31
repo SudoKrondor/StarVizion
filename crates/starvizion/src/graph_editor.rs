@@ -3910,7 +3910,11 @@ mod tests {
                 feed: &self.feed,
                 now: self.time,
             };
-            let list: [&dyn crate::plugins::Plugin; 1] = [&youtube];
+            let twitch = crate::plugins::Twitch {
+                feed: &starvizion_twitch::ChatFeed::default(),
+                now: self.time,
+            };
+            let list: [&dyn crate::plugins::Plugin; 2] = [&youtube, &twitch];
             let plugins = Plugins::new(&list);
             let mut output = self.context.run_ui(input, |ui| {
                 edits = self.document.show(
@@ -5640,6 +5644,36 @@ mod tests {
             }
             assert_eq!(first_text(&bench, synapse), HISTORY, "{canvas_first}");
         }
+    }
+
+    #[test]
+    fn twitch_goes_beside_youtube_on_one_synapse_and_a_text_canvas_shows_its_chat_too() {
+        let twitch = || plugins::new_node(starvizion_twitch::description());
+        let (mut bench, synapse, canvas, _) = a_synapse_a_canvas_and_youtube();
+        for other in [None, Some("already has Twitch")] {
+            let zone = zone_in_view(&mut bench, synapse).center();
+            let refused = bench.drop_at(DraggedInput::Plugin(twitch()), zone).refused;
+            assert_eq!(refused.is_some(), other.is_some(), "{refused:?}");
+            assert!(
+                refused
+                    .unwrap_or_default()
+                    .contains(other.unwrap_or_default())
+            );
+        }
+        let piece = piece_of(&bench, canvas);
+        let zone = zone_in_view(&mut bench, synapse).center();
+        assert_eq!(bench.drop_at(piece, zone).refused, None);
+        let shown = (Some("TwitchChatHistory"), true);
+        assert_eq!(first_text(&bench, synapse), shown);
+
+        let youtube = plugins::new_node(starvizion_youtube::description());
+        let zone = zone_in_view(&mut bench, synapse).center();
+        let edits = bench.drop_at(DraggedInput::Plugin(youtube), zone);
+        assert_eq!(edits.refused, None);
+        let graph = &bench.document.vizlet.graph;
+        assert_eq!(graph.plugins_on(synapse).count(), 2);
+        let formula = first_text(&bench, synapse).0;
+        assert_eq!(formula, Some("TwitchChatHistory"), "it is left alone");
     }
 
     #[test]
