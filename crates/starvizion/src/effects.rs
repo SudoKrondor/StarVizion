@@ -452,11 +452,11 @@ impl Arrival {
         }
         // WHY: every text begins with no words at all, so new ones after none do not carry on.
         let carried = carried_over(&self.words, words).filter(|_| !self.words.is_empty());
-        let Some(dropped) = carried else {
+        let Some(moved) = carried else {
             self.play_again(effects, words, now);
             return;
         };
-        self.kept = self.there(effects, now).saturating_sub(dropped);
+        self.kept = self.there(effects, now).saturating_add_signed(moved);
         self.since = now;
         self.set_words(words);
     }
@@ -634,8 +634,9 @@ fn phase(wave: Wave, age: f64) -> f32 {
 }
 
 /// Whether `new` keeps what `old` had: `new` starts with `old`, or with what is left of it once
-/// whole lines are taken off its front. Gives how many letters were taken off.
-fn carried_over(old: &str, new: &str) -> Option<usize> {
+/// whole lines are taken off its front, or has the last line of `old` further on ([`past_last_line`]). Gives how
+/// many letters what is kept moved: fewer than none where some were taken off before it.
+fn carried_over(old: &str, new: &str) -> Option<isize> {
     if new.starts_with(old) {
         return Some(0);
     }
@@ -645,13 +646,53 @@ fn carried_over(old: &str, new: &str) -> Option<usize> {
     let mut dropped = 0;
     let mut from = 0;
     for (at, _) in breaks {
-        dropped += old[from..=at].chars().count();
+        dropped += letters_in(&old[from..=at]);
         from = at + 1;
         if new.starts_with(&old[from..]) {
-            return Some(dropped);
+            return Some(-dropped);
         }
     }
-    None
+    past_last_line(old, new)
+}
+
+fn letters_in(text: &str) -> isize {
+    isize::try_from(text.chars().count()).unwrap_or(isize::MAX)
+}
+
+/// Whether at least half of the shorter of two lines is the same in both, counted from their ends.
+fn share_an_ending(one: &str, other: &str) -> bool {
+    let pairs = one.chars().rev().zip(other.chars().rev());
+    let same = pairs.take_while(|(one, other)| one == other).count();
+    let shorter = one.chars().count().min(other.chars().count());
+    shorter > 0 && same * 2 >= shorter
+}
+
+/// How many letters the end of `old` moved, if its last line is in `new`: what comes after that line is new, and
+/// what stands before it is there already, also where it is not what it was, such as the author of the latest
+/// message in front of a chat's history (D110). Where `new` has the line more than once, it is the one with
+/// the most lines before it as they were. In the first line of `new` its beginning may have changed.
+fn past_last_line(old: &str, new: &str) -> Option<isize> {
+    let lines: Vec<&str> = old.split('\n').collect();
+    // WHY: an empty line says nothing about which text this is.
+    if lines.last()?.trim().is_empty() {
+        return None;
+    }
+    let now: Vec<&str> = new.split('\n').collect();
+    let mut best = None;
+    let mut most = 0;
+    for at in 0..now.len() {
+        let pairs = now[..=at].iter().rev().zip(lines.iter().rev());
+        let same = pairs.take_while(|(new, old)| new == old).count();
+        if same > most {
+            (best, most) = (Some(at), same);
+        }
+    }
+    // WHY: the author before a chat's history is on the line of its first message, so with the second message
+    // there is no line yet that stayed as it was.
+    let in_first =
+        || (now.len() > 1 && share_an_ending(lines[lines.len() - 1], now[0])).then_some(0);
+    let up_to = now[..=best.or_else(in_first)?].join("\n");
+    Some(letters_in(&up_to) - letters_in(old))
 }
 
 #[cfg(test)]
@@ -785,10 +826,53 @@ mod tests {
     #[test]
     fn what_carries_over_is_the_old_words_or_their_last_lines() {
         assert_eq!(carried_over("o7", "o7 Cmdr"), Some(0));
-        assert_eq!(carried_over("a\nb\nc", "b\nc\nd"), Some(2));
-        assert_eq!(carried_over("a\nb\nc", "c\nd\ne"), Some(4));
-        assert_eq!(carried_over("é\nb", "b\nc"), Some(2), "counted in letters");
+        assert_eq!(carried_over("a\nb\nc", "b\nc\nd"), Some(-2));
+        assert_eq!(carried_over("a\nb\nc", "c\nd\ne"), Some(-4));
+        assert_eq!(carried_over("é\nb", "b\nc"), Some(-2), "counted in letters");
         assert_eq!(carried_over("a\nb", "x\ny"), None);
+    }
+
+    #[test]
+    fn what_carries_over_is_also_what_comes_before_the_last_line() {
+        assert_eq!(carried_over("a1\nb", "xyz1\nb\nc"), Some(2));
+        assert_eq!(carried_over("a1\nb\nc", "xb\nc\nd"), Some(-2), "scrolled");
+        assert_eq!(
+            carried_over("a\nb", "x\nb"),
+            Some(0),
+            "nothing new after it"
+        );
+        assert_eq!(
+            carried_over("a1\nlol\nlol", "b1\nlol\nlol\nlol"),
+            Some(0),
+            "the third one is new"
+        );
+        assert_eq!(carried_over("7", "8"), None, "one line that changes");
+        assert_eq!(
+            carried_over("Al Al: hi", "Cato Al: hi\nCato: gg"),
+            Some(2),
+            "the second message of a chat, its author first"
+        );
+        assert_eq!(
+            carried_over("Bo Al: hi\nBo: o7", "Cato Bo: o7\nCato: gg"),
+            Some(-5),
+            "a history of two lines"
+        );
+        assert_eq!(carried_over("Al Al: hi", "Cato Cato: gg"), None);
+        assert_eq!(carried_over("Hello", "Bye now\nCmdr"), None);
+        assert_eq!(past_last_line("a\n", "b\n"), None, "an empty last line");
+        assert_eq!(carried_over("a\nb\n1", "a\nb\nc\n2"), None, "text after it");
+    }
+
+    #[test]
+    fn a_history_with_the_latest_author_before_it_types_only_its_new_line() {
+        let mut player = Player::default();
+        let one = drawing();
+        let mut words = |text, now| typed(frame(&mut player, (text, one, typing(4.0)), now).0);
+        words("Bo Al: hi\nBo: o7", 0.0);
+        assert_eq!(words("Bo Al: hi\nBo: o7", 9.0), None);
+        // "Cato Al: hi\nBo: o7" is 18 letters, and "\nCato: gg" comes after it.
+        assert_eq!(words("Cato Al: hi\nBo: o7\nCato: gg", 9.0), Some(18));
+        assert_eq!(words("Cato Al: hi\nBo: o7\nCato: gg", 9.5), Some(20));
     }
 
     #[test]

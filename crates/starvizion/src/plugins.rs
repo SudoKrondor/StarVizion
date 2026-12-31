@@ -339,6 +339,27 @@ pub fn formula_name(description: &Description, item: &Item) -> String {
     item_name(&description.name, &item.id)
 }
 
+/// What an item's button is called: its group, then the word on its row, "Chat History" (D110).
+pub fn button_label(description: &Description, item: &Item) -> String {
+    let mut groups = description.groups.iter();
+    let group = groups.find(|group| group.items.iter().any(|other| other.id == item.id));
+    let Some(group) = group else {
+        return item.label.clone();
+    };
+    // WHY: a group's title is in capitals on the node. One a plugin wrote otherwise stays as it is.
+    let is_capitals = group.title.to_uppercase() == group.title;
+    let words = group.title.split_whitespace().map(|word| {
+        let mut letters = word.chars();
+        match letters.next() {
+            Some(first) if is_capitals => format!("{first}{}", letters.as_str().to_lowercase()),
+            _ => word.to_owned(),
+        }
+    });
+    let mut words: Vec<String> = words.collect();
+    words.push(item.label.clone());
+    words.join(" ")
+}
+
 /// As [`formula_name`], from the plugin's name and the item's id alone, for a plugin that may not be installed.
 pub fn item_name(plugin: &str, item: &str) -> String {
     let plugin = synapse_check::formula_name(plugin);
@@ -703,6 +724,26 @@ pub mod tests {
         fn is_changing(&self, _: &Item, _: &PluginNode) -> bool {
             false
         }
+    }
+
+    #[test]
+    fn an_items_button_has_its_group_and_its_word_in_small_letters() {
+        let youtube = starvizion_youtube::description();
+        let label = |id: &str| button_label(youtube, youtube.item(id).unwrap());
+        assert_eq!(label("chat.history"), "Chat History");
+        assert_eq!(label("superchat.amount"), "Super Chat Amount");
+        let own = Group::new("air", "Air over LAX", true);
+        let own = own.item(Item::new(
+            "wind",
+            "Wind",
+            api::ValueType::Number,
+            Behaviour::Value,
+            "",
+        ));
+        let mut description = youtube.clone();
+        description.groups = vec![own];
+        let wind = description.item("wind").unwrap();
+        assert_eq!(button_label(&description, wind), "Air over LAX Wind");
     }
 
     #[test]

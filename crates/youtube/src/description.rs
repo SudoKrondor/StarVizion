@@ -40,14 +40,15 @@ fn describe() -> Description {
     );
     let showing = |id: &str, what: &str| {
         let hint = format!(
-            "On for a while after each {what}, like a held button. Set how many seconds here."
+            "On for a while after each {what}, like a held button. Set how many seconds in the \
+             YouTube node."
         );
         Item::new(id, "Showing", OnOff, Behaviour::Showing(seconds), &hint)
     };
     let queued = |id: &str, what: &str| {
         let hint = format!(
-            "On while a {what} shows. Set here how many seconds each one gets: the next waits \
-             until then."
+            "On while a {what} shows. Set how many seconds each one gets in the YouTube node: the \
+             next waits until then."
         );
         Item::new(id, "Showing", OnOff, Behaviour::Showing(seconds), &hint)
     };
@@ -74,7 +75,7 @@ fn describe() -> Description {
             Text,
             Behaviour::History(lines),
             "The latest chat lines, \"Author: message\", oldest first, without the Super Chats. Set how \
-             many here, up to 50.",
+             many in the YouTube node, up to 50.",
         ))
         .item(count("chat.count", "chat line"))
         .item(age("chat.age", "chat line"))

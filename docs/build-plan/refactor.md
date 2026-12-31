@@ -334,6 +334,10 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/button_blocks.rs`, `engram_rows.rs` | `Blocks::read_in`: places in parts of the Synapse, also out of a box that has them in parts of the Vizlet; `Edge`: whose edge words wrap at | 47 |
 | `crates/starvizion/src/graph_editor/place_synapse.rs`, `synapse_preview.rs` | `boxes`, `Dragging`: the Synapse's size and place set and dragged in its preview; `Changed`: what was asked for there | 49 |
 | `crates/starvizion/src/synapse_area.rs` | `Held`, `PlacedArea::dragged`: the numbers that a drag makes | 49 |
+| `crates/starvizion/src/first_text.rs` | `Apart`: where a Text canvas and a plugin's history have not met, and the first text once they do | 50a |
+| `crates/starvizion/src/effects.rs` | `past_last_line`: what is new in a text whose beginning changed | 50a |
+| `crates/starvizion/src/graph_editor/canvas_row.rs`, `plugins.rs`, `synapse_rows.rs` | Items added by a click, `button_label`, the space before an item | 50a |
+| `crates/starvizion/src/graph_editor.rs` | `name_of_new_shape`: the name of a new Engram follows its shape | 50a |
 
 ## Open questions
 
@@ -399,6 +403,17 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-30, slice 50 split and 50a built. Krondor approved the split, the sources and seven picks. fmt, clippy and all tests pass, but for the 30 that are ignored, which need a graphics card or measure. Nothing in how a Vizlet is drawn was changed.
+  **Nobody has seen or used it in the app yet, on Linux or Windows.**
+  - Decided: "How slice 50a is built" under [D110](../DECISIONS.md#d110-what-a-first-time-user-sees-has-to-work-as-it-looks), with notes at D56, D68, D69 and D72. The design docs follow. No new dependency, nothing new in the database, and `starvizion-provider-api` is not changed.
+  - "Done when", by tests: in `graph_editor.rs` a Text canvas and YouTube let go on a Synapse in either order, and a text that is there or was emptied; in `app.rs` a circle made a Text canvas beside YouTube, one Undo and Redo; in `effects.rs` a history with the latest author before it that types only its new line; in `canvas_row.rs` the clicks, the space and the names of the buttons.
+  - **Known limits:** with an author right before a history of one line, every message types the whole text again, as that is one line that changes. And where the last line stays the same and only a line above it changes, such as two Super Chats with the same words, nothing types.
+  - Found: three hints of YouTube's items said "set it here", which is wrong on a button of the Synapse. They name the YouTube node now.
+  - **Tests changed:** in `canvas_row.rs` the double-clicks are clicks, an item let go on the row has a space before it, and the empty line has its new words; in `app.rs` the double-click on an item is a click on "Chat Author"; in `effects.rs` the numbers of `carried_over` say how far the letters moved, so those taken off are below 0. None were removed.
+  - **For Alan to know:** the canvas that no longer starts empty (D68).
+  - **Next is 50b,** the rows by the node they come from.
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan): a new Vizlet with a Text canvas, a Synapse and YouTube, wired in any order, then a test chat; the same with a Typewriter on a Kinesis and Chat Author clicked in before the history; the buttons and the lines round them on a narrow node.
 
 - 2026-12-30, slice 49 built, and slices 49 and 50 added before 30. Krondor tried slice 47 in the app on Linux and asked for both, as someone who sees the app for the first time. fmt, clippy and all tests pass, but for the 30 that are ignored, which need a graphics card or measure. Nothing in how a Vizlet is drawn was changed.
   **Nobody has seen or used it in the app yet, on Linux or Windows.**
@@ -3502,24 +3517,36 @@ How it works is under "How an event plays it" in [D105](../DECISIONS.md#d105-a-s
 **Done when:** a size typed or dragged in the editor shows at once in the Vizlet's window, stops at the Vizlet's edge, and is taken back by one Undo.
 **Depends on:** 47.
 
-#### 50. A chat that shows at once: **next**
+#### 50a. A chat that shows at once: **built** 2026-12-30, to be checked by hand
+
+*Asked for by Krondor, 2026-12-30 ([D110](../DECISIONS.md#d110-what-a-first-time-user-sees-has-to-work-as-it-looks)), and split from 50b the same day.*
+
+**Today:** a Text canvas, YouTube and a Synapse wired together show nothing until something is put into the Canvas formula. The items for it are added by a drag or a double-click, which nothing says. With anything that changes before the history in the formula, such as `YouTubeChatAuthor + YouTubeChatHistory`, every message types and fades the whole text in again.
+**Produces:**
+- When a Text canvas and YouTube meet on a Synapse, in either order, an empty Canvas formula becomes `YouTubeChatHistory`, and History is switched on on the YouTube node.
+- The Typewriter and Fade in play only for what is new in a text, also when something before it changes.
+- One click puts an item into the Canvas, under the line "Click to add to the text". A drag still works. An item says what it holds.
+- A new Engram has the name of its shape, and follows it until the user names it.
+
+**Removes or replaces:** the Canvas that starts empty (D68), the double-click on an item, and "New Circle" on whatever the shape is.
+**Must keep working:** a formula that is there is never changed. The templates. A history that loses its first line types only the new one (D56).
+**Done when:** in a new Vizlet, a Text canvas and YouTube wired to a Synapse show the chat with nothing typed or clicked; a new message types in by itself with the author or a title before the history; and one Undo takes the formula and the switch back.
+**Depends on:** 47, 49.
+
+#### 50b. The rows of a Synapse by the node they come from: **next**
 
 *Asked for by Krondor, 2026-12-30 ([D110](../DECISIONS.md#d110-what-a-first-time-user-sees-has-to-work-as-it-looks)).*
 
-**Today:** a Text canvas, YouTube and a Synapse wired together show nothing until something is put into the Canvas formula. The items for it are added by a drag or a double-click, which nothing says. With anything that changes before the history in the formula, such as `YouTubeChatAuthor + YouTubeChatHistory`, every message types and fades the whole text in again. The rows of the Engram, the Kinesis and the Glia are one list, each in the colour of its type.
+**Today:** the rows of the Engram, the Kinesis and the Glia are one list, each in the colour of its type. Position X and Position Y are drawn as arrows, which look like width and height, and stand there also where nothing is moved.
 **Produces:**
-- When a Text canvas and YouTube meet on a Synapse, in either order, an empty Canvas formula becomes `YouTubeChatHistory`, and History is switched on on the YouTube node. YouTube only for now.
-- The Typewriter and Fade in play only for what is new in a text, also when something before it changes.
 - The rows of a Synapse in groups by the node they come from, each with that node's name and the colour of its header.
 - Position X and Position Y named in words, and folded at the start on a Synapse with a plugin and no device.
-- One click puts an item into the Canvas, under the line "Click to add to the text". A drag still works. An item says what it holds, such as "History: the latest lines, with names".
-- A new Engram has the name of its shape, and follows it until the user names it.
 
-**Removes or replaces:** the Canvas that starts empty (D68), the one list of rows (D66), the double-click on an item, and "New Circle" on whatever the shape is.
-**Must keep working:** a formula that is there is never changed. "Filled only". The templates. A history that loses its first line types only the new one (D56).
-**Done when:** in a new Vizlet, a Text canvas and YouTube wired to a Synapse show the chat with nothing typed or clicked; a new message types in by itself with the author or a title before the history; and one Undo takes the formula and the switch back.
-**For the plan of this slice:** `carried_over` in `effects.rs` compares the old words with the new. `canvas_row.rs` has the items, `synapse_rows.rs` the rows. Which wire was plugged in last does not matter, so the formula is best given where both ways meet. It may be too much for one session: the groups of rows can be a slice of their own.
-**Depends on:** 47, 49.
+**Removes or replaces:** the one list of rows (D66).
+**Must keep working:** "Filled only", the gradient's own group, the four rows of the size and place first, a Signal let go on any row, and what 50a does.
+**Done when:** a first-time user sees on the Synapse which rows are the Engram's, and a chat Synapse has no position rows open.
+**For the plan of this slice:** `synapse_rows.rs` has the rows and their order (`property_rows`), `synapse_node.rs` draws them, `graph_view.rs` makes the pins. A row can belong to several Engrams (`PropertyRow::only`).
+**Depends on:** 50a.
 
 ### Stage D. Library and start screen
 

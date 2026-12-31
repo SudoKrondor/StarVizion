@@ -1570,10 +1570,13 @@ pub fn item_formula(item: &PluginInput) -> Option<String> {
 }
 
 /// Puts `piece`, what a plugin's item writes, into the formula of `row` at the character `at`, or
-/// at its end (D72).
+/// at its end (D72), there with a space before it, so that a name and a message do not stick together (D110).
 pub fn put_in_formula(synapse: &mut Synapse, row: &PropertyRow, piece: &str, at: Option<usize>) {
     let formula = synapse.slots.formula(&row.field).unwrap_or_default();
-    let joined = joined(formula, at, piece);
+    let joined = match at {
+        None if wants_a_space(formula) => joined(formula, None, &format!("\" \" + {piece}")),
+        _ => joined(formula, at, piece),
+    };
     set_row_formula(synapse, row, &joined);
 }
 
@@ -1619,6 +1622,19 @@ pub fn put_piece(synapse: &mut Synapse, row: &PropertyRow, piece: &Piece) -> Res
     let formula = starcalc_area::at_the_end(&before, &written);
     synapse.slots.set_formula(&row.field, Some(&formula));
     Ok(())
+}
+
+/// Whether what `formula` gives needs a space before the next item: not where there is nothing yet, after a `+`
+/// that waits for something, or after "words" that end in a space.
+fn wants_a_space(formula: &str) -> bool {
+    let formula = formula.trim_end();
+    let is_in_words = formula.matches('"').count() % 2 == 1;
+    let last = formula.chars().last();
+    let ends_a_value = last.is_some_and(|c| c.is_alphanumeric() || matches!(c, '_' | ')' | '"'));
+    let ends_in_space = formula
+        .strip_suffix('"')
+        .is_some_and(|words| words.ends_with(char::is_whitespace));
+    ends_a_value && !is_in_words && !ends_in_space
 }
 
 /// `formula` with `piece` put in at the character `at`, or at its end, with ` + ` between it and a
@@ -3221,6 +3237,16 @@ mod tests {
                 wanted,
                 "{formula:?} at {at:?}"
             );
+        }
+    }
+
+    #[test]
+    fn an_item_added_at_the_end_gets_a_space_before_it_only_where_two_would_stick_together() {
+        for formula in ["Author", "format(Count, 0)", "Author + \":\"", "é "] {
+            assert!(wants_a_space(formula), "{formula:?}");
+        }
+        for formula in ["", "  ", "Author + ", "Author + \": \"", "Author + \"half"] {
+            assert!(!wants_a_space(formula), "{formula:?}");
         }
     }
 

@@ -1346,6 +1346,8 @@ for long lines), which move each letter on its own and wait for Krondor and Alan
 
 ## D56. A chat history field, texts of several lines, and events that last up to ten minutes
 
+*Item 3 extended with Refactor slice 50a (Krondor, 2026-12-30, [D110](#d110-what-a-first-time-user-sees-has-to-work-as-it-looks)):* only the lines after the last one already shown type in, also when something before them changes.
+
 *Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* Text becomes a Text box and a Text canvas ([D68](#d68-text-box-and-text-canvas)). The lines of a history and the time of a Showing are set on the Plugin node, and in the panel ([D71](#d71-one-plugin-node-described-by-the-plugin)). The history, Lines grow and the ten minutes stand. *Since Refactor slice 21 (2026-12-28)* they and memberships take turns ([D94](#d94-super-chats-and-memberships-take-turns-and-super-chats-are-in-the-chat-history)). *Since slice 43b (2026-12-29)* Super Chats are not in the history, as item 1 has it; between the two slices they were.
 
 *Krondor, 2026-12-21, trying a chat Vizlet without a live stream: it showed only the latest line, with no history,
@@ -1884,7 +1886,7 @@ left end by itself (D33), an Engram that reads nothing at all (D26).
 
 *Alan, 2026-12-23 (plan 1.4).*
 
-*To change with Refactor slice 50 (Krondor, 2026-12-30, [D110](#d110-what-a-first-time-user-sees-has-to-work-as-it-looks)):* with YouTube on the same Synapse, the formula of a Text canvas no longer starts empty.
+*Changed with Refactor slice 50a (Krondor, 2026-12-30, [D110](#d110-what-a-first-time-user-sees-has-to-work-as-it-looks)):* where a Text canvas and YouTube meet on a Synapse, an empty formula becomes the chat's history.
 
 **Decided:** two shapes with the same text settings. A **Text box** is for labels: its words are typed on it, or driven.
 A **Text canvas** is for text from a plugin: its words come only from a formula in the Synapse, which starts empty. A
@@ -1982,7 +1984,7 @@ Alan to change*)
   once. A wave may go past the window's edge.
 - **They play again** when the drawing appears (its window comes on, it or its NeuroNode is shown), when its words change, and
   when Typewriter or Fade in is switched. Not when another part of the graph is edited: what has arrived stays.
-- **Words that carry on** (D55, D56) keep the letters already there, also with Fade in; only the new letters arrive.
+- **Words that carry on** (D55, D56) keep the letters already there, also with Fade in; only the new letters arrive. *Since Refactor slice 50a* also when something before them changed (D110).
 - **In a chain of Synapses** a drawing has its own Synapse's effects, and a later Synapse's Kinesis adds those that one has
   off (Krondor, 2026-12-26).
 - **Once they have arrived nothing is drawn again,** unless a Wave moves: a height or a speed of 0 does not redraw.
@@ -2210,7 +2212,7 @@ set in the panel only (D53, D56).
 **Chosen for the plan:** in a chain, a later Kinesis moves the picture from where the earlier Synapse put it.
 
 **How the plugin items' buttons are built** (*2026-12-26, Refactor slice 14, Krondor approving the plan; our picks, for Alan
-to change*)
+to change. Since Refactor slice 50a one click adds an item, and a button is called "Chat History", see [D110](#d110-what-a-first-time-user-sees-has-to-work-as-it-looks)*)
 
 - The buttons are under the Canvas row, one for each item switched on in the plugins plugged in, named as formulas name
   them (`YouTubeChatAuthor`) and in the colour of their type. A colour item has none, as a text row refuses a colour. With a
@@ -3894,7 +3896,7 @@ Krondor looked at the Synapse "as someone who has never seen it", and found too 
 - **The four rows and the anchor always show on the node,** also with "Filled only". This changes "in a section that folds" in [D108](#d108-a-synapse-has-a-drawing-size-of-its-own), which was Alan's.
 - **The Vizlet's size is plain words** on the Synapse, "The Vizlet is 600 x 300 pixels", and no boxes. Formulas read it as before.
 
-**Decided for the first chat** (Refactor slice 50, not built yet)
+**Decided for the first chat** (Refactor slices 50a, built, and 50b, not built yet: the groups of rows, and Position X and Y)
 
 - **A chat shows as soon as it is connected.** When a Text canvas and YouTube meet on a Synapse, an empty Canvas formula becomes `YouTubeChatHistory` and History is switched on. A formula that is there is never changed, and one Undo takes it back. This changes "starts empty" in [D68](#d68-text-box-and-text-canvas), which is Alan's.
 - **Only what is new in a text arrives,** also when something before it changes (now [D56](#d56-a-chat-history-field-texts-of-several-lines-and-events-that-last-up-to-ten-minutes): other words start again).
@@ -3910,3 +3912,13 @@ Krondor looked at the Synapse "as someone who has never seen it", and found too 
 - A drag goes by whole pixels of the Vizlet. In Fit the number is kept to a hundredth of a percent.
 - One line over the picture says what the mouse does. While the Synapse fills the Vizlet there is nowhere to move it, and the line says to drag a corner first.
 - The mouse does this in "In the Vizlet window" only. "Close up" follows the drawing, so it would move under the pointer.
+
+**How slice 50a is built** (*2026-12-30, Krondor approving the split and seven picks*)
+
+- **The first text is the first history of the plugin,** by what its description says, and no name of YouTube's is fixed in StarVizion. Another plugin with a history gets it for free.
+- **It is given only as the two meet:** by a wire, a drop, or an Engram there that becomes a Text canvas. A formula the user empties afterwards stays empty. A copied Synapse is as its original. Only a Text canvas plugged straight into the Synapse counts, as one from an earlier Synapse may have its text there.
+- **New is what comes after the last line already shown.** A single line that changes, such as a score, plays again, and so does a history with other text after it. Where only something before the last line changes and nothing comes after it, nothing plays. The first line counts as shown when only its beginning changed and more lines follow, as with the author before the second message of a chat. Of a text with the same line more than once, it is the place with the most lines before it as they were.
+- **An item added at the end gets a space before it,** by a click or by a drop on the row, unless the formula ends in a `+` or in words that end in a space. Let go inside the formula it is put in as it is. A double-click adds it once.
+- **An item's button is called by its group and its word,** "Chat History". The formula keeps `YouTubeChatHistory`. Its hint has what the plugin says of the item, its value now, and that name.
+- **An empty Canvas says** "Nothing to show yet: click a button above".
+- **The name of a new Engram** is "New" and its shape, "New Text canvas", numbered where that is taken. It follows a change of shape while it is still such a name; there is no setting for it.

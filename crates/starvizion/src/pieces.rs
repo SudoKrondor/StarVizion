@@ -741,7 +741,7 @@ pub fn pull_off(ui: &Ui, id: Id, rect: Rect, nib: Nib) -> Response {
     response.on_hover_cursor(egui::CursorIcon::Grab)
 }
 
-/// A button to drag or double-click, called `name`, in the colour of `nib`; cut short if it would be
+/// A button to drag or click, called `name`, in the colour of `nib`; cut short if it would be
 /// wider than `widest`.
 pub fn button(ui: &mut Ui, id: Id, (name, nib): (&str, Nib), widest: f32) -> Response {
     let galley = elided(ui, name, widest);

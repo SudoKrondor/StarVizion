@@ -493,10 +493,12 @@ The text below describes what slice 3 built; where it differs, the list above ho
   formula has an error. A Signal let go on it opens the group.
 - **The Canvas row** (*built 2026-12-26, Refactor slice 14,
   [D72](DECISIONS.md#d72-one-kind-of-synapse-and-only-its-drawing-comes-out)*): under it, a button for each item switched on in
-  the plugins plugged in, by its name in formulas and in its type's colour, or "Switch items on in the YouTube node to get their
+  the plugins plugged in, in its type's colour, or "Switch items on in the YouTube node to get their
   buttons here". Then "Canvas =" and its formula, open from the start, in a box of a few lines: a button let go there goes where it
-  was let go, one let go on the row or double-clicked at the end. Under the box, what the running Vizlet shows now, or its error in
+  was let go, one let go on the row or clicked at the end. Under the box, what the running Vizlet shows now, or its error in
   red, or "Switch the Vizlet on to see what this gives".
+  *Since 2026-12-30 (Refactor slice 50a, [D110](DECISIONS.md#d110-what-a-first-time-user-sees-has-to-work-as-it-looks)):* over the buttons stands "Click to add to the text", and a button is called "Chat History".
+  Where a Text canvas and YouTube meet, an empty formula becomes `YouTubeChatHistory`. Without a formula the line says "Nothing to show yet: click a button above".
 - **Filled only,** under the rows, shows only the rows with a Signal, a value or a formula. Clicked again it shows all. A
   piece let go beside the rows brings them all back.
 - **Copies,** under that, once an Engram is plugged in (*2026-12-27, Refactor slice 20;

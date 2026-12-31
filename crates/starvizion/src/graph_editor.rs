@@ -80,6 +80,7 @@ use crate::device_names::DeviceNames;
 use crate::devices::Devices;
 use crate::editor_tab::EditorTab;
 use crate::engram_rows::Edge;
+use crate::first_text::Apart;
 use crate::fonts::SystemFonts;
 use crate::graph_view::{
     self, DropEdit, GraphNode, Kind, NameOf, Nib, Piece, PinRole, Source, Tint, Unwire,
@@ -579,8 +580,13 @@ impl GraphEditor {
     }
 
     /// The shapes pane of the Engram whose tab is in focus. A tile clicked gives the Engram its
-    /// preset. Returns what changed, to be saved.
-    pub fn shapes(&mut self, ui: &mut Ui, library: &mut Library, fonts: &SystemFonts) -> Vec<Item> {
+    /// preset, and its name follows until the user gives it one. Returns what changed, to be saved.
+    pub fn shapes(
+        &mut self,
+        ui: &mut Ui,
+        library: &mut Library,
+        (fonts, plugins): (&SystemFonts, Plugins),
+    ) -> Vec<Item> {
         let Some(EditorTab::Engram { vizlet, engram }) = self.focused_tab() else {
             return Vec::new();
         };
@@ -595,8 +601,18 @@ impl GraphEditor {
         let before = before.clone();
         let mut engram = before.clone();
         engram.apply_preset(preset);
-        let graph = &self.documents[index].vizlet.graph;
-        engram_node::engram_changed(graph, library, &before, engram)
+        let document = &mut self.documents[index];
+        let graph = &document.vizlet.graph;
+        if let Some(name) = name_of_new_shape(&before, preset, graph, library) {
+            engram.name = name;
+        }
+        let apart = Apart::on(graph, library, plugins);
+        let mut edits = Edits {
+            items: engram_node::engram_changed(graph, library, &before, engram),
+            ..Edits::default()
+        };
+        document.fill_where_met(&apart, library, plugins, &mut edits);
+        self.take_edits(vizlet, edits, library)
     }
 
     /// What is attached to the Synapse whose tab is in focus: a tile for each, and the settings of the
@@ -1437,6 +1453,7 @@ impl Document {
         graph_view::sync(&mut self.snarl, &self.vizlet, library, devices);
         let of = (&self.vizlet, &*library);
         (self.pictures).update(ui, of, (devices, plugins, runtime));
+        let apart = Apart::on(&self.vizlet.graph, library, plugins);
         // WHY: a selectable label takes the drag, so a node could not be moved by its header.
         ui.style_mut().interaction.selectable_labels = false;
         let id = ui.make_persistent_id(("vizlet_graph", self.vizlet.id()));
@@ -1600,8 +1617,24 @@ impl Document {
         self.ask_about_second_one(ui, library, &mut edits);
         if edits.graph_changed || !edits.items.is_empty() {
             self.drop_rows_without_engram(library, &mut edits);
+            self.fill_where_met(&apart, library, plugins, &mut edits);
         }
         edits
+    }
+
+    /// Gives every Synapse where a Text canvas and a plugin's history have met since `apart` its first
+    /// text, and adds what changed to `edits` (D110).
+    fn fill_where_met(
+        &mut self,
+        apart: &Apart,
+        library: &mut Library,
+        plugins: Plugins,
+        edits: &mut Edits,
+    ) {
+        let changed = apart.fill_where_met(&mut self.vizlet.graph, library, plugins);
+        // WHY: the history's switch is on the graph.
+        edits.graph_changed |= !changed.is_empty();
+        edits.keep_newest(changed.into_iter().map(Item::Synapse).collect());
     }
 
     /// Asks what to do with a Kinesis or a Glia dropped on a Synapse that has one, and does it
@@ -2122,11 +2155,37 @@ pub fn new_part(new: NewNode) -> Part {
         NewNode::Synapse => Part::Synapse(Synapse::new("New Synapse")),
         NewNode::Engram => {
             let circle = Preset::named("Circle").expect("the shape picker has a Circle");
-            Part::Engram(new_engram("New Circle", circle))
+            Part::Engram(new_engram(&name_from_shape(circle.name()), circle))
         }
         NewNode::Kinesis => Part::Kinesis(Kinesis::new("New Kinesis")),
         NewNode::Glia => Part::Glia(Glia::new("New Glia")),
     }
+}
+
+/// What a new Engram of the shape `preset` is called.
+fn name_from_shape(preset: &str) -> String {
+    format!("New {preset}")
+}
+
+/// The name `before`, an Engram, gets with the shape `preset`, while it still has the name of its shape, numbered
+/// or not: "New Circle 2" becomes "New Text canvas" (D110). `None` for one the user named.
+fn name_of_new_shape(
+    before: &Engram,
+    preset: &Preset,
+    graph: &Graph,
+    library: &Library,
+) -> Option<String> {
+    let number = before
+        .name
+        .strip_prefix(&name_from_shape(before.preset()))?;
+    let is_number = |text: &str| text.parse::<u32>().is_ok();
+    let from_shape = number.is_empty() || number.strip_prefix(' ').is_some_and(is_number);
+    if !from_shape || before.preset() == preset.name() {
+        return None;
+    }
+    let base = name_from_shape(preset.name());
+    let is_engram = |kind: &NodeKind| matches!(kind, NodeKind::Engram(_));
+    Some(free_node_name(&base, graph, library, is_engram))
 }
 
 /// Puts a copy of `part` in the library and on the graph at `at`, numbered if a node of its kind
@@ -5496,6 +5555,110 @@ mod tests {
             graph_view::ATTACH.to_owned(),
         ];
         assert_eq!(attached(&bench, synapse), expected);
+    }
+
+    /// The Canvas formula of the Synapse at `node`, and whether the plugin on it has its history on.
+    fn first_text(bench: &Bench, node: NodeId) -> (Option<&str>, bool) {
+        let graph = &bench.document.vizlet.graph;
+        let is_on = graph.plugins_on(node).any(|plugin| {
+            matches!(&graph.node(plugin).unwrap().kind,
+                NodeKind::Plugin(plugin) if plugin.is_on("chat.history"))
+        });
+        let slots = &synapse(bench, node).slots;
+        (slots.formula(starvizion_model::FIELD_CANVAS), is_on)
+    }
+
+    /// A Synapse alone, and a Text canvas and YouTube to let go on it.
+    fn a_synapse_a_canvas_and_youtube() -> (Bench, NodeId, NodeId, DraggedInput) {
+        let (mut bench, synapse, added) = a_synapse_and(&[NewNode::Engram]);
+        let NodeKind::Engram(id) = (bench.document.vizlet.graph.node(added[0]).unwrap()).kind
+        else {
+            panic!("not an Engram");
+        };
+        let mut canvas = bench.library.engram(id).unwrap().clone();
+        canvas.apply_preset(Preset::named("Text canvas").unwrap());
+        bench.library.insert_engram(canvas);
+        bench.frame(Vec::new());
+        let youtube = plugins::new_node(starvizion_youtube::description());
+        (bench, synapse, added[0], DraggedInput::Plugin(youtube))
+    }
+
+    #[test]
+    fn a_text_canvas_and_youtube_on_one_synapse_show_the_chat_whichever_comes_first() {
+        const HISTORY: (Option<&str>, bool) = (Some("YouTubeChatHistory"), true);
+        for canvas_first in [true, false] {
+            let (mut bench, synapse, canvas, youtube) = a_synapse_a_canvas_and_youtube();
+            let mut youtube = Some(youtube);
+            for is_canvas in [canvas_first, !canvas_first] {
+                assert_eq!(first_text(&bench, synapse), (None, false));
+                let zone = zone_in_view(&mut bench, synapse).center();
+                let edits = if is_canvas {
+                    let piece = piece_of(&bench, canvas);
+                    bench.drop_at(piece, zone)
+                } else {
+                    bench.drop_at(youtube.take().unwrap(), zone)
+                };
+                assert_eq!(edits.refused, None);
+            }
+            assert_eq!(first_text(&bench, synapse), HISTORY, "{canvas_first}");
+        }
+    }
+
+    #[test]
+    fn a_text_that_is_there_or_was_emptied_since_they_met_is_left_alone() {
+        use starvizion_model::FIELD_CANVAS;
+        let (mut bench, node, canvas, youtube) = a_synapse_a_canvas_and_youtube();
+        let write = |bench: &mut Bench, formula| {
+            let mut changed = synapse(bench, node).clone();
+            changed.slots.set_formula(FIELD_CANVAS, formula);
+            bench.library.insert_synapse(changed);
+            bench.frame(Vec::new());
+        };
+        write(&mut bench, Some("\"o7\""));
+        let zone = zone_in_view(&mut bench, node).center();
+        assert_eq!(bench.drop_at(youtube, zone).refused, None);
+        let piece = piece_of(&bench, canvas);
+        let zone = zone_in_view(&mut bench, node).center();
+        assert_eq!(bench.drop_at(piece, zone).refused, None);
+        assert_eq!(first_text(&bench, node), (Some("\"o7\""), false));
+
+        write(&mut bench, None);
+        let circle = add_node(
+            &mut bench.document.vizlet.graph,
+            NewNode::Engram,
+            GraphPosition { x: 4000.0, y: 0.0 },
+            &mut bench.library,
+        );
+        bench.frame(Vec::new());
+        let piece = piece_of(&bench, circle.1.unwrap());
+        let zone = zone_in_view(&mut bench, node).center();
+        assert_eq!(bench.drop_at(piece, zone).refused, None);
+        assert_eq!(first_text(&bench, node), (None, false), "it stays empty");
+    }
+
+    #[test]
+    fn an_engram_is_named_after_its_shape_until_the_user_names_it() {
+        let mut graph = Graph::default();
+        let mut library = Library::default();
+        let at = GraphPosition { x: 0.0, y: 0.0 };
+        for _ in 0..2 {
+            add_node(&mut graph, NewNode::Engram, at, &mut library);
+        }
+        let star = Preset::named("Star").unwrap();
+        let called = |name: &str| {
+            let engram = new_engram(name, Preset::named("Circle").unwrap());
+            name_of_new_shape(&engram, star, &graph, &library)
+        };
+        assert_eq!(called("New Circle").as_deref(), Some("New Star"));
+        assert_eq!(called("New Circle 2").as_deref(), Some("New Star"));
+        for own in ["Horn", "New Circle left", "New Circles", "New Star"] {
+            assert_eq!(called(own), None, "{own}");
+        }
+        let engram = new_engram("New Star", star);
+        let circle = Preset::named("Circle").unwrap();
+        let name = name_of_new_shape(&engram, circle, &graph, &library);
+        assert_eq!(name.as_deref(), Some("New Circle 3"), "the two are taken");
+        assert_eq!(name_of_new_shape(&engram, star, &graph, &library), None);
     }
 
     #[test]

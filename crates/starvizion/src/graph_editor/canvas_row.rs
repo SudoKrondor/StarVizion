@@ -1,5 +1,5 @@
 //! A Synapse's Canvas row, under its line (D68, D72): the buttons of the plugins' items switched on,
-//! which are dragged into the formula or double-clicked onto its end, the formula, and what it
+//! which a click adds to the text and which can be dragged into the formula, the formula, and what it
 //! gives now in the running Vizlet.
 
 use std::sync::Arc;
@@ -25,7 +25,14 @@ const FORMULA_ROWS: usize = 2;
 
 /// Why an item let go anywhere but on the Canvas row or into its formula is refused.
 pub(super) const ITEM_GOES: &str =
-    "a plugin's item goes into the Canvas formula: drop it there, or double-click its button";
+    "a plugin's item goes into the Canvas formula: click its button, or drop it there";
+
+/// Over the items' buttons.
+const CLICK_TO_ADD: &str = "Click to add to the text";
+
+/// What the line under an empty Canvas formula says, with buttons over it and without.
+const EMPTY_WITH_BUTTONS: &str = "Nothing to show yet: click a button above";
+const EMPTY: &str = "Nothing to show yet";
 
 /// A button of a plugin's item being dragged: what it writes into the formula, and how it looks.
 #[derive(Debug, Clone)]
@@ -74,6 +81,10 @@ impl Viewer<'_> {
             ui.add(egui::Label::new(text).wrap());
             return;
         }
+        ui.horizontal(|ui| {
+            ui.add_space(NIB_SIZE);
+            ui.label(RichText::new(CLICK_TO_ADD).small());
+        });
         ui.horizontal_wrapped(|ui| {
             ui.add_space(NIB_SIZE);
             for (read, formula) in &items {
@@ -82,7 +93,7 @@ impl Viewer<'_> {
         });
     }
 
-    /// One item's button, by its name in formulas, in the colour of its type.
+    /// One item's button, called "Chat History", in the colour of its type.
     fn item_button(
         &mut self,
         ui: &mut Ui,
@@ -92,20 +103,29 @@ impl Viewer<'_> {
         formula: &str,
     ) {
         let name = &read.input.name;
+        let described = self.plugins.description(&read.node);
+        let described = described.and_then(|all| Some((all, all.item(&read.item)?)));
+        let label = described.map_or_else(
+            || name.clone(),
+            |(all, item)| plugins::button_label(all, item),
+        );
         let nib = Nib::Value(synapse_rows::model_type(read.input.value_type));
         let id = button_id(self.drawn_in, model, name);
         let widest = self.body_width - 2.0 * NIB_SIZE;
-        let response = pieces::button(ui, id, (name, nib), widest);
+        let response = pieces::button(ui, id, (&label, nib), widest);
         let value = shown(self.plugins.value(&read.node, &read.item));
+        let holds = described.map_or("", |(_, item)| item.hint.as_str());
         let response = response.on_hover_text(format!(
-            "{name}: {value}\nDrag into the formula, or double-click to add it at the end."
+            "{holds}\nNow: {value}\nClick to add it to the text, or drag it to a place in the formula, \
+             where it is called {name}."
         ));
-        if response.double_clicked() {
+        // WHY: whoever clicks twice, as this once needed, wants it once.
+        if response.clicked() && !response.double_clicked() && !response.triple_clicked() {
             self.put_in_canvas(model, row, formula, None);
         } else if response.drag_started() {
             let dragged = DraggedItem {
                 formula: formula.to_owned(),
-                label: name.clone(),
+                label,
                 nib,
             };
             egui::DragAndDrop::set_payload(ui.ctx(), dragged);
@@ -164,7 +184,15 @@ impl Viewer<'_> {
     /// What the Canvas formula gives now in the running Vizlet, its error in red, under the box.
     fn canvas_result(&self, ui: &mut Ui, model: NodeId, row: &PropertyRow) {
         let now = self.runtime.canvas(self.vizlet, model);
-        let (words, failed) = result_words(now.as_ref(), row.formula.is_some());
+        let has_buttons = plugins::switched_on(self.graph, model, self.plugins)
+            .iter()
+            .any(|(_, read)| synapse_rows::item_formula(&read.input).is_some());
+        let empty = if has_buttons {
+            EMPTY_WITH_BUTTONS
+        } else {
+            EMPTY
+        };
+        let (words, failed) = result_words(now.as_ref(), row.formula.is_some(), empty);
         let text = RichText::new(words).small();
         let text = if failed {
             text.color(ui.visuals().error_fg_color)
@@ -204,13 +232,12 @@ impl Viewer<'_> {
 }
 
 /// What the line under the Canvas formula says, and whether it is an error: what the running
-/// Vizlet shows, `now`, which there is not while it is off.
-fn result_words(now: Option<&CanvasNow>, has_formula: bool) -> (String, bool) {
-    const EMPTY: &str = "empty: nothing is drawn yet";
+/// Vizlet shows, `now`, which there is not while it is off, or `empty` without a formula.
+fn result_words(now: Option<&CanvasNow>, has_formula: bool, empty: &str) -> (String, bool) {
     let Some(now) = now else {
         let words = match has_formula {
             true => "Switch the Vizlet on to see what this gives",
-            false => EMPTY,
+            false => empty,
         };
         return (words.to_owned(), false);
     };
@@ -218,7 +245,7 @@ fn result_words(now: Option<&CanvasNow>, has_formula: bool) -> (String, bool) {
         return (failure.clone(), true);
     }
     let words = match (now.text.as_str(), has_formula) {
-        ("", false) => EMPTY.to_owned(),
+        ("", false) => empty.to_owned(),
         ("", true) => "= (nothing yet)".to_owned(),
         (text, _) => format!("= {}", text.replace('\n', " · ")),
     };
@@ -254,7 +281,7 @@ fn committed_lines(ui: &mut Ui, id: Id, current: &str, width: f32, wrong: bool) 
         .desired_rows(FORMULA_ROWS)
         .desired_width(width.max(40.0))
         .return_key(None)
-        .hint_text("drag a button here, or type a formula");
+        .hint_text("click a button above, or type a formula");
     if wrong {
         field = field.text_color(ui.visuals().error_fg_color);
     }
@@ -400,16 +427,15 @@ mod tests {
                 .unwrap_or_else(|| panic!("no button {name}"))
         }
 
-        fn double_click(&mut self, name: &str) {
+        /// Clicks the button `name` `times` times, one just after the other.
+        fn click(&mut self, name: &str, times: usize) {
+            // WHY: a click just before would make this the second of a double-click.
+            for _ in 0..20 {
+                self.bench.frame(Vec::new());
+            }
             let at = self.button(name).center();
-            self.bench.frame(vec![Event::PointerMoved(at)]);
-            for pressed in [true, false, true, false] {
-                self.bench.frame(vec![Event::PointerButton {
-                    pos: at,
-                    button: PointerButton::Primary,
-                    pressed,
-                    modifiers: Modifiers::NONE,
-                }]);
+            for _ in 0..times {
+                self.bench.click_screen(at);
             }
             for _ in 0..2 {
                 self.bench.frame(Vec::new());
@@ -527,16 +553,18 @@ mod tests {
             chat.formula_box().is_some(),
             "the Canvas formula starts open"
         );
-        assert!(chat.shows("empty: nothing is drawn yet"));
+        assert!(chat.shows("Click to add to the text"));
+        assert!(chat.shows("Nothing to show yet: click a button above"));
+        assert!(chat.shows("Chat Author") && chat.shows("Super Chat Amount"));
 
-        chat.double_click("YouTubeChatAuthor");
+        chat.click("YouTubeChatAuthor", 1);
         assert_eq!(chat.formula(), Some("YouTubeChatAuthor"));
         let field = chat.formula_box().unwrap();
         chat.bench.click_screen(field.center());
         chat.bench.press(Key::End);
         chat.bench.type_text(" + \": \"");
         chat.bench.press(Key::Enter);
-        chat.double_click("YouTubeChatMessage");
+        chat.click("YouTubeChatMessage", 1);
         let built = "YouTubeChatAuthor + \": \" + YouTubeChatMessage";
         assert_eq!(chat.formula(), Some(built));
         assert!(chat.shows("Switch the Vizlet on to see what this gives"));
@@ -544,6 +572,18 @@ mod tests {
         chat.chat("Pixel_Pilot", "lol");
         assert_eq!(chat.drawn(), "Pixel_Pilot: lol");
         assert!(chat.shows("= Pixel_Pilot: lol"), "the live result under it");
+    }
+
+    #[test]
+    fn items_clicked_one_after_the_other_have_a_space_between_them_and_a_double_click_adds_one() {
+        let mut chat = Chat::new();
+        chat.click("YouTubeChatAuthor", 2);
+        assert_eq!(chat.formula(), Some("YouTubeChatAuthor"));
+        chat.click("YouTubeChatMessage", 3);
+        let built = "YouTubeChatAuthor + \" \" + YouTubeChatMessage";
+        assert_eq!(chat.formula(), Some(built));
+        chat.chat("Pixel_Pilot", "lol");
+        assert_eq!(chat.drawn(), "Pixel_Pilot lol");
     }
 
     #[test]
@@ -562,8 +602,8 @@ mod tests {
         assert_eq!(chat.drag("YouTubeChatAuthor", canvas.center()), None);
         assert_eq!(
             chat.formula(),
-            Some("YouTubeChatAuthor + \": \" + YouTubeChatMessage + YouTubeChatAuthor"),
-            "on the row it goes at the end"
+            Some("YouTubeChatAuthor + \": \" + YouTubeChatMessage + \" \" + YouTubeChatAuthor"),
+            "on the row it goes at the end, as with a click"
         );
 
         let before = chat.formula().map(str::to_owned);
@@ -592,6 +632,7 @@ mod tests {
         let author = button_id(vizlet, chat.synapse, "YouTubeChatAuthor");
         assert!(chat.rect(author).is_none(), "no buttons");
         assert!(chat.shows("Switch items on in the YouTube node to get their buttons here."));
+        assert!(chat.shows("Nothing to show yet"), "no button to click");
     }
 
     #[test]
@@ -600,19 +641,16 @@ mod tests {
             text: text.to_owned(),
             failure: failure.map(str::to_owned),
         };
-        let words = |now: Option<CanvasNow>, formula| result_words(now.as_ref(), formula);
+        let words = |now: Option<CanvasNow>, formula| result_words(now.as_ref(), formula, EMPTY);
         let said = |text: &str, failed| (text.to_owned(), failed);
-        assert_eq!(
-            words(None, false),
-            said("empty: nothing is drawn yet", false)
-        );
+        assert_eq!(words(None, false), said("Nothing to show yet", false));
         assert_eq!(
             words(None, true),
             said("Switch the Vizlet on to see what this gives", false)
         );
         assert_eq!(
             words(Some(now("", None)), false),
-            said("empty: nothing is drawn yet", false)
+            said("Nothing to show yet", false)
         );
         assert_eq!(
             words(Some(now("", None)), true),

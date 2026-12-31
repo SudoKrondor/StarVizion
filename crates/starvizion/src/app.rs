@@ -1047,8 +1047,10 @@ impl StarVizionApp {
                     input_sources(ui, &mut self.input_sources, sources, input_error);
                 }
                 ui.separator();
-                let (library, fonts) = (&mut self.library, &self.fonts);
-                changed.extend(self.graph_editor.shapes(ui, library, fonts));
+                let youtube = self.youtube.plugin();
+                let list: [&dyn Plugin; 1] = [&youtube];
+                let parts = (&*self.fonts, Plugins::new(&list));
+                changed.extend(self.graph_editor.shapes(ui, &mut self.library, parts));
             }
             EditorPart::Left(LeftPane::Attached) => {
                 if input_sources::line_above_shapes(ui, &mut self.input_sources) {
@@ -2722,7 +2724,7 @@ mod tests {
     }
 
     #[test]
-    fn an_item_double_clicked_into_the_canvas_formula_goes_back_in_one_step() {
+    fn an_item_clicked_into_the_canvas_formula_goes_back_in_one_step() {
         use starvizion_model::{Endpoint, FIELD_CANVAS, Look, Port, Synapse};
 
         let mut bench = Bench::new("undo-canvas-item");
@@ -2774,7 +2776,7 @@ mod tests {
             synapse.slots.formula(FIELD_CANVAS).map(str::to_owned)
         };
 
-        bench.double_click("YouTubeChatAuthor");
+        bench.click("Chat Author");
         assert_eq!(formula(&bench).as_deref(), Some("YouTubeChatAuthor"));
         bench.undo();
         assert_eq!(formula(&bench), None);
@@ -3542,6 +3544,60 @@ mod tests {
         bench.click("Edit");
         let engrams = EditorTab::Engram { vizlet: id, engram };
         assert_eq!(bench.app.graph_editor.focused_tab(), Some(engrams));
+    }
+
+    #[test]
+    fn a_circle_made_a_text_canvas_beside_youtube_shows_the_chat_and_one_undo_takes_it_back() {
+        use starvizion_model::{Endpoint, FIELD_CANVAS, Port};
+        let mut bench = Bench::new("first-chat");
+        let (id, engram) = an_engram_through_two_synapses(&mut bench);
+        let mut vizlet = bench.app.library.vizlet(id).unwrap().clone();
+        let first = vizlet.graph.layers()[0];
+        let youtube = crate::plugins::new_node(starvizion_youtube::description());
+        let at = GraphPosition { x: 0.0, y: 1200.0 };
+        let library = &bench.app.library;
+        let youtube = (vizlet
+            .graph
+            .add_node(NodeKind::Plugin(youtube), at, library))
+        .unwrap();
+        let end = |node, port| Endpoint { node, port };
+        let (from, to) = (end(youtube, Port::Fixed), end(first, Port::Plugin));
+        vizlet.graph.plug(from, to, library).unwrap();
+        bench.app.gestures.single();
+        bench.app.vizlet_changed(vizlet, By::User);
+        bench.frame(Vec::new());
+        // The Engram's name, the text of each Synapse, and whether History is on.
+        let now = |bench: &Bench| {
+            let library = &bench.app.library;
+            let graph = &library.vizlet(id).unwrap().graph;
+            let text = |&node: &NodeId| match graph.node(node).unwrap().kind {
+                NodeKind::Synapse(id) => {
+                    let slots = &library.synapse(id).unwrap().slots;
+                    slots.formula(FIELD_CANVAS).map(str::to_owned)
+                }
+                _ => panic!("not a Synapse"),
+            };
+            let texts: Vec<_> = graph.layers().iter().map(text).collect();
+            let NodeKind::Plugin(plugin) = &graph.node(youtube).unwrap().kind else {
+                panic!("not a plugin");
+            };
+            let name = library.engram(engram).unwrap().name.clone();
+            (name, texts, plugin.is_on("chat.history"))
+        };
+        let before = ("New Circle".to_owned(), vec![None, None], false);
+        assert_eq!(now(&bench), before);
+
+        bench.click("Edit");
+        let tile = on_screen(&bench, engram_editor::tile_id("Text canvas"));
+        click_at(&mut bench, tile);
+        let history = Some("YouTubeChatHistory".to_owned());
+        let shown = ("New Text canvas".to_owned(), vec![history, None], true);
+        assert_eq!(now(&bench), shown, "only where YouTube is");
+
+        bench.undo();
+        assert_eq!(now(&bench), before);
+        bench.press(Modifiers::COMMAND, Key::Y);
+        assert_eq!(now(&bench), shown);
     }
 
     #[test]
