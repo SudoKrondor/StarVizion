@@ -337,6 +337,9 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/when_met.rs` | `Apart`: where two nodes have not met on a Synapse, and what follows once they do: the first text of a Text canvas (50a), the Kinesis's rows folded (50b) | 50a, 50b |
 | `crates/streaming/src/` | What YouTube and Twitch share: `Feed` (how the app reads both), `ChatLines` (the latest line and the history), `items` (the words for what every kind of event has) | 32a |
 | `crates/twitch/src/` | Twitch: its `Event`s, the `ChatFeed` that keeps them, and its description | 32a |
+| `crates/twitch/src/connection.rs`, `stream.rs`, `api.rs`, `message.rs` | The Twitch thread; signing in and keeping the connection open; what is asked over the web; how an `Event` is read. `stream/tests.rs` has a pretend Twitch | 32b |
+| `crates/streaming/src/seen.rs` | `Seen`: which messages were shown already, for YouTube and Twitch | 32b |
+| `crates/starvizion/src/browser.rs` | `open`: a page in the user's own browser | 32b |
 | `crates/starvizion/src/twitch_chat.rs`, `streams.rs` | `TwitchChat`: Twitch's made-up events and its `Control`; `Streams`: the plugins built in, in one place | 32a |
 | `crates/starvizion/src/graph_editor/row_groups.rs` | The groups of a Synapse's rows under the bars of their nodes; `PropertyRow::group` in `synapse_rows.rs` | 50b |
 | `crates/starvizion/src/graph_editor/template_list.rs`, `card.rs` | `Templates`, `button`: + New Vizlet from template and its list; `paint_poster`: a card's picture at any size | 30 |
@@ -411,6 +414,20 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-30, slice 32b built. Krondor approved the plan, two new libraries and six picks, and gave the Client ID. fmt, clippy and all tests pass, but for those that are ignored, which need a graphics card, the internet or measure.
+  **Krondor has signed in and seen live chat lines in the app** (Linux). The other events wait for a test stream. Also checked with the real Twitch: it knows StarVizion's Client ID, gives a code to sign in with, and welcomes the connection for events
+  (`twitch_gives_a_code_to_sign_in_with_and_welcomes_a_connection`, ignored as it needs the internet).
+  - Decided: "How slice 32b is built" under [D111](../DECISIONS.md#d111-twitch-signed-in-with-five-kinds-of-event), with a note at D83. No upgrade of the database.
+  - `starvizion-provider-api` got `Connection::signs_in`, an addition. In `plugins.rs`, `Control` got `account` and `sign_out`, which a plugin that types in a key does not need.
+  - By tests, against a pretend Twitch on the computer (`crates/twitch/src/stream/tests.rs`): the first sign-in, one that ran out and one that was taken back, a drop, a move to another address, an event sent twice, and
+    a refusal. How each event is read is tested with messages written from Twitch's documentation, **not with real ones**.
+  - **Tests changed:** the one in `app.rs` that Twitch has no Connect now checks that trying it needs no account. YouTube's two on `Seen` moved with it. None were removed.
+  - `ChatConnection` and `Publisher` in `crates/twitch` have the shape of YouTube's. They were not put in one place, as YouTube's can only be checked fully with a live stream.
+  - **Found, not in this slice:** whether an announcement of a moderator also comes as a chat line is not in Twitch's documentation. If it does not, it is missing from the chat.
+  - **Next is 32c.** Krondor chooses how the two chats are mixed.
+  - **To check by hand,** with a test stream on Krondor's own channel: "/me waves"; a follow from another account; Disconnect and Connect without a browser; a restart; Sign out, and that StarVizion is gone
+    from Connections in Twitch's settings. If they can be made to happen: a cheer, a subscription, a gift to several, a raid.
 
 - 2026-12-30, slice 32a built. Krondor approved the split of 32, signing in as the way to connect, and six picks. fmt, clippy and all tests pass, but for those that are ignored, which need a graphics card, a live stream or measure.
   **Nobody has seen or used it in the app yet, on Linux or Windows.**
@@ -3687,7 +3704,7 @@ five kinds, and Try buttons and forms for them. It works without Twitch.
 **Must keep working:** YouTube, alone and beside Twitch on one Synapse.
 **Done when:** a tried Twitch line shows in a Vizlet, and a Text canvas beside a Twitch node fills itself with `TwitchChatHistory`.
 
-#### 32b. Twitch live: **next**
+#### 32b. Twitch live: **built** 2026-12-30, to be checked by hand
 
 **Produces:** signing in to Twitch from Input sources, and the channel's real events in the items of 32a.
 **Must keep working:** everything of 32a without signing in. YouTube live. No secret is logged, or kept where a support bundle takes it along.
@@ -3706,7 +3723,7 @@ WebSocket library and of a way to open the browser, both new dependencies; and w
   subscriptions (gifts with `total`) and raids (`viewer_count`). Both need `user:read:chat`. `channel.follow` v2 needs `moderator:read:followers`.
 - A gift to many comes as one event for all and one for each viewer. Only the first is to be taken, as fifty gifts are one event (D111).
 
-#### 32c. Twitch Chat and Streaming Chat: todo
+#### 32c. Twitch Chat and Streaming Chat: **next**
 
 **Produces:** the two templates. **Krondor chooses then** how the two chats are mixed: one chat with the lines of both in the order they came needs a source
 of its own, as the two histories are two texts.

@@ -3505,13 +3505,13 @@ mod tests {
     }
 
     #[test]
-    fn twitch_is_tried_from_its_icon_without_a_connect_and_its_chat_reaches_a_vizlet() {
+    fn twitch_is_tried_from_its_icon_without_signing_in_and_its_chat_reaches_a_vizlet() {
         use starvizion_model::{Endpoint, FIELD_CANVAS, Port};
         let mut bench = Bench::new("twitch");
         let (id, _) = an_engram_through_two_synapses(&mut bench);
         bench.click("Twitch");
         assert!(bench.has_text("⏺ Not connected."));
-        assert!(!bench.has_text("Connect") && !bench.has_text("Go live"));
+        assert!(!bench.has_text("Signed in as"));
 
         let mut vizlet = bench.app.library.vizlet(id).unwrap().clone();
         let synapse = vizlet.graph.layers()[0];

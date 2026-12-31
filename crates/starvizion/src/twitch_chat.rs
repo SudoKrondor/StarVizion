@@ -1,20 +1,47 @@
-//! The Twitch plugin (D83): the items it feeds, and its made-up events. Input sources shows and drives it as a
-//! [`Control`], from its description. Going live with it comes with Refactor slice 32b.
+//! The Twitch plugin (D83, D111): the streamer's account, its connection while one is open, and the items it
+//! feeds. Input sources shows and drives it as a [`Control`], from its description.
 
 use std::time::Instant;
 
 use eframe::egui;
+use serde::{Deserialize, Serialize};
 use starvizion_provider_api::Description;
 use starvizion_streaming::{Feed, SHOWING_SECONDS};
 use starvizion_twitch::{
-    ChatFeed, Cheer, Event, EventKind, Raid, Subscription, SubscriptionKind, Tier,
+    ChatConnection, ChatEvent, ChatFeed, ChatStatus, Cheer, Event, EventKind, Raid, SignIn,
+    Subscription, SubscriptionKind, Tier,
 };
 
-use crate::plugins::{self, Answers, Control, MadeUp, Plugin, State, Status, Trial};
+use crate::browser;
+use crate::folders::Folders;
+use crate::plugins::{self, Account, Answers, Control, MadeUp, Plugin, State, Status, Trial};
+use crate::settings_file::{self, LatestSave};
+
+/// The settings file, `twitch.json` (D111). It holds the keys to the streamer's account, so it is kept out of the
+/// database, which backups copy.
+const SETTINGS_FILE: &str = "twitch.json";
+
+/// The settings as stored.
+#[derive(Serialize, Deserialize)]
+struct StoredSettings {
+    /// `None` once the streamer has signed out.
+    sign_in: Option<SignIn>,
+}
+
+pub struct TwitchChat {
+    /// `None` until the streamer has signed in.
+    sign_in: Option<SignIn>,
+    /// Saves the sign-in, or says why there is nowhere to save it.
+    settings_save: LatestSave<StoredSettings>,
+    /// Tells Twitch that a sign-in is no longer used.
+    revoke: fn(SignIn),
+    connection: Option<ChatConnection>,
+    chat: Chat,
+}
 
 /// What came in from Twitch, on a clock of its own, and its made-up events. The real one has one, and so has
 /// each Try it (Refactor 25c).
-pub struct TwitchChat {
+struct Chat {
     feed: ChatFeed,
     /// The feed's clock: every event is timed from here, for `age` and `showing` (D53).
     started: Instant,
@@ -90,9 +117,9 @@ const FOLLOWERS: &[&str] = &["starvizion_test", "JunoFlies", "a_viewer_with_a_lo
 /// Made-up raids: the channel, and how many viewers it brings.
 const RAIDS: &[(&str, u32)] = &[("starvizion_test", 12), ("LongRangeLarry", 1_450)];
 
-impl Default for TwitchChat {
-    fn default() -> TwitchChat {
-        TwitchChat {
+impl Default for Chat {
+    fn default() -> Chat {
+        Chat {
             feed: ChatFeed::default(),
             started: Instant::now(),
             tried: Tried::default(),
@@ -107,14 +134,14 @@ fn next<T: Copy>(examples: &[T], tried: &mut usize) -> T {
     example
 }
 
-impl TwitchChat {
+impl Chat {
     /// The feed's clock now, in seconds.
     fn now(&self) -> f64 {
         self.started.elapsed().as_secs_f64()
     }
 
-    /// The plugin as the graph and running Vizlets read it, now.
-    pub fn plugin(&self) -> plugins::Twitch<'_> {
+    /// The plugin with what this chat has received, now.
+    fn read(&self) -> plugins::Twitch<'_> {
         plugins::Twitch {
             feed: &self.feed,
             now: self.now(),
@@ -146,7 +173,7 @@ impl TwitchChat {
                 Event::Subscription(Subscription {
                     author: author.to_owned(),
                     kind,
-                    tier,
+                    tier: Some(tier),
                     months,
                     gifts,
                     message: message.to_owned(),
@@ -202,12 +229,12 @@ fn typed(form: &str, answers: &Answers) -> Option<Event> {
             Event::Subscription(Subscription {
                 author,
                 kind,
-                tier: match answers.choice("tier") {
+                tier: Some(match answers.choice("tier") {
                     Some("2") => Tier::Two,
                     Some("3") => Tier::Three,
                     Some("prime") => Tier::Prime,
                     _ => Tier::One,
-                },
+                }),
                 months,
                 gifts,
                 message,
@@ -224,11 +251,11 @@ fn typed(form: &str, answers: &Answers) -> Option<Event> {
 
 impl MadeUp for ChatFeed {
     fn trial() -> Box<dyn Trial> {
-        Box::new(TwitchChat::default())
+        Box::new(Chat::default())
     }
 }
 
-impl Trial for TwitchChat {
+impl Trial for Chat {
     fn try_event(&mut self, id: &str) {
         match self.example(id) {
             Some(event) => self.receive(event),
@@ -237,26 +264,93 @@ impl Trial for TwitchChat {
     }
 
     fn plugin(&self) -> Box<dyn Plugin + '_> {
-        Box::new(TwitchChat::plugin(self))
+        Box::new(self.read())
     }
 }
 
-/// Its description asks for no boxes, so Input sources shows no Connect, and nothing of the connection is asked
-/// for until Refactor slice 32b.
+impl TwitchChat {
+    /// Reads the saved sign-in. If it cannot be read, the streamer signs in again, and the Output Log says why.
+    pub fn load(folders: &Folders) -> TwitchChat {
+        let path = folders.settings_file(SETTINGS_FILE);
+        let stored = settings_file::load::<StoredSettings>(&path);
+        let sign_in = stored.unwrap_or_else(|error| {
+            // WHY: signing in again writes a good file over the bad one.
+            tracing::error!("the Twitch sign-in was not loaded: {error}");
+            None
+        });
+        TwitchChat {
+            sign_in: sign_in.and_then(|stored| stored.sign_in),
+            settings_save: LatestSave::new(Ok(path), "Twitch sign-in"),
+            revoke: starvizion_twitch::revoke,
+            connection: None,
+            chat: Chat::default(),
+        }
+    }
+
+    /// The plugin as the graph and running Vizlets read it, now.
+    pub fn plugin(&self) -> plugins::Twitch<'_> {
+        self.chat.read()
+    }
+
+    /// Takes what the connection reported since the last frame. Never blocks.
+    pub fn drain(&mut self) {
+        let Some(connection) = &self.connection else {
+            return;
+        };
+        let events: Vec<ChatEvent> = connection.events().collect();
+        for event in events {
+            if let ChatEvent::Status(ChatStatus::SigningIn { address, .. }) = &event {
+                browser::open(address);
+            }
+            self.take(event);
+        }
+    }
+
+    fn take(&mut self, event: ChatEvent) {
+        match &event {
+            ChatEvent::Status(status) => {
+                log_status(status);
+                if matches!(status, ChatStatus::Ended(_)) {
+                    self.connection = None;
+                }
+            }
+            ChatEvent::SignedIn(sign_in) => self.keep(Some(sign_in.clone())),
+            ChatEvent::SignedOut => self.keep(None),
+            ChatEvent::Event(_) => {}
+        }
+        let now = self.chat.now();
+        self.chat.feed.apply(event, now);
+    }
+
+    fn keep(&mut self, sign_in: Option<SignIn>) {
+        self.sign_in = sign_in.clone();
+        self.settings_save.save(StoredSettings { sign_in });
+    }
+}
+
 impl Control for TwitchChat {
     fn description(&self) -> &Description {
         starvizion_twitch::description()
     }
 
     fn status(&self) -> Status {
+        let status = self.chat.feed.status();
+        let state = match status {
+            ChatStatus::Off => State::Off,
+            ChatStatus::Connecting
+            | ChatStatus::SigningIn { .. }
+            | ChatStatus::Reconnecting { .. } => State::Busy,
+            ChatStatus::Connected => State::Connected,
+            ChatStatus::Ended(_) => State::Failed,
+        };
         Status {
-            words: "Not connected.".to_owned(),
-            state: State::Off,
+            words: status.to_string(),
+            state,
         }
     }
 
     fn is_running(&self) -> bool {
-        false
+        self.connection.is_some()
     }
 
     fn input(&mut self, _: &str) -> Option<&mut String> {
@@ -268,33 +362,75 @@ impl Control for TwitchChat {
     }
 
     fn not_ready(&self) -> Option<String> {
-        Some("StarVizion cannot connect to Twitch yet".to_owned())
+        None
     }
 
-    fn connect(&mut self, _: &egui::Context) {}
+    fn account(&self) -> Account {
+        if let ChatStatus::SigningIn { code, address } = self.chat.feed.status() {
+            return Account::Asked {
+                code: code.clone(),
+                address: address.clone(),
+            };
+        }
+        let sign_in = self.sign_in.as_ref();
+        sign_in.map_or(Account::None, |sign_in| Account::Of(sign_in.login.clone()))
+    }
 
-    fn disconnect(&mut self) {}
+    fn sign_out(&mut self) {
+        self.disconnect();
+        if let Some(sign_in) = self.sign_in.take() {
+            (self.revoke)(sign_in);
+        }
+        self.keep(None);
+        tracing::info!("Twitch: signed out");
+    }
+
+    fn connect(&mut self, context: &egui::Context) {
+        let repaint = context.clone();
+        match ChatConnection::start(self.sign_in.clone(), move || repaint.request_repaint()) {
+            Ok(connection) => self.connection = Some(connection),
+            Err(error) => tracing::error!("the Twitch thread could not start: {error}"),
+        }
+    }
+
+    fn disconnect(&mut self) {
+        // WHY: a sign-in that was just renewed may still be waiting, and the one before it no longer works.
+        self.drain();
+        self.connection = None;
+        self.chat.feed.disconnected();
+        tracing::info!("Twitch: disconnected");
+    }
 
     fn try_event(&mut self, id: &str) {
-        Trial::try_event(self, id);
+        self.chat.try_event(id);
     }
 
     fn send(&mut self, form: &str, answers: &Answers) {
         match typed(form, answers) {
-            Some(event) => self.receive(event),
+            Some(event) => self.chat.receive(event),
             None => tracing::error!("Twitch has no form \"{form}\""),
         }
     }
 
     fn is_counting(&self) -> bool {
-        let now = self.now();
+        let now = self.chat.now();
         let mut kinds = EventKind::ALL.into_iter();
-        kinds.any(|kind| self.feed.is_counting(kind, now, SHOWING_SECONDS))
+        kinds.any(|kind| self.chat.feed.is_counting(kind, now, SHOWING_SECONDS))
+    }
+}
+
+/// Status changes go to the Output Log. The code and the keys never do: no status says them.
+fn log_status(status: &ChatStatus) {
+    match status {
+        ChatStatus::Ended(_) | ChatStatus::Reconnecting { .. } => {
+            tracing::warn!("Twitch: {status}");
+        }
+        _ => tracing::info!("Twitch: {status}"),
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use starvizion_provider_api::Connection;
     use starvizion_streaming::FieldValue;
 
@@ -306,14 +442,39 @@ mod tests {
         connection.expect("Twitch has Try buttons")
     }
 
+    impl TwitchChat {
+        /// One with nowhere to save its sign-in, never connected, that tells Twitch nothing.
+        pub fn for_tests() -> TwitchChat {
+            TwitchChat {
+                sign_in: None,
+                settings_save: LatestSave::new(Err("no settings in a test".to_owned()), "test"),
+                revoke: |_| {},
+                connection: None,
+                chat: Chat::default(),
+            }
+        }
+
+        /// As if its connection had reported `event`, without opening a browser.
+        pub fn reported(&mut self, event: ChatEvent) {
+            self.take(event);
+        }
+    }
+
+    /// The sign-in of "ann", as it is in the file.
+    pub fn sign_in() -> SignIn {
+        let saved = r#"{"login": "ann", "access_token": "A", "refresh_token": "R"}"#;
+        serde_json::from_str(saved).unwrap()
+    }
+
     fn value<'a>(twitch: &'a TwitchChat, name: &str) -> FieldValue<'a> {
-        let field = twitch.feed.field(name, twitch.now(), SHOWING_SECONDS);
+        let chat = &twitch.chat;
+        let field = chat.feed.field(name, chat.now(), SHOWING_SECONDS);
         field.unwrap_or_else(|| panic!("no field {name}"))
     }
 
     #[test]
     fn every_try_button_and_form_of_its_description_does_something() {
-        let mut twitch = TwitchChat::default();
+        let mut twitch = TwitchChat::for_tests();
         for button in &connection().tries {
             let count = format!("{}.count", button.id);
             assert_eq!(value(&twitch, &count), FieldValue::Number(0.0));
@@ -337,7 +498,7 @@ mod tests {
 
     #[test]
     fn each_try_is_the_next_example_and_they_go_round() {
-        let mut twitch = TwitchChat::default();
+        let mut twitch = Chat::default();
         let lines: Vec<_> = (0..=CHAT_LINES.len())
             .map(|_| twitch.example("chat"))
             .collect();
@@ -365,8 +526,33 @@ mod tests {
                 panic!("not a subscription");
             };
             assert_eq!((sent.months, sent.gifts), (months, gifts), "{kind}");
-            assert_eq!((sent.author.as_str(), sent.tier), ("Krondor", Tier::Prime));
+            assert_eq!(
+                (sent.author.as_str(), sent.tier),
+                ("Krondor", Some(Tier::Prime))
+            );
             assert_eq!(sent.kind.label(), kind);
         }
+    }
+
+    #[test]
+    fn a_sign_in_is_kept_over_a_restart_until_the_streamer_signs_out() {
+        let folder = crate::settings_file::tests::Folder::new("twitch-sign-in");
+        let arguments = ["--data-folder".into(), folder.file().into_os_string()];
+        let folders = Folders::from_arguments(arguments.into_iter()).unwrap();
+        let load = || {
+            let mut twitch = TwitchChat::load(&folders);
+            twitch.revoke = |_| {};
+            twitch
+        };
+        let mut twitch = load();
+        assert_eq!(twitch.account(), Account::None);
+        twitch.reported(ChatEvent::SignedIn(sign_in()));
+        drop(twitch);
+        let mut twitch = load();
+        assert_eq!(twitch.account(), Account::Of("ann".to_owned()));
+        twitch.sign_out();
+        assert_eq!(twitch.account(), Account::None);
+        drop(twitch);
+        assert_eq!(load().account(), Account::None);
     }
 }

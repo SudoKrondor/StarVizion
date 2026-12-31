@@ -19,6 +19,7 @@ starvizion-plugin-elite-intel.workspace = true
 starvizion-streaming.workspace = true
 starvizion-twitch.workspace = true
 starvizion-youtube.workspace = true
+webbrowser.workspace = true
 # WHY: `glow` on every platform for the Vizlet windows (own_window.rs, D47); the main window keeps wgpu on Linux
 # (D32).
 eframe = { workspace = true, features = ["glow"] }

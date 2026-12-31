@@ -32,8 +32,9 @@ pub struct Subscription {
     /// Who subscribed, or who gave them.
     pub author: String,
     pub kind: SubscriptionKind,
-    pub tier: Tier,
-    /// How many months in all; 0 for gifts.
+    /// `None` when Twitch does not say.
+    pub tier: Option<Tier>,
+    /// How many months in all; 0 for gifts, and when Twitch does not say.
     pub months: u32,
     /// How many were given to others at once; 0 unless they are gifts.
     pub gifts: u32,

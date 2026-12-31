@@ -13,6 +13,7 @@ mod area_rows;
 mod arrangement;
 mod backup_page;
 mod backups;
+mod browser;
 mod button_blocks;
 mod button_values;
 mod card;

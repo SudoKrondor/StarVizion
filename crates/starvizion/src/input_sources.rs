@@ -465,6 +465,8 @@ mod tests {
     use crate::device_names::DeviceNames;
     use crate::plugins::tests::Weather;
     use crate::signal_table::SignalTable;
+    use crate::twitch_chat::TwitchChat;
+    use crate::twitch_chat::tests::sign_in;
     use crate::youtube_chat::YouTubeChat;
 
     /// One stick with an axis and twelve buttons, and the whole pane in a window.
@@ -474,6 +476,7 @@ mod tests {
         names: DeviceNames,
         state: InputSourcesState,
         youtube: YouTubeChat,
+        twitch: TwitchChat,
         weather: Weather,
         time: f64,
         /// Every text drawn in the last frame, with where.
@@ -496,6 +499,7 @@ mod tests {
                 names: DeviceNames::default(),
                 state: InputSourcesState::default(),
                 youtube: YouTubeChat::for_tests(),
+                twitch: TwitchChat::for_tests(),
                 weather: Weather::new(),
                 time: 0.0,
                 texts: Vec::new(),
@@ -527,7 +531,8 @@ mod tests {
                 on_graph: &[],
             };
             let state = &mut self.state;
-            let mut plugins: [&mut dyn Control; 2] = [&mut self.youtube, &mut self.weather];
+            let mut plugins: [&mut dyn Control; 3] =
+                [&mut self.youtube, &mut self.twitch, &mut self.weather];
             let mut clicked = None;
             let mut output = self.context.run_ui(input, |ui| {
                 clicked = show(ui, state, devices, None, &mut plugins).or(clicked.take());
@@ -673,6 +678,38 @@ mod tests {
         assert!(!bench.has_text("KEY-NOT-TO-SHOW"), "the key shows as dots");
         bench.click("Connect");
         assert!(!bench.youtube.is_running(), "no stream, so no Connect");
+    }
+
+    #[test]
+    fn twitch_has_nothing_to_fill_in_and_shows_the_code_and_then_whose_account_it_is() {
+        use starvizion_twitch::{ChatError, ChatEvent, ChatStatus};
+        let mut bench = Bench::new();
+        bench.click("Twitch");
+        bench.click("Go live");
+        assert!(bench.has_text("Connect") && !bench.has_text("Signed in as"));
+
+        let report = |bench: &mut Bench, event| {
+            bench.twitch.reported(event);
+            bench.frame(Vec::new());
+        };
+        let asked = ChatStatus::SigningIn {
+            code: "ABCDEFGH".to_owned(),
+            address: "https://www.twitch.tv/activate".to_owned(),
+        };
+        report(&mut bench, ChatEvent::Status(asked));
+        assert!(bench.has_text("allow StarVizion in your browser"));
+        assert!(bench.has_text("ABCDEFGH") && bench.has_text("Open the page again"));
+
+        report(&mut bench, ChatEvent::SignedIn(sign_in()));
+        report(&mut bench, ChatEvent::Status(ChatStatus::Connected));
+        assert!(bench.has_text("Connected to your channel."));
+        assert!(bench.has_text("Signed in as ann") && !bench.has_text("ABCDEFGH"));
+
+        let ended = ChatStatus::Ended(ChatError::NotAllowed);
+        report(&mut bench, ChatEvent::Status(ended));
+        assert!(bench.has_text("Click Connect to try again."));
+        bench.click("Sign out");
+        assert!(bench.has_text("Not connected.") && !bench.has_text("Signed in as"));
     }
 
     #[test]

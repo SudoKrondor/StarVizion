@@ -193,25 +193,29 @@ Gifted memberships as each viewer receives them are not read: one gift to fifty 
 *Refactor slice 32a, 2026-12-30 ([D111](DECISIONS.md#d111-twitch-signed-in-with-five-kinds-of-event)); Alan is to agree the list.* The built-in Twitch
 source (`crates/twitch`) offers these, each an item of the Twitch plugin's node, in its groups CHAT, CHEER, SUBSCRIPTION, FOLLOW, RAID and
 CONNECTION (`crates/twitch/src/description.rs`). In a formula `chat.author` is `TwitchChatAuthor` and `raid.viewers` is `TwitchRaidViewers`.
-**Until slice 32b they are filled by the Try buttons and forms only.**
+They are filled by the user's own channel once Twitch is connected (Refactor slice 32b), and by the Try buttons and forms. As with YouTube, each
+holds the latest of its kind, and keeps it after a disconnect. Text is cut at 500 characters.
 
 | Field | Type | What it holds |
 |---|---|---|
-| `connected`, `status` | boolean, text | False and `off` until slice 32b |
+| `connected` | boolean | StarVizion is reading the channel |
+| `status` | text | `off`, `signing in`, `connected`, `reconnecting` or `ended` |
 | `chat.author`, `chat.message` | text | The latest chat line and who wrote it |
 | `chat.history` | text | The latest chat lines, as YouTube's: 5, or what its node is set to, 1 to 50. Only chat lines are in it, no cheers |
 | `cheer.author`, `cheer.message` | text | Who cheered, and what they wrote; empty for bits alone |
 | `cheer.bits` | number | How many bits it was |
 | `subscription.author`, `subscription.message` | text | Who subscribed or gave subscriptions to others, and what they wrote |
 | `subscription.kind` | text | `new`, `renewed` or `gifted` |
-| `subscription.tier` | text | `Tier 1`, `Tier 2`, `Tier 3` or `Prime` |
-| `subscription.months` | number | How many months in all; 0 for gifts |
+| `subscription.tier` | text | `Tier 1`, `Tier 2`, `Tier 3` or `Prime`; empty for someone who goes on paying after a gift, as Twitch does not say |
+| `subscription.months` | number | How many months in all; 0 for gifts, and for someone who goes on paying after a gift or Prime |
 | `subscription.gifts` | number | How many were given at once; 0 unless they are gifts. Fifty at once are one event |
 | `follow.author` | text | Who began to follow |
 | `raid.author`, `raid.viewers` | text, number | The channel that sent its viewers over, and how many came |
 | `*.count` | number | Rises by one with each chat line, and as each of the others gets its turn |
 | `*.waiting` | number | How many wait for their turn; not for chat lines, which do not wait (D94) |
 | `*.age`, `*.showing` | number, boolean | As YouTube's, above |
+
+Not read: deleted messages, bans, channel points, hype trains, polls, and what other channels of a shared chat have.
 
 ### Simulator Signals
 

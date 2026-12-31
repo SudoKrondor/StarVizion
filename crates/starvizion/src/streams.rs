@@ -8,7 +8,7 @@ use crate::twitch_chat::TwitchChat;
 use crate::youtube_chat::YouTubeChat;
 
 pub struct Streams {
-    /// Connected only when the streamer asks.
+    /// Each is connected only when the streamer asks.
     pub youtube: YouTubeChat,
     pub twitch: TwitchChat,
 }
@@ -24,7 +24,7 @@ impl Streams {
     pub fn load(folders: &Folders) -> Streams {
         Streams {
             youtube: YouTubeChat::load(folders),
-            twitch: TwitchChat::default(),
+            twitch: TwitchChat::load(folders),
         }
     }
 
@@ -38,6 +38,7 @@ impl Streams {
     /// Takes what their connections reported since the last frame. Never blocks.
     pub fn drain(&mut self) {
         self.youtube.drain();
+        self.twitch.drain();
     }
 
     pub fn now(&self) -> StreamsNow<'_> {

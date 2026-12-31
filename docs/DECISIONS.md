@@ -2609,7 +2609,7 @@ asking; the theme and the window's layout stay outside.
 - **Undo** stays in memory. **The pictures** on the cards go in the database, in a table of their own. **The templates** are
   replaced all at once by a new version.
 - **Outside the database:** the YouTube key, the theme and the layout of the main window. The Twitch channel name will
-  probably be too. At worst the built-in ones are used.
+  probably be too. At worst the built-in ones are used. *So is the Twitch sign-in, since Refactor slice 32b (D111).*
 
 *Claude's choices within that:* `rusqlite` with SQLite built in (approved by Krondor), WAL, `synchronous=FULL`, foreign keys
 on, a wait of 5 seconds for a lock.
@@ -2640,7 +2640,7 @@ kept on another disk or taken to another computer.
 - **In it are** `about.json` (the number of the format, now 1; the StarVizion version; the database's layout number; when, by the user's clock; automatic or the user's
   own), `starvizion.db`, and `sounds/` with every sound file a Vizlet or something in the User Library uses. Pictures for a Bitmap Engram
   get a folder `images/` once there is one. The pictures on cards are in the database.
-- **Not in it:** the templates, which StarVizion puts back by itself, and what is outside the database: the theme, the colour palette, the layout of the window and the YouTube key.
+- **Not in it:** the templates, which StarVizion puts back by itself, and what is outside the database: the theme, the colour palette, the layout of the window, the YouTube key and the Twitch sign-in.
 - **Every backup has its own copy of the sounds.** That takes room: 50 MB of MP3s are 350 MB in 7 backups. In return each one is whole. So the limit starts at 7, not 30, and can be 1 to 99.
 - **They are in `backups`,** next to the database: `starvizion-backup-2026-12-29-161805-automatic.svb`, and without `-automatic` for the user's own. The name says who made it, and only one with exactly
   such an automatic name is ever removed. One the user renames is the user's from then on.
@@ -2785,7 +2785,7 @@ Built in slice 13a of the [refactor brief](build-plan/refactor.md).
 - The description says what a streaming plugin's connection needs: a hint, its boxes (one line, several lines or a secret), its
   Try buttons and its forms (whose boxes can also take a whole number or one of a few choices), each with an id that never
   changes. StarVizion builds the panel under the icon from that alone; how it asks the plugin to connect, try or send stays
-  inside StarVizion until D8.
+  inside StarVizion until D8. *Since Refactor slice 32b (2026-12-30) it can also say that it connects by signing in ([D111](#d111-twitch-signed-in-with-five-kinds-of-event)).*
 - The plugin keeps what is typed in its connection's boxes, and says whether Connect can be clicked and what is wrong with a
   box. What is typed in a form is StarVizion's, and lost at a restart.
 - The line at the top of YouTube's panel became the connection's hint, shown over the icon (rule 2 of D80); a membership's
@@ -3982,7 +3982,7 @@ offers ([Questions-for-Alan-32a.md](decisions/Questions-for-Alan-32a.md)); it wa
 - **All but chat lines take turns,** each kind in a line of its own, as Super Chats do ([D94](#d94-super-chats-and-memberships-take-turns-and-super-chats-are-in-the-chat-history)).
 - **Fifty gifted subscriptions are one event,** with Gifts at 50, not fifty alerts.
 - **Cheers are not in the chat history,** as Super Chats are not.
-- **No Go live until 32b,** so there is no Connect that does nothing.
+- **No Go live until 32b,** so there is no Connect that does nothing. *It is there since 32b, the same day.*
 
 **How slice 32a is built** (*ours, for Krondor to change*)
 
@@ -3994,3 +3994,23 @@ offers ([Questions-for-Alan-32a.md](decisions/Questions-for-Alan-32a.md)); it wa
   that crate, and `starvizion-provider-api` is not changed.
 - **The two histories are two texts.** A Synapse with both plugins can show both, one after the other; one chat with the lines of both in the order
   they came is for 32c.
+
+**How slice 32b is built** (*2026-12-30, Krondor approving the plan, the two new libraries and six picks*)
+
+- **Connect has nothing to fill in.** The first time, Twitch's page opens in the user's browser, and the panel shows its code and a button to open it
+  again. After that Connect goes straight through, until **Sign out**.
+- **StarVizion's name at Twitch,** its Client ID, is in `crates/twitch/src/api.rs`. Krondor registered it, as a Public app: the ID is no secret, and there is no
+  Client Secret.
+- **The sign-in is kept in `twitch.json`,** which only the user's own account on the computer can read, as `youtube.json`. It is not encrypted. It
+  is not in the database, a backup or a log, and neither is the code. Sign out also tells Twitch that it is no longer used.
+- **It connects only when the user clicks Connect,** never by itself at the start.
+- **No browser opens by itself in the middle of a stream.** When Twitch no longer accepts the sign-in then, the panel says so, and Connect signs in again.
+- **Only the user's own channel is shown** while several stream together with a shared chat.
+- **A gift to many is one event,** and what each viewer got of it is left out. A gift to one viewer has Gifts at 1. Who gives without a name is "Anonymous".
+- **Who goes on paying after a gift or Prime counts as "new".** Twitch does not say for how many months, so Months is 0, nor for a gift which tier, so
+  Tier is empty.
+- **Not read:** deleted messages, bans, channel points, hype trains and polls.
+- **A plugin can say that it connects by signing in** (`Connection::signs_in` in `starvizion-provider-api`), which is false unless it says so, and so
+  changes nothing for the others.
+- **New libraries:** `tokio-tungstenite` for the connection on which Twitch sends the events, and `webbrowser`, which opens web addresses only.
+- **Known limit:** what happens while the connection is down is not sent again by Twitch.

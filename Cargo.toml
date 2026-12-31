@@ -119,8 +119,15 @@ prost = "0.14"
 prost-types = "0.14"
 # WHY: tonic and reqwest run on tokio. Only the YouTube chat thread runs a runtime; nothing else in StarVizion is async.
 tokio = { version = "1", default-features = false, features = ["rt", "net", "time", "sync", "macros"] }
-# WHY: the one REST call (`videos.list`) that finds a stream's live chat id before the gRPC stream opens.
-reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "query"] }
+# WHY: the REST call (`videos.list`) that finds a stream's live chat id before the gRPC stream opens, and Twitch's
+# sign-in and subscriptions (D111), whose requests are forms.
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "query", "form"] }
+# WHY: Twitch sends a channel's events over a WebSocket (EventSub, D111). The system's certificates and rustls, as tonic
+# and reqwest have. `futures-util` reads its messages; tokio-tungstenite already builds it.
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "rustls-tls-native-roots"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+# WHY: opens Twitch's page to sign in on, in the user's own browser (D111). `hardened` so it opens web addresses only.
+webbrowser = { version = "1.2", features = ["hardened"] }
 # WHY: build-time only: generates the chat client from crates/youtube/proto, with a vendored protoc so no protobuf
 # compiler has to be installed.
 tonic-prost-build = { version = "0.14", default-features = false }

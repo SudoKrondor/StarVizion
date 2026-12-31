@@ -279,7 +279,9 @@ What a device's Signals do now is on its node, and nowhere else.
 
 ### The Twitch Plugin in Input Sources
 
-*Built 2026-12-30, Refactor slice 32a ([D111](DECISIONS.md#d111-twitch-signed-in-with-five-kinds-of-event)):* the same panel as YouTube's, built from Twitch's description: "Not connected.", then **TRY WITHOUT A STREAM** with **Try chat line**, **Try cheer**, **Try subscription**, **Try follow** and **Try raid**, and **Type your own** with a form for each of the five. There is no **Go live** until slice 32b, which adds signing in.
+*Built 2026-12-30, Refactor slice 32a ([D111](DECISIONS.md#d111-twitch-signed-in-with-five-kinds-of-event)):* the same panel as YouTube's, built from Twitch's description: "Not connected.", then **TRY WITHOUT A STREAM** with **Try chat line**, **Try cheer**, **Try subscription**, **Try follow** and **Try raid**, and **Type your own** with a form for each of the five.
+
+*Refactor slice 32b, 2026-12-30:* then **Go live**, folded until wanted and open while connected, with nothing to fill in. **Connect** opens Twitch's page in the browser the first time; until the user has allowed StarVizion there, the panel shows the page's code, **Open the page again** and **Cancel**. After that it says "Signed in as" and the account's name, with **Sign out**, and Connect goes straight through. The status line says where the connection is, and every problem shows there and in the Output Log.
 
 ### Document Tabs and the Graph (centre)
 

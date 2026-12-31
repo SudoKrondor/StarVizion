@@ -166,6 +166,9 @@ pub struct Connection {
     /// locked while it is connected. Each takes text: [`BoxKind::Line`], [`BoxKind::Lines`] or
     /// [`BoxKind::Secret`].
     pub boxes: Vec<InputBox>,
+    /// Whether it connects with the user's account, which they allow in their browser, instead of a
+    /// key they type in. It can still have boxes.
+    pub signs_in: bool,
     /// Buttons that each feed a made-up event, such as a chat line, so a Vizlet can be tried
     /// without a stream.
     pub tries: Vec<TryButton>,
@@ -431,6 +434,7 @@ impl Connection {
         Connection {
             hint: hint.to_owned(),
             boxes: Vec::new(),
+            signs_in: false,
             tries: Vec::new(),
             forms: Vec::new(),
         }
@@ -440,6 +444,13 @@ impl Connection {
     #[must_use]
     pub fn input(mut self, input: InputBox) -> Connection {
         self.boxes.push(input);
+        self
+    }
+
+    /// Connecting with the user's account, which they allow in their browser.
+    #[must_use]
+    pub fn signing_in(mut self) -> Connection {
+        self.signs_in = true;
         self
     }
 

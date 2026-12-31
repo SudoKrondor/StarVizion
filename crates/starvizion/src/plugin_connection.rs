@@ -9,7 +9,8 @@ use std::time::Duration;
 use eframe::egui::{self, RichText, Ui};
 use starvizion_provider_api::{BoxKind, Connection, Form, InputBox};
 
-use crate::plugins::{Answer, Answers, Control, State, Status};
+use crate::browser;
+use crate::plugins::{Account, Answer, Answers, Control, State, Status};
 use crate::theme;
 
 /// What the panel of one plugin remembers between frames. What is typed in its forms is kept
@@ -51,7 +52,7 @@ pub fn show(ui: &mut Ui, plugin: &mut dyn Control, state: &mut ConnectionState) 
                 try_buttons(ui, plugin, &connection);
                 forms(ui, id, plugin, &connection.forms, state);
             }
-            if !connection.boxes.is_empty() {
+            if !connection.boxes.is_empty() || connection.signs_in {
                 ui.separator();
                 go_live(ui, id, plugin, &connection, state);
             }
@@ -187,7 +188,9 @@ fn go_live(
             ui.add_enabled_ui(!running, |ui| {
                 connection_boxes(ui, id, plugin, &connection.boxes, state);
             });
-            connect_button(ui, plugin);
+            let account = plugin.account();
+            account_line(ui, plugin, &account);
+            connect_button(ui, plugin, &account);
         });
 }
 
@@ -233,10 +236,36 @@ fn connection_box(ui: &mut Ui, input: &InputBox, text: &mut String, show_secret:
     }
 }
 
-fn connect_button(ui: &mut Ui, plugin: &mut dyn Control) {
+/// Whose account it is, and what the user can do about it.
+fn account_line(ui: &mut Ui, plugin: &mut dyn Control, account: &Account) {
+    ui.horizontal_wrapped(|ui| match account {
+        Account::None => {}
+        Account::Asked { code, address } => {
+            ui.label("The page in your browser shows this code:");
+            ui.strong(code);
+            if ui.button("Open the page again").clicked() {
+                browser::open(address);
+            }
+        }
+        Account::Of(name) => {
+            ui.label(format!("Signed in as {name}"));
+            let sign_out = ui.button("Sign out");
+            if sign_out
+                .on_hover_text("StarVizion forgets your account")
+                .clicked()
+            {
+                plugin.sign_out();
+            }
+        }
+    });
+}
+
+fn connect_button(ui: &mut Ui, plugin: &mut dyn Control, account: &Account) {
     ui.horizontal_wrapped(|ui| {
         if plugin.is_running() {
-            if ui.button("Disconnect").clicked() {
+            let is_asked = matches!(account, Account::Asked { .. });
+            let stop = if is_asked { "Cancel" } else { "Disconnect" };
+            if ui.button(stop).clicked() {
                 plugin.disconnect();
             }
             return;

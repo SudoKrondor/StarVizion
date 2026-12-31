@@ -1,9 +1,9 @@
-//! The app's own small settings files, `settings.json`, `youtube.json` and `ui-layout.json`, in the folder
+//! The app's own small settings files, `settings.json`, `youtube.json`, `twitch.json` and `ui-layout.json`, in the folder
 //! [`crate::folders`] says. What the user makes is in the database instead; these stay out of it
 //! (Krondor, 2026-12-24, D77).
 //! Each is JSON with a format version first (D28), written whole to a temporary file
 //! and renamed into place, so a crash never leaves half a file. Only their owner can read them,
-//! as one holds the YouTube API key.
+//! as one holds the YouTube API key and one the keys to the Twitch account.
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};

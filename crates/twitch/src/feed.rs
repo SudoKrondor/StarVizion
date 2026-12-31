@@ -4,7 +4,8 @@
 use starvizion_provider_api::Description;
 use starvizion_streaming::{ChatLines, Feed, FieldValue, HISTORY_LINES, Shown, Turns};
 
-use crate::event::{Cheer, Event, Raid, Subscription};
+use crate::connection::{ChatEvent, ChatStatus};
+use crate::event::{Cheer, Event, Raid, Subscription, Tier};
 
 /// The channel's events, kept as fields.
 ///
@@ -12,6 +13,7 @@ use crate::event::{Cheer, Event, Raid, Subscription};
 /// one on the screen, and of the last one once nobody waits.
 #[derive(Debug, Default)]
 pub struct ChatFeed {
+    status: ChatStatus,
     chat: ChatLines,
     cheers: Turns<Cheer>,
     subscriptions: Turns<Subscription>,
@@ -52,6 +54,25 @@ impl EventKind {
 }
 
 impl ChatFeed {
+    /// Takes one event of the connection, which arrived at `now`.
+    pub fn apply(&mut self, event: ChatEvent, now: f64) {
+        match event {
+            ChatEvent::Status(status) => self.status = status,
+            ChatEvent::Event(event) => self.receive(event, now),
+            // WHY: whose account it is is no field.
+            ChatEvent::SignedIn(_) | ChatEvent::SignedOut => {}
+        }
+    }
+
+    /// Back to [`ChatStatus::Off`], for when the app drops the connection.
+    pub fn disconnected(&mut self) {
+        self.status = ChatStatus::Off;
+    }
+
+    pub fn status(&self) -> &ChatStatus {
+        &self.status
+    }
+
     /// Takes `event` as if it came from Twitch at `now`.
     pub fn receive(&mut self, event: Event, now: f64) {
         match event {
@@ -121,7 +142,7 @@ fn subscription_detail<'a>(
     Some(match detail {
         "author" => text(subscription.map(|given| given.author.as_str())),
         "kind" => text(subscription.map(|given| given.kind.label())),
-        "tier" => text(subscription.map(|given| given.tier.label())),
+        "tier" => text(subscription.and_then(|given| given.tier).map(Tier::label)),
         "months" => number(subscription.map(|given| given.months)),
         "gifts" => number(subscription.map(|given| given.gifts)),
         "message" => text(subscription.map(|given| given.message.as_str())),
@@ -145,9 +166,11 @@ impl Feed for ChatFeed {
     fn field(&self, name: &str, now: f64, seconds: f64) -> Option<FieldValue<'_>> {
         let Some(kind) = ChatFeed::kind_of(name) else {
             return match name {
-                // WHY: nothing connects before Refactor slice 32b.
-                "connected" => Some(FieldValue::Boolean(false)),
-                "status" => Some(FieldValue::Text("off")),
+                "connected" => {
+                    let connected = matches!(self.status, ChatStatus::Connected);
+                    Some(FieldValue::Boolean(connected))
+                }
+                "status" => Some(FieldValue::Text(self.status.word())),
                 _ => None,
             };
         };
@@ -182,7 +205,7 @@ mod tests {
     use starvizion_streaming::{AGE_LIMIT, SHOWING_SECONDS};
 
     use super::*;
-    use crate::event::{SubscriptionKind, Tier};
+    use crate::event::SubscriptionKind;
 
     fn value<'a>(feed: &'a ChatFeed, name: &str) -> FieldValue<'a> {
         feed.field(name, 0.0, SHOWING_SECONDS).unwrap()
@@ -258,7 +281,7 @@ mod tests {
         let gifts = Subscription {
             author: "Ann".to_owned(),
             kind: SubscriptionKind::Gifted,
-            tier: Tier::One,
+            tier: Some(Tier::One),
             months: 0,
             gifts: 50,
             message: String::new(),

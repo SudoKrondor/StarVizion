@@ -41,7 +41,7 @@ fn describe() -> Description {
         .group(follow())
         .group(raid())
         .group(connection)
-        .connection(to_try())
+        .connection(connection_needs())
 }
 
 fn chat() -> Group {
@@ -81,12 +81,12 @@ fn subscription() -> Group {
         .item(text(
             "subscription.tier",
             "Tier",
-            "Tier 1, Tier 2, Tier 3 or Prime.",
+            "Tier 1, Tier 2, Tier 3 or Prime; empty when Twitch does not say.",
         ))
         .item(number(
             "subscription.months",
             "Months",
-            "How many months they have subscribed in all; 0 for gifts.",
+            "How many months they have subscribed in all; 0 for gifts, and when Twitch does not say.",
         ))
         .item(number(
             "subscription.gifts",
@@ -145,13 +145,14 @@ fn number(id: &str, label: &str, hint: &str) -> Item {
     Item::new(id, label, ValueType::Number, Behaviour::Value, hint)
 }
 
-/// The Try buttons and forms. What going live needs comes with Refactor slice 32b.
-fn to_try() -> Connection {
-    let hint = "Twitch chat, bits, subscriptions, follows and raids. Drag the icon onto the graph, \
-                then try your Vizlet with the buttons.";
+/// Signing in to go live, and the Try buttons and forms.
+fn connection_needs() -> Connection {
+    let hint = "Twitch chat, bits, subscriptions, follows and raids. Build a Vizlet offline with the \
+                Try buttons. Going live asks you to allow StarVizion on Twitch, once.";
     let tried = "Feeds the next made-up example into the items, to try a Vizlet with. Nothing is \
                  sent to Twitch.";
     Connection::new(hint)
+        .signing_in()
         .try_button(TryButton::new("chat", "Try chat line", tried))
         .try_button(TryButton::new("cheer", "Try cheer", tried))
         .try_button(TryButton::new("subscription", "Try subscription", tried))

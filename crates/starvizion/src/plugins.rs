@@ -69,6 +69,15 @@ pub trait Control {
     /// Why Connect cannot be clicked now; `None` once it can.
     fn not_ready(&self) -> Option<String>;
 
+    /// Whose account it connects with, for a plugin whose connection signs in
+    /// (`Connection::signs_in`).
+    fn account(&self) -> Account {
+        Account::None
+    }
+
+    /// Forgets the account, and disconnects.
+    fn sign_out(&mut self) {}
+
     /// Starts connecting. Every event repaints `context`.
     fn connect(&mut self, context: &egui::Context);
 
@@ -83,6 +92,17 @@ pub trait Control {
     /// Whether what it shows is changing with time alone, such as an age still counting: the
     /// panel is drawn again soon until then.
     fn is_counting(&self) -> bool;
+}
+
+/// The account a plugin connects with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Account {
+    /// None yet: Connect asks for it.
+    None,
+    /// The user is to allow it on the page `address`, which shows them `code`.
+    Asked { code: String, address: String },
+    /// The one of this name.
+    Of(String),
 }
 
 /// Where a plugin's connection is, in words, and how that is shown.
