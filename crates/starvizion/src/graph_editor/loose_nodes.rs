@@ -738,7 +738,8 @@ mod tests {
             let source = Source::Node(engram);
             let rect =
                 super::super::tests::node_rect(&loose.bench.context, &loose.bench.document, source);
-            let at = rect.right_top() + vec2(-60.0, 12.0);
+            // WHY: on the kind, as the right end of the title bar is the Engram's piece.
+            let at = rect.left_top() + vec2(130.0, 12.0);
             let texts = loose.bench.right_click(at);
             let copy = find(&texts, "Copy").expect("it is in the menu");
             loose.bench.click_screen(copy);

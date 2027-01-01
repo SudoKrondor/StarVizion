@@ -81,7 +81,7 @@ editors have the same [StarCalc area](starcalc-expression-engine.md#starcalc-in-
 
 **The Engram editor** (*built 2026-12-26, Refactor slice 23a, [D59](DECISIONS.md#d59-one-window-with-library-and-editor-engrams-and-synapses-open-in-tabs); our picks, for Alan to change*)**.**
 
-- **Edit** sits on the line under the Engram node's title, between Visible and the piece. It opens the Engram in a tab just
+- **Edit** sits on the Engram node's title bar, before the × (*since 2027-01-01, [D121](DECISIONS.md#d121-the-title-bar-of-an-engram-is-laid-out-as-a-synapses)*). It opens the Engram in a tab just
   after its Vizlet's, in the same pane, called by the Engram's name. Edit on an Engram already open goes to its tab. The tab
   closes with its Vizlet's tab, and when its Engram is taken off the graph or undone away. It is kept with the window's
   layout, so it is open again after a restart. Undo of a change made in it stays on it.
@@ -94,7 +94,7 @@ editors have the same [StarCalc area](starcalc-expression-engine.md#starcalc-in-
   does, and is one Undo step. The mockup's group subtitles and the note under the tiles are left out (D80, rule 2).
   All tiles are equally wide and grow and shrink with the pane; where five would be narrower than 48 px each, a row has
   fewer (*Alan, 2026-12-28; the 48 is ours*).
-- **In the middle** is the Engram's node: its name and ENGRAM, Visible, then WHAT IT DRAWS, LOOK and STARCALC with the rows
+- **In the middle** is the Engram's node: its name and ENGRAM, then WHAT IT DRAWS, LOOK and STARCALC with the rows
   Selected Node has; STARCALC is read only there since slice 23b, as the StarCalc area has it. Its sections fold apart from
   the graph node's, and that is not saved.
   It is not dragged. Its width is dragged at its edge.
@@ -438,9 +438,9 @@ The text below describes what slice 3 built; where it differs, the list above ho
 
 *Built 2026-12-24 (Refactor slice 4, [D67](DECISIONS.md#d67-an-engram-is-only-a-shape-and-its-look), [D80](DECISIONS.md#d80-rules-for-the-whole-interface)).*
 
-- **Under the title:** Visible on the left, then Edit, which opens the Engram's editor (*since Refactor slice 23a*), and the
-  Engram's piece on the right.
-- **WHAT IT DRAWS:** the shape, its settings, and what only that shape has: for text the style (B, I), Direction (five picture buttons, *Refactor slice 46, 2026-12-31*), Lines align, Lines grow, whose
+- **Title bar** (*since 2027-01-01, [D121](DECISIONS.md#d121-the-title-bar-of-an-engram-is-laid-out-as-a-synapses)*)**:** its name, ENGRAM, Edit, which opens the Engram's editor (*since Refactor
+  slice 23a*), the ×, and its piece at the right end, folded or open. Edit is never left out, so the node stays wide enough for it.
+- **WHAT IT DRAWS:** Visible, the shape, its settings, and what only that shape has: for text the style (B, I), Direction (five picture buttons, *Refactor slice 46, 2026-12-31*), Lines align, Lines grow, whose
   arrows follow the Direction, and font, with the words on a Text box and only the Canvas switch on a Text canvas; a Line's end caps; a Grid's Style and Size, above
   its settings, of which only those they use are shown (*Refactor slice 24, 2026-12-28*).
 - **LOOK:** Fill, Fill colour, Fill alpha, Outline, Outline thickness, Outline alignment, Outline style, Dash spacing, Outline colour
@@ -476,7 +476,7 @@ The text below describes what slice 3 built; where it differs, the list above ho
   In Synapse switch. Both boxes take formulas.
 - **In Synapse** (*built 2026-12-25, Refactor slice 5,
   [D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box)*)**.** Every property has a small switch at the
-  end of its row, in a column with that heading; Visible has its beside it. Settings picked from a list have one since slice 7b
+  end of its row, in a column with that heading. Settings picked from a list have one since slice 7b
   (2026-12-26): Outline alignment, Outline style, End caps, Lines align and Lines grow, since slice 24 a Grid's Style and Size, and since slice 46 a Text's Direction. A button on such a row in a Synapse
   gets the pickers Released and Pressed on a line under it.
 
@@ -659,7 +659,7 @@ are the Synapse's own five and the properties switched on:*
   Each number field has a range (*code-integrity review, 2026-12-12*): counts 3 to 100 (Tick marks 0 to 100; a Grid's columns, rows and rings 1 to 100, spokes 0 to 100, subdivisions 0 to 20),
   angles −360 to 360, Top point position −1 to 1, Width-to-height ratio 0.05 to 20, Top offset and Bend amount
   −10,000 to 10,000, every other length 0 to 10,000; a value that is not finite is refused. **Look:** the rows of [the Engram's node](#an-engrams-node) (*before Refactor slice 17b* also a gradient's stop
-  colours, which are on the Glia now), opacity and Visible. **Anchors** are shown read-only until the 9-dot grid.
+  colours, which are on the Glia now), opacity. Visible is the first row of What it draws. **Anchors** are shown read-only until the 9-dot grid.
 
 ### Vizlet Window Panel
 

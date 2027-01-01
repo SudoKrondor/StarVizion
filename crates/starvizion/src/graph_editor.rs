@@ -3695,6 +3695,7 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
             self.expand_button(ui, id);
         }
         let button = self.edit_synapse_button(ui, &snarl[node], left);
+        self.edit_engram_button(ui, &snarl[node]);
         self.remove_button(ui, &snarl[node]);
         let collapsed = self.is_collapsed(&snarl[node]);
         if collapse::header_piece(&snarl[node], collapsed).is_some() {
@@ -7265,6 +7266,48 @@ mod tests {
         assert_eq!(after.synapses, drawn.synapses);
     }
 
+    /// How often egui says in `shape` that something ends between two pixels.
+    fn warnings(shape: &egui::Shape) -> usize {
+        match shape {
+            egui::Shape::Text(text) => usize::from(text.galley.text() == "Unaligned"),
+            egui::Shape::Vec(shapes) => shapes.iter().map(warnings).sum(),
+            _ => 0,
+        }
+    }
+
+    #[test]
+    fn a_node_dragged_to_a_part_of_a_point_ends_on_a_whole_one() {
+        let (mut bench, sources) = one_of_each_kind();
+        let sizes = [(331.37, 400.613), (250.9, 120.77)];
+        let text_sizes = [0.9, 1.0, 1.2, 1.5];
+        let cases = (sources.into_iter())
+            .flat_map(|source| text_sizes.map(|text_size| (source, text_size)));
+        for (source, text_size) in cases {
+            bench.context.set_zoom_factor(text_size);
+            look_at(&mut bench, source);
+            for (width, height) in sizes {
+                let size = GraphSize {
+                    width: Some(width),
+                    height: Some(height),
+                };
+                let graph = &mut bench.document.vizlet.graph;
+                match source {
+                    Source::Vizlet => graph.vizlet_node_size = size,
+                    Source::Node(node) => graph.resize_node(node, size).unwrap(),
+                    Source::Cortex(cortex) => graph.resize_cortex(cortex, size),
+                }
+                for _ in 0..6 {
+                    bench.frame(Vec::new());
+                }
+                let (_, output) = bench.frame_as(Vec::new(), |_| {});
+                let shapes = output.shapes.iter();
+                let found: usize = shapes.map(|shape| warnings(&shape.shape)).sum();
+                assert_eq!(found, 0, "{source:?} at {width} x {height}, {text_size}");
+                assert_eq!(node_size(&bench, source), size, "what is saved stays");
+            }
+        }
+    }
+
     #[test]
     fn every_kind_of_node_stops_at_its_smallest_and_shows_the_resize_cursor() {
         let (mut bench, sources) = one_of_each_kind();
@@ -7285,7 +7328,7 @@ mod tests {
             let title = bench.document.titles.get(&source).copied().unwrap_or(0.0);
             // WHY: a new Engram's sections are folded, and so are the Glia's here.
             let folded = matches!(shown.kind, Kind::Engram | Kind::Glia);
-            let least = node_resize::smallest_width(shown.kind, folded).max(title);
+            let least = node_resize::smallest_width(shown.kind, folded).max(title.ceil());
             let kept = node_size(&bench, source).width.unwrap();
             assert!(
                 (kept - least).abs() < 0.6,

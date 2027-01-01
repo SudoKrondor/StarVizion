@@ -216,10 +216,7 @@ pub fn engram(
     if !engram.is_drawn() {
         return;
     }
-    section(ui, "LOOK", |ui| {
-        rows.look(ui, engram);
-        rows.visible(ui, engram);
-    });
+    section(ui, "LOOK", |ui| rows.look(ui, engram));
     ui.weak(
         "A glow, a blur, a drop shadow and a gradient are on the Glia of a Synapse the Engram is plugged into.",
     );

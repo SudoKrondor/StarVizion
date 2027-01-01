@@ -1,9 +1,9 @@
-//! An Engram's node (Refactor 4): Visible, Edit (Refactor 23a) and its piece on one line under the title, then its
+//! An Engram's node (Refactor 4): Edit (Refactor 23a) and its piece on the title bar (D121), and under it its
 //! sections WHAT IT DRAWS, LOOK and STARCALC, which fold. Each property has an In Synapse switch (D66). The
 //! rows are the Selected Node panel's (`engram_rows.rs`), and a change goes into the library at
 //! once, so the panel shows it too.
 //!
-//! egui-snarl draws the node's one output; that draws all of this.
+//! egui-snarl draws the node's one output; that draws the sections.
 
 use std::fmt::Debug;
 use std::hash::Hash;
@@ -12,6 +12,7 @@ use eframe::egui::{self, Align, Layout, RichText, Ui, vec2};
 use egui_snarl::{OutPinId, Snarl};
 use starvizion_model::{Engram, Graph, Item, Library, NodeId, NodeKind, Section};
 
+use super::synapse_node::Side;
 use super::{Edits, Viewer};
 use crate::engram_rows::{Edge, EngramRows, Place};
 use crate::graph_view::{GraphNode, Source};
@@ -19,49 +20,42 @@ use crate::pieces::PieceLook;
 use crate::synapse_rows;
 
 impl Viewer<'_> {
-    /// All of an Engram's node under its title. Returns its piece.
+    /// All of an Engram's node under its title. Returns its piece, which is on the title bar.
     pub(super) fn engram_body(
         &mut self,
         ui: &mut Ui,
         snarl: &Snarl<GraphNode>,
         pin: OutPinId,
     ) -> PieceLook {
+        let look = self.placed_pin(snarl, pin.node, Side::Out, pin.output);
         let width = self.inner_width(ui, &snarl[pin.node]);
         let Some((node, before)) = self.engram_at(snarl[pin.node].source) else {
-            return self.output_piece(ui, snarl, pin, width);
+            return look;
         };
         let mut engram = before.clone();
         let layout = Layout::top_down(Align::Min);
-        let look = ui
-            .allocate_ui_with_layout(vec2(width, 0.0), layout, |ui| {
-                ui.set_width(width);
-                let look = ui
-                    .horizontal(|ui| {
-                        if engram.is_drawn() {
-                            let rows = EngramRows::new(&engram, Place::Node, self.fonts);
-                            rows.visible(ui, &mut engram);
-                        }
-                        if ui.small_button("Edit").on_hover_text(EDIT_HINT).clicked() {
-                            self.edits.open_engram = Some(engram.id());
-                        }
-                        let most = ui.available_width();
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            self.output_piece(ui, snarl, pin, most)
-                        })
-                        .inner
-                    })
-                    .inner;
-                let summary = snarl[pin.node].summary.as_deref();
-                let right = ui.max_rect().left() + width;
-                self.engram_sections(ui, (node, right), &mut engram, summary);
-                look
-            })
-            .inner;
+        ui.allocate_ui_with_layout(vec2(width, 0.0), layout, |ui| {
+            ui.set_width(width);
+            let summary = snarl[pin.node].summary.as_deref();
+            let right = ui.max_rect().left() + width;
+            self.engram_sections(ui, (node, right), &mut engram, summary);
+        });
         if engram != before {
             let changed = engram_changed(self.graph, self.library, &before, engram);
             self.edits.items.extend(changed);
         }
         look
+    }
+
+    /// Edit on the title bar of an Engram's node `shown`. A Synapse too narrow for its own leaves it out; this one
+    /// stays, as nothing else on the graph opens the Engram's editor.
+    pub(super) fn edit_engram_button(&mut self, ui: &mut Ui, shown: &GraphNode) {
+        let Some((_, engram)) = self.engram_at(shown.source) else {
+            return;
+        };
+        if ui.small_button("Edit").on_hover_text(EDIT_HINT).clicked() {
+            self.edits.open_engram = Some(engram.id());
+        }
     }
 
     fn engram_at(&self, source: Source) -> Option<(NodeId, Engram)> {
@@ -229,8 +223,9 @@ mod tests {
         OutlineStyle, PRESETS, Port, Preset, Shape, Synapse,
     };
 
-    use super::super::tests::Bench;
-    use super::super::{NewNode, edit_node};
+    use super::super::remove::tests::cross;
+    use super::super::tests::{Bench, bench_nodes, node_rect, out_pin, plug_engram};
+    use super::super::{NameField, NewNode, edit_node};
     use super::*;
     use crate::device_names::DeviceNames;
     use crate::engram_rows;
@@ -258,6 +253,8 @@ mod tests {
         bench.press(Key::Escape);
         let mut engram = engram(&bench, node);
         engram.apply_preset(Preset::named(preset).unwrap());
+        // WHY: short, so that its rows and not its title say how narrow the node gets.
+        engram.name = "Dot".to_owned();
         bench.library.insert_engram(engram);
         // WHY: a click only lands on the screen, and a node is taller than half of it.
         let up = starvizion_model::GraphPosition { x: 0.0, y: -250.0 };
@@ -498,6 +495,111 @@ mod tests {
         assert_eq!(number(&bench, node, "Width"), 78.0);
     }
 
+    /// Where `words` are drawn on screen, from the top down.
+    fn places_of(bench: &mut Bench, words: &str) -> Vec<Rect> {
+        let (_, output) = bench.frame_as(Vec::new(), |_| {});
+        let texts = output.shapes.iter().filter_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.text() == words => {
+                Some(shape.shape.visual_bounding_rect())
+            }
+            _ => None,
+        });
+        let mut places: Vec<Rect> = texts.collect();
+        places.sort_by(|one, other| one.top().total_cmp(&other.top()));
+        places
+    }
+
+    #[test]
+    fn edit_and_the_piece_are_on_the_title_bar_folded_or_open_however_narrow_the_node() {
+        let (mut bench, node) = bench("Rectangle");
+        let bar = Section::Node;
+        let widths = [None, Some(1.0), Some(500.0)];
+        for (width, text_size) in widths
+            .into_iter()
+            .flat_map(|width| [0.9, 1.2, 1.5].map(|size| (width, size)))
+        {
+            bench.context.set_zoom_factor(text_size);
+            bench.set_width(node, width);
+            let mut pieces = Vec::new();
+            for _ in 0..2 {
+                let edit = places_of(&mut bench, "Edit");
+                let [edit] = edit[..] else {
+                    panic!("{width:?}: {edit:?}");
+                };
+                let cross = cross(&bench, Source::Node(node)).unwrap();
+                let pin = out_pin(&bench, Source::Node(node), 0);
+                let piece = bench.piece_rect(NameField::Piece(pin));
+                let kind = places_of(&mut bench, "ENGRAM")[0];
+                assert!(kind.right() < edit.left() && edit.right() < cross.left());
+                assert!(cross.right() <= piece.left(), "{width:?}");
+                assert!((edit.center().y - piece.center().y).abs() < 5.0);
+                let wire = bench.document.synapse_ui.header_piece(node);
+                pieces.push((piece, wire.expect("where its wires start")));
+                toggle(&mut bench, node, bar);
+            }
+            assert_eq!(pieces[0], pieces[1], "{width:?}: folding moves it");
+        }
+    }
+
+    #[test]
+    fn edit_on_the_title_bar_opens_the_engram_and_drags_nothing() {
+        let (mut bench, node) = bench("Rectangle");
+        let (id, at) = (engram(&bench, node).id(), place(&bench, node));
+        let edit = places_of(&mut bench, "Edit")[0].center();
+        let mut edits = bench.frame(vec![Event::PointerMoved(edit)]);
+        for pressed in [true, false] {
+            edits.merge(bench.frame(vec![Event::PointerButton {
+                pos: edit,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            }]));
+        }
+        assert_eq!(edits.open_engram, Some(id));
+        assert_eq!(place(&bench, node), at);
+    }
+
+    #[test]
+    fn visible_is_the_first_row_of_what_it_draws_under_in_synapse() {
+        let (mut bench, node) = bench("Rectangle");
+        let switch = |bench: &Bench, name| {
+            let id = engram_rows::switch_id(&engram(bench, node), Place::Node, name);
+            rect_of(bench, id)
+        };
+        let (own, width) = (
+            switch(&bench, "Visible").unwrap(),
+            switch(&bench, "Width").unwrap(),
+        );
+        assert_eq!(own.x_range(), width.x_range());
+        let name = places_of(&mut bench, "Visible")[0];
+        let heading = places_of(&mut bench, "In Synapse")[0];
+        let shape = places_of(&mut bench, "Shape")[0];
+        assert!((name.center().y - own.center().y).abs() < 3.0);
+        assert!(heading.bottom() <= own.top() && name.bottom() <= shape.top());
+        assert!((name.left() - shape.left()).abs() < 1.5);
+
+        bench.click_screen(own.center());
+        assert!(engram(&bench, node).in_synapse("Visible"));
+        toggle(&mut bench, node, Section::Draws);
+        assert!(places_of(&mut bench, "Visible").is_empty());
+    }
+
+    #[test]
+    fn the_first_words_of_a_synapse_are_as_far_under_its_title_bar_as_an_engrams() {
+        let mut bench = Bench::new();
+        let [synapse, engram, ..] = bench_nodes(&bench);
+        // WHY: with a piece, as an Engram has, its title bar is as tall.
+        plug_engram(&mut bench, synapse);
+        bench.frame(Vec::new());
+        let mut top = |node: NodeId, words: &str| {
+            let frame = node_rect(&bench.context, &bench.document, Source::Node(node));
+            places_of(&mut bench, words)[0].top() - frame.top()
+        };
+        let synapse = top(synapse, "Synapse properties");
+        let engram = top(engram, "WHAT IT DRAWS");
+        assert!((engram - synapse).abs() <= 1.0, "{engram} and {synapse}");
+    }
+
     /// The line of a section on a new node, which is as wide as the node of any other shape.
     fn width_of_a_star() -> Rect {
         let (bench, node) = bench("Star");
@@ -736,7 +838,7 @@ mod tests {
             let mut engram = engram(&bench, node);
             engram.look.outline_color = Some(starvizion_model::Rgba::WHITE);
             bench.library.insert_engram(engram);
-            for (asked, width) in [(None, 288.0), (Some(1.0), 278.0), (Some(500.0), 500.0)] {
+            for (asked, width) in [(None, 330.0), (Some(1.0), 278.0), (Some(500.0), 500.0)] {
                 bench.set_width(node, asked);
                 let inside = bench.inside(node);
                 let name = preset.name();
@@ -793,8 +895,8 @@ mod tests {
         graph.toggle_section(node, Section::Draws).unwrap();
         bench.set_width(node, Some(1.0));
         let folded = bench.inside(node);
-        // WHY: its name, its kind and the × need a little more than the smallest width.
-        assert!((180.0..200.0).contains(&folded), "{folded}");
+        // WHY: its name, its kind, Edit, the × and its piece need more than the smallest width.
+        assert!((180.0..265.0).contains(&folded), "{folded}");
     }
 
     /// Opens or folds a section of `node`, and waits until it is drawn so.
@@ -813,7 +915,7 @@ mod tests {
             let folded = &bench.document.vizlet.graph.node(node).unwrap().folded;
             assert!(folded.contains(&Section::StarCalc));
             toggle(&mut bench, node, Section::StarCalc);
-            for (asked, width) in [(None, 288.0), (Some(1.0), 278.0), (Some(500.0), 500.0)] {
+            for (asked, width) in [(None, 330.0), (Some(1.0), 278.0), (Some(500.0), 500.0)] {
                 bench.set_width(node, asked);
                 let inside = bench.inside(node);
                 let name = preset.name();
@@ -831,7 +933,7 @@ mod tests {
             .unwrap();
         bench.library.insert_engram(flower);
         type_name(&mut bench, node, "Colour");
-        for (asked, width) in [(None, 288.0), (Some(1.0), 278.0)] {
+        for (asked, width) in [(None, 330.0), (Some(1.0), 278.0)] {
             bench.set_width(node, asked);
             assert!((bench.inside(node) - width).abs() < 0.6);
         }

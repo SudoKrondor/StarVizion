@@ -77,6 +77,10 @@ pub const ROUND: f32 = 24.0;
 const SQUARE: f32 = 18.0;
 /// What the numbers of the Vizlet's size carry.
 const NUMBER: Nib = Nib::Value(ValueType::Number);
+/// The space over the Synapse properties box, and in it over its heading, which is then as far under the title bar
+/// as the first line of an Engram.
+const ABOVE_BOX: f32 = 9.0;
+const ABOVE_HEADING: f32 = 6.0;
 /// Space between items in the node.
 const SPACING: Vec2 = vec2(6.0, 4.0);
 /// The ink of a bevelled button, as Mockup E's.
@@ -91,7 +95,7 @@ pub struct SynapseUi {
     /// The ƒ lines opened or closed since they were first drawn, by Synapse and field.
     toggled: HashSet<(NodeId, String)>,
     /// Where the nib tip of each piece drawn on a title bar was, from the node's corner: a
-    /// Synapse's draw piece, and a collapsed node's piece.
+    /// Synapse's draw piece, an Engram's piece, and a collapsed node's.
     draw_pieces: HashMap<NodeId, Vec2>,
     errors: ErrorCache,
     /// Released and Pressed in each WHEN PRESSED.
@@ -219,7 +223,7 @@ impl Viewer<'_> {
     }
 
     /// The draw piece in a drawing Synapse's title bar, at its right end: dragged by its name it
-    /// takes the drawing, clicked it renames the Synapse. A collapsed node has its own piece there.
+    /// takes the drawing, clicked it renames the Synapse. An Engram and a collapsed node have their own piece there.
     ///
     /// Also notes how wide the title bar needs to be, from its left at `left`, without the `button` on
     /// it, which a narrow node leaves out.
@@ -381,8 +385,10 @@ impl Viewer<'_> {
         view: &SynapseView,
         errors: &FormulaErrors,
     ) {
+        ui.add_space(ABOVE_BOX);
         let frame = ui.painter().add(Shape::Noop);
         let top = ui.cursor().min;
+        ui.add_space(ABOVE_HEADING);
         ui.label(
             RichText::new("Synapse properties")
                 .small()

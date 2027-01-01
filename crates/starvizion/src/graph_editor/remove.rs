@@ -199,7 +199,7 @@ pub(super) mod tests {
                 assert!(frame.contains_rect(cross), "{kind:?}: {cross:?} {frame:?}");
                 assert!(cross.bottom() < frame.top() + 40.0, "{kind:?}: on the bar");
                 let has_piece = match kind {
-                    NodeKind::Synapse(_) => true,
+                    NodeKind::Synapse(_) | NodeKind::Engram(_) => true,
                     NodeKind::Device(_) => false,
                     _ => folded,
                 };

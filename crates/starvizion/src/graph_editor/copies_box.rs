@@ -538,7 +538,8 @@ mod tests {
         copying.flip();
         let refused = copying.double_click("copy");
         assert_eq!(refused.as_deref(), Some("drag an Engram in first"));
-        let at = copying.box_rect().unwrap().center();
+        // WHY: the Engram's wire runs over the middle of the box.
+        let at = copying.box_rect().unwrap().left_center() + egui::vec2(20.0, 0.0);
         copying.bench.click_screen(at);
         copying.bench.type_text("Dot * 3");
         copying.bench.press(Key::Enter);

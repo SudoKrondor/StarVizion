@@ -1,6 +1,6 @@
 //! A node collapsed to its title bar (D85): the arrow at the left of the bar, or a double-click on
 //! the bar anywhere but on its name, folds the whole node away and opens it again. A collapsed node
-//! keeps its piece at the right end of the bar, so it still plugs in. The wires into it end at the
+//! has its piece at the right end of the bar, so it still plugs in. The wires into it end at the
 //! bar's left edge, the wires out of it start at its right edge.
 
 use eframe::egui::{self, PointerButton, Pos2, Rect, Sense, Ui, collapsing_header, pos2, vec2};
@@ -185,8 +185,8 @@ pub(super) fn open_again(title: &str) -> Edits {
     Edits::refused(format!("{title} is open again: drop it where it goes"))
 }
 
-/// The output of `shown` its title bar draws: a Synapse's draw piece always, and the one piece of
-/// an Engram, a Kinesis, a Glia or a plugin while it is `collapsed`.
+/// The output of `shown` its title bar draws: a Synapse's draw piece and an Engram's piece always, and the one
+/// piece of a Kinesis, a Glia or a plugin while it is `collapsed`.
 pub(super) fn header_piece(shown: &GraphNode, collapsed: bool) -> Option<usize> {
     if shown.synapse.is_some() {
         return shown
@@ -197,7 +197,7 @@ pub(super) fn header_piece(shown: &GraphNode, collapsed: bool) -> Option<usize> 
     // WHY: a plugin's own piece comes before those of its triggers.
     let one =
         shown.kind == Kind::Plugin || (shown.outputs.len() == 1 && shown.kind != Kind::Device);
-    (collapsed && one).then_some(0)
+    (one && (collapsed || shown.kind == Kind::Engram)).then_some(0)
 }
 
 #[cfg(test)]
