@@ -97,6 +97,7 @@ Dangerous. It will ship with StarVizion and stay idle until Elite Intel runs. Ne
 | `crates/streaming` | What the streaming plugins share: how events are kept, timed and described; and the chats of both as one |
 | `crates/twitch` | Twitch: chat, cheers, subscriptions, follows and raids ([D111](docs/DECISIONS.md#d111-twitch-signed-in-with-five-kinds-of-event)) |
 | `crates/youtube` | YouTube live chat ([D31](docs/DECISIONS.md#d31-youtube-live-chat-is-built-in-like-controller-input)) |
+| `crates/install-count` | Counts this installation once a day, by its version and operating system ([D119](docs/DECISIONS.md#d119-starvizion-counts-its-installations)) |
 | `crates/updates` | Looks for a new version, downloads and checks it, and puts it in place ([D114](docs/DECISIONS.md#d114-packages-releases-and-updates)) |
 | `crates/provider-api` | The API for plugins, a draft |
 | `plugins/elite-intel` | The Elite Intel plugin, a placeholder so far |

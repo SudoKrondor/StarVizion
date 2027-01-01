@@ -16,7 +16,7 @@ pub struct HoloFrame {
     pub name: String,
     /// Its show/hide trigger. Its states are those of the plugins in it.
     pub show_when: ShowWhen,
-    /// StarVizion turns it on whenever it starts (D119). The Vizlets in it have a setting of their own for that.
+    /// StarVizion turns it on whenever it starts (D120). The Vizlets in it have a setting of their own for that.
     pub open_at_start: bool,
     /// Where its own node is in the HoloFrame Editor.
     place: GraphPosition,

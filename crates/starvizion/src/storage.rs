@@ -139,7 +139,7 @@ fn up_to_date_templates(database: &mut Database) -> Result<Vec<TemplateSummary>,
 }
 
 /// What to switch on at start: what was on at the last quit, then the Vizlets set to open when StarVizion
-/// starts, which are then on for the user and not for a HoloFrame, then the HoloFrames set to (D119).
+/// starts, which are then on for the user and not for a HoloFrame, then the HoloFrames set to (D120).
 fn on_at_start(
     mut on: SwitchedOn,
     vizlets: &[VizletSummary],

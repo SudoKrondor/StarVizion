@@ -12,6 +12,7 @@ publish.workspace = true
 starvizion-model.workspace = true
 starvizion-starcalc.workspace = true
 starvizion-input.workspace = true
+starvizion-install-count.workspace = true
 starvizion-render.workspace = true
 starvizion-sound.workspace = true
 starvizion-provider-api.workspace = true

@@ -1,7 +1,7 @@
 //! The Settings dialog, opened with the gear (D62), and what it sets: the theme, the text size (D115) and the moving
 //! dashes, and how loud sounds are, with the mute of the top bar (D105). Kept in `settings.json`, outside the database (D77), with the colour picker's palette
 //! (Refactor 7c).
-//! Whether StarVizion looks for new versions is set here too (D114).
+//! Whether StarVizion looks for new versions (D114) and whether it is counted (D119) are set here too.
 //! It also shows the backups there are, makes one, and shows what is in one to put it back (D78, `backup_page.rs`).
 
 use eframe::egui::{self, Color32, Id, Ui, vec2};
@@ -47,6 +47,8 @@ pub struct AppSettings {
     /// WHY: not simply on or off. All the settings are saved together, so what 0.5 starts with would still hold in 1.0,
     /// which is to start with the other (D114).
     pub beta_versions: Option<bool>,
+    /// This installation is counted (D119).
+    pub count_installation: bool,
 }
 
 impl AppSettings {
@@ -82,6 +84,7 @@ impl Default for AppSettings {
             palette: Vec::new(),
             look_for_updates: true,
             beta_versions: None,
+            count_installation: true,
         }
     }
 }
@@ -92,6 +95,15 @@ pub struct SettingsDialog {
     is_open: bool,
     /// The user is asked whether to put everything back from the backup opened.
     asks_about_everything: bool,
+}
+
+/// Which settings there are only in some StarVizions: one built for oneself has neither.
+#[derive(Debug, Clone, Copy)]
+pub struct Offered {
+    /// It can look for new versions.
+    pub updates: bool,
+    /// It can be counted.
+    pub count: bool,
 }
 
 /// What was clicked that the app has to do.
@@ -159,14 +171,13 @@ impl SettingsDialog {
     }
 
     /// Shows the dialog while it is open: the settings, or the backup the user looks into. A change applies at once
-    /// and is saved. Returns what the app has to do. What is about new versions is left out of a StarVizion that
-    /// cannot look for them (`can_look`).
+    /// and is saved. Returns what the app has to do. Settings that are not `offered` are left out.
     pub fn show(
         &mut self,
         context: &egui::Context,
         backups: &BackupMaker,
         now: Now<'_>,
-        can_look: bool,
+        offered: Offered,
     ) -> Option<SettingsAction> {
         if !self.is_open {
             return None;
@@ -193,8 +204,11 @@ impl SettingsDialog {
                             return self.page(ui, &state, (backups, now));
                         }
                         contents(ui, &mut self.settings);
-                        if can_look {
+                        if offered.updates {
                             updates_section(ui, &mut self.settings);
+                        }
+                        if offered.count {
+                            count_section(ui, &mut self.settings);
                         }
                         backups_section(ui, &mut self.settings, &state, (backups, now))
                     })
@@ -316,6 +330,17 @@ fn updates_section(ui: &mut Ui, settings: &mut AppSettings) {
     }
 }
 
+/// Whether this installation is counted.
+fn count_section(ui: &mut Ui, settings: &mut AppSettings) {
+    ui.add_space(8.0);
+    ui.strong("Statistics");
+    ui.checkbox(&mut settings.count_installation, "Count this installation")
+        .on_hover_text(
+            "Once a day StarVizion sends its version and whether it runs on Windows or Linux, under a \
+             random ID, so that we see how many use it. Nothing else is sent",
+        );
+}
+
 /// The backups, how many are kept, and the button for one of the user's own.
 fn backups_section(
     ui: &mut Ui,
@@ -420,6 +445,7 @@ mod tests {
             palette: vec![Rgba::opaque(0x33, 0x66, 0x99)],
             look_for_updates: false,
             beta_versions: Some(false),
+            count_installation: false,
         };
         dialog.save.save(chosen.clone());
         drop(dialog);

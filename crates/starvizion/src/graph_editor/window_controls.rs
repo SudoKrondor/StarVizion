@@ -218,7 +218,7 @@ pub fn on_off_id(row: Id) -> Id {
     row.with("On/Off")
 }
 
-/// The round button at `rect` that turns a Vizlet or a HoloFrame on or off: here, and on the cards in LIBRARY (D119).
+/// The round button at `rect` that turns a Vizlet or a HoloFrame on or off: here, and on the cards in LIBRARY (D120).
 pub fn power_button(ui: &Ui, rect: Rect, id: Id, is_on: bool, hint: &str) -> Response {
     round_switch(ui, rect, id, (is_on, hint), paint_power)
 }

@@ -202,7 +202,7 @@ The landing page, in three equal columns: Vizlets, HoloFrames, Library.
 
 A click selects a card, and EDITOR then opens that Vizlet. A double-click opens it at once. Dragging a card onto a HoloFrame puts the Vizlet in it. The card has no pencil, no tags and no word about a missing device: a double-click opens it, and Problems lists devices.
 
-Which Vizlets are on is in the database, and they come back on at the next start. A Vizlet set to open when StarVizion starts (a switch on the Vizlet node) opens at every start (*D49*). A HoloFrame has the same switch, and a Vizlet opens if either is on ([D119](DECISIONS.md#d119-a-power-button-turns-on-and-off-and-play-means-start-with-starvizion)). The first round button on the Vizlet node, **On/Off**, opens and closes the window too, without leaving the graph ([D116](DECISIONS.md#d116-the-vizlet-node-has-an-onoff-button)). A new Vizlet is switched on when it is made; a duplicate is not.
+Which Vizlets are on is in the database, and they come back on at the next start. A Vizlet set to open when StarVizion starts (a switch on the Vizlet node) opens at every start (*D49*). A HoloFrame has the same switch, and a Vizlet opens if either is on ([D120](DECISIONS.md#d120-a-power-button-turns-on-and-off-and-play-means-start-with-starvizion)). The first round button on the Vizlet node, **On/Off**, opens and closes the window too, without leaving the graph ([D116](DECISIONS.md#d116-the-vizlet-node-has-an-onoff-button)). A new Vizlet is switched on when it is made; a duplicate is not.
 
 ### HoloFrames (middle)
 
@@ -211,7 +211,7 @@ Which Vizlets are on is in the database, and they come back on at the next start
 **+ New HoloFrame (or drop a Vizlet here)** at the top makes an empty one, or one with the Vizlet whose card is dropped on it. **Import…** is beside it. Below them is one wide card per [HoloFrame](holoframes-and-persistence.md#holoframes), by name:
 
 - **ON** or **OFF,** and a **power** button that turns the whole group on or off. Several can be on at once.
-- A **play** button, "Start this HoloFrame with StarVizion": while it is green, the whole HoloFrame is turned on at every start. A click opens or closes nothing now, and is one Undo ([D119](DECISIONS.md#d119-a-power-button-turns-on-and-off-and-play-means-start-with-starvizion)).
+- A **play** button, "Start this HoloFrame with StarVizion": while it is green, the whole HoloFrame is turned on at every start. A click opens or closes nothing now, and is one Undo ([D120](DECISIONS.md#d120-a-power-button-turns-on-and-off-and-play-means-start-with-starvizion)).
 - **Hide,** while it is ON: its Vizlets become invisible, and their windows stay for OBS and Desktop+ ([Showing and Hiding](#showing-and-hiding-never-closes-a-window)). The card then says **ON, hidden**, and the button is **Show**. The buttons and the name stay where they are whatever the HoloFrame is ([D117](DECISIONS.md#d117-the-holoframe-editor-runs-from-left-to-right)). While its [trigger](#showing-and-hiding-by-a-state) hides it, Show is grey, and hovering over it says why. *Built in 31d and 31e.*
 - **Name,** and **"···"** with **Edit**, **Rename…**, **Save to Library**, **Export…** and **Delete…**, which asks first and does not delete the Vizlets.
 - **A chip for each Vizlet in it,** with a **×** that takes it out and does not delete it. An empty HoloFrame says "Drag Vizlets here".
@@ -759,6 +759,8 @@ Colours are stored as `#RRGGBBAA` (D29); the picker hides that.
 **Text size** (*Refactor slice 54, 2026-12-31, [D115](DECISIONS.md#d115-small-text-is-larger-and-the-whole-application-has-a-text-size)*), under the theme: seven buttons from 90 to 150%, 120% at first. It enlarges everything in the main window, and changes neither the window's own size nor what a Vizlet's window shows. Ctrl and + or − go one step and Ctrl and 0 goes back to 120%, wherever the pointer is. What does not fit in the dialog scrolls, with **Close** always in view.
 
 **Updates** (*Refactor slice 52, 2026-12-31, [D114](DECISIONS.md#d114-packages-releases-and-updates)*), above Backups: the version you have, **Look for a new version at start**, and **Also offer beta versions**, which is grey while the first is off. A change counts at once. A StarVizion that was built by hand has no such section.
+
+**Statistics** (*2027-01-01, [D119](DECISIONS.md#d119-starvizion-counts-its-installations)*), between Updates and Backups: **Count this installation**, on at first. Resting the pointer on it says what is sent. A StarVizion that was built by hand, or was started with a data folder of its own, has no such section.
 
 **Backups** (*Refactor slice 37a, 2026-12-29, [D78](DECISIONS.md#d78-after-05-export-import-and-backups); the picks are ours, so Alan can change them*). A section of the dialog, not a window of its own, by [D80](DECISIONS.md#d80-rules-for-the-whole-interface):
 

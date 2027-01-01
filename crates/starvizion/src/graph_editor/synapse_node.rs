@@ -1592,7 +1592,7 @@ pub fn paint_round(
 }
 
 /// As [`paint_round`], for something that is on or off: green while it is on, and white while it is off, with a dark
-/// sign (D119).
+/// sign (D120).
 pub fn paint_round_switch(
     ui: &Ui,
     rect: Rect,
