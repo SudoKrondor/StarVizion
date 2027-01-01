@@ -3,7 +3,7 @@
 //!
 //! egui's own widgets take their colours from its `Visuals`; what StarVizion paints itself takes
 //! them from the [`Palette`]. The values of the three newer themes are the mockups'
-//! (`docs/mockups/device-nodes/StarVizion_Common.js`); dark is egui's own.
+//! (`docs/mockups/device-nodes/StarVizion_Common.js`); dark is egui's own, with lighter words (D122).
 //!
 //! Fonts are egui's bundled set with its monochrome emoji fonts (the `monochrome_emoji_fonts`
 //! feature in the workspace manifest), so the symbols the UI uses (⏺, ⚙, ⚠, ▶ and the like) draw
@@ -243,13 +243,12 @@ impl Theme {
 
     fn visuals(self) -> Visuals {
         match self {
-            Theme::Dark => Visuals::dark(),
+            Theme::Dark => dark(),
             Theme::Light => light(),
             Theme::ColourBlind => Visuals {
                 error_fg_color: rgb(0xFF9147),
                 warn_fg_color: rgb(0xE69F00),
-                weak_text_color: Some(rgb(0x8C8C8C)),
-                ..Visuals::dark()
+                ..dark()
             },
             Theme::HighContrast => high_contrast(),
         }
@@ -277,6 +276,15 @@ fn theme_id() -> Id {
 pub fn palette(context: &egui::Context) -> &'static Palette {
     let theme: Option<Theme> = context.data(|data| data.get_temp(theme_id()));
     theme.unwrap_or_default().palette()
+}
+
+/// egui's dark colours, with words that read clearly on a node and its rows, and weak ones that do too (D122).
+fn dark() -> Visuals {
+    let mut visuals = Visuals::dark();
+    visuals.widgets.noninteractive.fg_stroke.color = WORDS;
+    visuals.widgets.inactive.fg_stroke.color = WORDS;
+    visuals.weak_text_color = Some(WEAK_WORDS);
+    visuals
 }
 
 fn light() -> Visuals {
@@ -322,16 +330,31 @@ fn high_contrast() -> Visuals {
     visuals
 }
 
-/// How large small text is, such as headings and the names under icons. egui's own is 9, next to 13 for normal text,
-/// which is too small to read without effort (D115).
-const SMALL_TEXT: f32 = 11.0;
+/// Normal and weak words on dark.
+const WORDS: Color32 = rgb(0xD2D2D2);
+const WEAK_WORDS: Color32 = rgb(0xB0B0B0);
+
+/// How large small text is, such as headings and the names under icons, and normal text and formulas. egui's own are
+/// 9 and 13, which are hard to read (D115, D122).
+const SMALL_TEXT: f32 = 13.0;
+const TEXT: f32 = 14.0;
+/// How tall a box or a button in a row is, and the space between two rows: a little more than egui's 18 and 3, for the
+/// larger text.
+const ROW: f32 = 20.0;
+const BETWEEN_ROWS: f32 = 4.0;
 
 /// What only the main window has, whatever the theme.
 pub fn main_window_look(context: &egui::Context) {
     shared_look(context);
     context.all_styles_mut(|style| {
-        let small = FontId::proportional(SMALL_TEXT);
-        style.text_styles.insert(TextStyle::Small, small);
+        style.text_styles.extend([
+            (TextStyle::Small, FontId::proportional(SMALL_TEXT)),
+            (TextStyle::Body, FontId::proportional(TEXT)),
+            (TextStyle::Button, FontId::proportional(TEXT)),
+            (TextStyle::Monospace, FontId::monospace(TEXT)),
+        ]);
+        style.spacing.interact_size.y = ROW;
+        style.spacing.item_spacing.y = BETWEEN_ROWS;
     });
 }
 
@@ -403,15 +426,22 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn dark_is_eguis_own_dark_and_the_one_at_first() {
+    fn dark_is_eguis_own_dark_with_lighter_words_and_the_one_at_first() {
         assert_eq!(Theme::default(), Theme::Dark);
-        assert_eq!(Theme::Dark.visuals(), Visuals::dark());
+        let (own, mut eguis) = (Theme::Dark.visuals(), Visuals::dark());
+        assert!(
+            contrast(own.text_color(), own.panel_fill)
+                > contrast(own.weak_text_color(), own.panel_fill)
+        );
+        eguis.widgets.noninteractive.fg_stroke = own.widgets.noninteractive.fg_stroke;
+        eguis.widgets.inactive.fg_stroke = own.widgets.inactive.fg_stroke;
+        eguis.weak_text_color = own.weak_text_color;
+        assert_eq!(own, eguis, "nothing else differs");
     }
 
     #[test]
-    fn words_and_signs_read_clearly_in_the_new_themes() {
-        // WHY: not dark, which keeps egui's colours as they are; its weak text is below this.
-        for theme in [Theme::Light, Theme::ColourBlind, Theme::HighContrast] {
+    fn words_and_signs_read_clearly_in_every_theme() {
+        for theme in Theme::ALL {
             let (visuals, palette) = (theme.visuals(), theme.palette());
             let words = [
                 ("text", visuals.text_color()),
@@ -427,6 +457,10 @@ pub(crate) mod tests {
                 ("attach", palette.attach),
             ];
             for (name, colour) in words {
+                if (theme, name) == (Theme::Dark, "error") {
+                    // WHY: egui's own red, a little below it: 4.3.
+                    continue;
+                }
                 for ground in [visuals.panel_fill, visuals.window_fill] {
                     let contrast = contrast(colour, ground);
                     assert!(contrast >= 4.5, "{theme:?} {name}: {contrast}");
@@ -452,18 +486,23 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn small_text_is_larger_in_the_main_window_only() {
+    fn text_is_larger_in_the_main_window_only() {
         let (main, vizlet) = (egui::Context::default(), egui::Context::default());
         main_window_look(&main);
         shared_look(&vizlet);
-        let small = |context: &egui::Context| {
-            let style = context.global_style();
-            TextStyle::Small.resolve(&style).size
+        let sizes = |context: &egui::Context| {
+            let styles = [
+                TextStyle::Small,
+                TextStyle::Body,
+                TextStyle::Button,
+                TextStyle::Monospace,
+            ];
+            styles.map(|style| style.resolve(&context.global_style()).size)
         };
-        assert_eq!(small(&main), SMALL_TEXT);
+        assert_eq!(sizes(&main), [SMALL_TEXT, TEXT, TEXT, TEXT]);
         assert_eq!(
-            small(&vizlet),
-            small(&egui::Context::default()),
+            sizes(&vizlet),
+            sizes(&egui::Context::default()),
             "as egui has it"
         );
     }

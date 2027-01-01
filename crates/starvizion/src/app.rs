@@ -2972,7 +2972,7 @@ mod tests {
         let graph = |bench: &Bench| bench.app.library.vizlet(id).unwrap().graph.clone();
         let engram = Source::Node(graph(&bench).nodes()[0].id);
         for source in [engram, Source::Vizlet] {
-            for by in [vec2(40.0, 15.0), vec2(-600.0, -600.0)] {
+            for by in [vec2(40.0, 5.0), vec2(-600.0, -600.0)] {
                 let before = graph(&bench);
                 let grip = grip_id(id, source, [false, true, false, true]);
                 let grip = bench.context.read_response(grip).unwrap();

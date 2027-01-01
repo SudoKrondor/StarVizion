@@ -1005,7 +1005,7 @@ pub(super) mod tests {
             for section in graph.node(node).unwrap().folded.clone() {
                 graph.toggle_section(node, section).unwrap();
             }
-            for (width, inside) in [(None, 298.0), (Some(1.0), 240.0), (Some(420.0), 420.0)] {
+            for (width, inside) in [(None, 304.0), (Some(1.0), 260.0), (Some(420.0), 420.0)] {
                 bench.set_width(node, width);
                 assert_eq!(mark_of(&bench, node), mark);
                 let now = bench.inside(node);

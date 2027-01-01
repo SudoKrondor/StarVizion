@@ -765,10 +765,10 @@ pub(super) mod tests {
         expected[3][1] = 12.0;
         assert_eq!(tab.places(), expected);
 
-        let x = line_id(tab.id(), "Button7").with("x");
+        let x = line_id(tab.id(), "Button5").with("x");
         tab.type_in(x, "-30");
-        expected[6][0] = -30.0;
-        assert_eq!(tab.places(), expected, "7 is not picked, so only its own");
+        expected[4][0] = -30.0;
+        assert_eq!(tab.places(), expected, "5 is not picked, so only its own");
     }
 
     #[test]

@@ -36,11 +36,11 @@ use crate::{multiplier, still, theme};
 
 /// How tall the two pictures are, with the word over each.
 const PICTURE_HEIGHT: f32 = 60.0;
-const WORD_HEIGHT: f32 = 14.0;
+const WORD_HEIGHT: f32 = 16.0;
 /// Between the pictures, and between the buttons.
 pub(super) const GAP: f32 = 4.0;
 /// How tall the button of an effect is, and the narrowest it gets.
-pub(super) const BUTTON_HEIGHT: f32 = 22.0;
+pub(super) const BUTTON_HEIGHT: f32 = 24.0;
 const BUTTON_WIDTH: f32 = 84.0;
 /// How many pixels of an image go to a point of the graph, so it is still sharp a little enlarged.
 const PIXELS: f32 = 2.0;

@@ -546,13 +546,13 @@ mod tests {
         let before = tab.places();
         let size = tab.pressing.bench.document.vizlet.window.size;
         tab.pick("Button1", Modifiers::NONE);
-        tab.pick("Button7", Modifiers::COMMAND);
-        let from = marker(&tab, "Button7");
+        tab.pick("Button5", Modifiers::COMMAND);
+        let from = marker(&tab, "Button5");
         drag(&mut tab, from, &[from + vec2(0.0, 3000.0)], Modifiers::NONE);
         let now = tab.places();
-        let left = f64::from(size.height()) / 2.0 - now[6][1];
+        let left = f64::from(size.height()) / 2.0 - now[4][1];
         assert!((0.0..1.0).contains(&left), "{now:?}");
-        let gone = [0, 6].map(|at| now[at][1] - before[at][1]);
+        let gone = [0, 4].map(|at| now[at][1] - before[at][1]);
         assert!((gone[0] - gone[1]).abs() < 0.03, "they keep their distance");
     }
 

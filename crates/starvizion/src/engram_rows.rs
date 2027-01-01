@@ -585,6 +585,11 @@ impl EngramRows<'_> {
             error: error.as_deref(),
         });
         let words = (name == "WrapWidth" && value <= 0.0).then_some(self.edge.words());
+        // WHY: words are longer than a number, and would be drawn very small in its box.
+        let widths = match words {
+            Some(_) => (widths.1.clamp(widths.0, WORDS_WIDTH), widths.1),
+            None => widths,
+        };
         let mut numbers = if engram.is_added_value(name) {
             added_numbers(value)
         } else {
@@ -1051,6 +1056,8 @@ impl Switches {
 
 /// How wide the two boxes of a point get on a narrow node.
 const SMALLEST_BOX: f32 = 56.0;
+/// How wide the box of a number is that says words instead.
+const WORDS_WIDTH: f32 = 100.0;
 /// The outline's three alignments, with what each dot says on hover.
 const OUTLINE_ALIGNMENTS: [(OutlineAlign, &str); 3] = [
     (OutlineAlign::Inside, "Inside"),
