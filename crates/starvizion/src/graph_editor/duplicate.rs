@@ -857,8 +857,8 @@ mod tests {
         let (mut bench, [_, engram, ..]) = drawn();
         let count = bench.graph().nodes().len();
         let rect = node_rect(&bench.context, &bench.document, Source::Node(engram));
-        // Right of the name, on the title bar.
-        let at = pos2(rect.right() - 60.0, bench.title(engram).y);
+        // Right of the name, on the kind.
+        let at = pos2(rect.left() + 130.0, bench.title(engram).y);
         bench.frame(vec![Event::PointerMoved(at)]);
         for pressed in [true, false] {
             bench.frame(vec![Event::PointerButton {

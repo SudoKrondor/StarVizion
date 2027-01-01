@@ -104,7 +104,7 @@ impl EngramEditor {
         renumbered.collect()
     }
 
-    /// The Engram's node: its name and kind, Visible, then its sections, which fold.
+    /// The Engram's node: its name and kind, then its sections, which fold.
     fn node(
         &mut self,
         ui: &mut Ui,
@@ -125,7 +125,6 @@ impl EngramEditor {
             rows.what_it_draws(ui, engram);
             return;
         }
-        rows.visible(ui, engram);
         for section in [Section::Draws, Section::Look, Section::StarCalc] {
             let open = !self.folded.contains(&section);
             ui.separator();

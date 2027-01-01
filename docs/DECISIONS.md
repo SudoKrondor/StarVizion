@@ -4399,3 +4399,13 @@ There were two gaps, both closed in 31d: names that differ only in capitals coun
 - **A Vizlet's own setting is never changed.** It opens if its own or its HoloFrame's is on, once. If its own is on, it stays on when the HoloFrame is turned off. *Decided by Alan, 2027-01-01:* a Vizlet turned off by hand while its HoloFrame is set to start with StarVizion comes back on with the rest of the HoloFrame at the next start.
 - **What was on when StarVizion closed still comes back on,** whatever this setting is.
 - **Green is on and white is off,** with a dark sign, for these buttons and all the round ones on the Vizlet node. The green is that of the label ON, the same in every theme. The round buttons on other nodes stay as they were.
+
+## D121. The title bar of an Engram is laid out as a Synapse's
+
+*Alan, 2027-01-01.*
+
+- **Edit and the piece are on the Engram's title bar:** its name, ENGRAM, Edit, the × and the piece at the right end. The piece stays there when the node is folded or opened.
+- **Visible is the first row of WHAT IT DRAWS,** with its In Synapse switch in the column of the others. So it is on the node, in Selected Node and in the Engram's editor.
+- **"Synapse properties" is as far under the title bar** as the first line of an Engram.
+
+**Chosen while building:** an Engram too narrow for Edit does not leave it out, as a Synapse does, because nothing else on the graph opens its editor. Its node starts at 330 points, as a Synapse's, where it was 288 ([D82](#d82-every-node-on-the-graph-can-be-resized)). A width with a part of a point is drawn as the next whole one, or egui warns "Unaligned" in a debug build; what is saved stays.

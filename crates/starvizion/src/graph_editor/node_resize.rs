@@ -8,6 +8,7 @@
 //! smallest. A new kind of node says how wide it is in [`usual_width`] and [`smallest_width`], and
 //! draws its rows [`Viewer::inner_width`] wide.
 
+use eframe::egui::emath::GuiRounding;
 use eframe::egui::{CursorIcon, Id, Pos2, Rect, Sense, Ui, Vec2, pos2, vec2};
 use egui_snarl::{NodeId as SnarlId, Snarl};
 use starvizion_model::{GraphSize, Section};
@@ -27,7 +28,7 @@ const SMALLEST: Vec2 = vec2(60.0, 30.0);
 fn usual_width(kind: Kind) -> Option<f32> {
     match kind {
         Kind::Synapse => Some(330.0),
-        Kind::Engram => Some(288.0),
+        Kind::Engram => Some(330.0),
         Kind::Kinesis => Some(290.0),
         Kind::Glia => Some(288.0),
         Kind::Device => Some(298.0),
@@ -187,7 +188,8 @@ impl Viewer<'_> {
     /// and never narrower than its title or its rows need. `None` for one that fits its names.
     pub(super) fn node_width(&self, shown: &GraphNode) -> Option<f32> {
         let asked = shown.size.width.or(usual_width(shown.kind))?;
-        Some(asked.max(self.least_width(shown)))
+        // WHY: at a width with a part of a point, its rows end between two pixels, and egui warns of that.
+        Some(asked.ceil().max(self.least_width(shown)))
     }
 
     /// The narrowest `shown` can be: what its title and its rows need.
@@ -204,7 +206,7 @@ impl Viewer<'_> {
         let folded =
             folded.is_some_and(|folded| sections.iter().all(|section| folded.contains(section)));
         let title = self.titles.get(&shown.source).copied().unwrap_or(0.0);
-        smallest_width(shown.kind, folded).max(title)
+        smallest_width(shown.kind, folded).max(title.ceil())
     }
 
     /// How wide the rows of `shown` are; infinite for a node that fits its names.
@@ -372,7 +374,7 @@ pub(super) fn heighten(ui: &mut Ui, position: Pos2, height: Option<f32>) {
     if let Some(height) = height {
         // WHY: egui-snarl makes the node as tall as this room reaches below its corner.
         let room = position.y + height - ui.max_rect().top();
-        ui.set_min_height(room.max(0.0));
+        ui.set_min_height(room.max(0.0).round_ui());
     }
 }
 

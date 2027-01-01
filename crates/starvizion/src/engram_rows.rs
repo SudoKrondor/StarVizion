@@ -113,13 +113,19 @@ impl EngramRows<'_> {
         EngramRows { right, ..self }
     }
 
-    /// The shape picked, its settings and the values only that shape has.
+    /// Visible, the shape picked, its settings and the values only that shape has.
     pub fn what_it_draws(&self, ui: &mut Ui, engram: &mut Engram) {
         let before = with_formula(engram);
         let locked = engram.size_lock().is_some().then(|| engram.clone());
         let mut removed = None;
         self.with_switches(engram, |engram, switches| {
             self.grid(ui, "draws", |ui| {
+                if engram.is_drawn() {
+                    let name = ui.label("Visible");
+                    let tick = ui.checkbox(&mut engram.look.shown, "");
+                    (name.union(tick)).on_hover_text("Unticked, nothing of this Engram is drawn");
+                    switches.end_row(ui, FIELD_VISIBLE);
+                }
                 self.shape_choice(ui, engram);
                 self.grid_rows(ui, engram, switches);
                 self.sound_rows(ui, engram);
@@ -277,21 +283,6 @@ impl EngramRows<'_> {
                 switches.end_row(ui, FIELD_OUTLINE_COLOUR);
                 self.number_row(ui, "Outline alpha", &mut look.outline_alpha, &whole);
                 switches.end_row(ui, FIELD_OUTLINE_ALPHA);
-            });
-        });
-        if let Some(before) = before {
-            custom_shape::follow_boxes(engram, &before);
-        }
-    }
-
-    /// Whether anything of the Engram is drawn, with its In Synapse switch beside it.
-    pub fn visible(&self, ui: &mut Ui, engram: &mut Engram) {
-        let before = with_formula(engram);
-        self.with_switches(engram, |engram, switches| {
-            ui.horizontal(|ui| {
-                ui.checkbox(&mut engram.look.shown, "Visible")
-                    .on_hover_text("Unticked, nothing of this Engram is drawn");
-                switches.show(ui, FIELD_VISIBLE);
             });
         });
         if let Some(before) = before {
