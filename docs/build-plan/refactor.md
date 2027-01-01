@@ -440,6 +440,10 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 
 Hand-off notes, newest first:
 
+- 2026-12-31, a fix between slices, found by Krondor: Vizlets were slow while StarVizion was minimised. It was there before 31d. The reason, the fix and what was measured are in [D47](../DECISIONS.md#d47-vizlet-windows-are-drawn-outside-eframe-on-starvizions-own-event-loop). It is `Host::update_minimized` in `own_window.rs`. No test covers it, as it needs a real window.
+  - **To check by hand** (Alan on Windows): the same with a real stick, and that StarVizion comes back as it was when it is opened again.
+  - **Next is still 31e.**
+
 - 2026-12-31, slice 31d split into 31d and 31e (Krondor), and 31d built. Krondor decided that a hidden Vizlet is silent, and approved the sources and the other eight picks, all in [D113](../DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them) under "How showing and hiding is built". fmt, clippy and all tests pass, but for those that are ignored, which need a graphics card, the internet or measure. The ones for the graphics card were run and pass.
   - **To check by hand** (Krondor on Linux, Alan on Windows): **a hidden Vizlet in OBS and Desktop+,** which has to stay there as an empty panel and come back, with a transparent and with a solid background; that a click goes through it to the game while it is hidden, and not once it is shown; each transition, also with glows and blurs and on a slow computer; a long sound that fades out and in; the button and the new rows in every theme. What 31a to 31c list is still to be checked too.
   - "Done when", by tests with clicks in the whole app: `app/tests/holoframes/hidden.rs`. The rule is tested in `switched_on.rs`, what a window gets and draws in `vizlet_windows.rs`, the sound in `speaker.rs` and `sounds.rs`, and the fade on the graphics card in `gpu_effects.rs`. No test opens a real Vizlet window.

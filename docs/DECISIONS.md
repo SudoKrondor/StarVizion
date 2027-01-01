@@ -1093,6 +1093,12 @@ what egui cannot: a Glia's glow, since slice 18b its inner glow, edge fade and b
 *Amended by Krondor, 2026-12-28 (Refactor slice 26c):* a third module may make one `unsafe` call, `main_screen.rs`, only on Windows, to ask where the
 taskbar is not ([D90](#d90-a-new-vizlet-opens-at-the-top-right-with-an-outline)). For it `windows-sys` is a direct dependency again, on Windows only.
 
+*Amended by Krondor, 2026-12-31:* **while the main window is minimised, StarVizion's own loop runs the app's updates,** not eframe's. What a
+Vizlet shows is worked out in those updates, and eframe lets a minimised window wait 100 ms for each, so the Vizlets moved at about 9 frames a
+second. Now the loop keeps the requests for an update and has eframe run each when it is due, at most 120 a second, still without drawing the
+main window. eframe sleeps 10 ms after each, which cannot be turned off, so it stays under 100. Measured on Linux with a debug build and one
+Vizlet that moves all the time: 9 frames a second before and 89 after, against 73 with the window open. With nothing moving there are no updates.
+
 *Changed by [D52](#d52-on-linux-windows-open-through-xwayland-an-always-on-top-overlay-has-no-window-manager) (Krondor, 2026-12-20):* on Linux the windows open through XWayland, not as Wayland
 windows. winit 0.30.13 implements click-through on X11 (an empty input shape), so issue 3509 no longer applies.
 

@@ -13,6 +13,9 @@
 //! above everything, a fullscreen game included, and never takes the keyboard; StarVizion drags
 //! it itself (D52, [`above_everything`]).
 //!
+//! While the main window is minimised, eframe updates the app only ten times a second, and the Vizlets with it. So
+//! the [`Host`] then sees to those updates itself ([`Host::update_minimized`]).
+//!
 //! One more window is never shown: the OpenGL of `off_screen.rs` belongs to it.
 //!
 //! The `unsafe` calls OpenGL needs are all in [`create_gl`].
@@ -20,7 +23,7 @@
 use std::collections::{HashMap, HashSet};
 use std::num::NonZeroU32;
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Rect, ViewportBuilder, ViewportCommand, ViewportId, ViewportInfo};
@@ -68,11 +71,19 @@ pub type OwnWindowsLink = Arc<Mutex<HashMap<VizletId, Wanted>>>;
 /// StarVizion starts. The app moves its main window onto one of them if it opens off screen.
 pub type MonitorsLink = Arc<OnceLock<Vec<Rect>>>;
 
+/// eframe's main window, once it is open.
+pub type MainWindowLink = Arc<OnceLock<Weak<Window>>>;
+
 /// The winit application: eframe, and between its events our own windows.
 pub struct Host<'app> {
     eframe: EframeWinitApplication<'app>,
     link: OwnWindowsLink,
     monitors: MonitorsLink,
+    main: MainWindowLink,
+    /// When the app wants its next update, asked for while the main window is minimised.
+    update_due: Option<Instant>,
+    /// When [`Host::update_minimized`] last updated it.
+    last_update: Option<Instant>,
     windows: HashMap<VizletId, OwnWindow>,
     off_screen: OffScreenLink,
     /// The window that OpenGL off screen belongs to, never shown; `None` before the start and if it could not
@@ -89,12 +100,16 @@ impl<'app> Host<'app> {
         eframe: EframeWinitApplication<'app>,
         link: OwnWindowsLink,
         monitors: MonitorsLink,
+        main: MainWindowLink,
         off_screen: OffScreenLink,
     ) -> Host<'app> {
         Host {
             eframe,
             link,
             monitors,
+            main,
+            update_due: None,
+            last_update: None,
             windows: HashMap::new(),
             off_screen,
             hidden: None,
@@ -175,6 +190,38 @@ impl<'app> Host<'app> {
         }
     }
 
+    fn main_window(&self) -> Option<Arc<Window>> {
+        self.main.get().and_then(Weak::upgrade)
+    }
+
+    /// Updates the app if that is due while the main window is minimised, and returns when it will be. The main
+    /// window itself draws nothing then.
+    ///
+    /// WHY: what the Vizlets show is worked out in that update, and eframe lets a minimised window wait 100 ms for
+    /// each. It runs one at once when the system asks for a redraw, so that is what it is told here. It still sleeps
+    /// 10 ms after each, which keeps this under 100 a second.
+    fn update_minimized(&mut self, event_loop: &ActiveEventLoop) -> Option<Instant> {
+        let at = draw_time(self.update_due, self.last_update)?;
+        let Some(main) = self.main_window() else {
+            self.update_due = None;
+            return None;
+        };
+        if !is_minimized(&main) {
+            self.update_due = None;
+            main.request_redraw();
+            return None;
+        }
+        let now = Instant::now();
+        if at > now {
+            return Some(at);
+        }
+        self.update_due = None;
+        self.last_update = Some(now);
+        self.eframe
+            .window_event(event_loop, main.id(), WindowEvent::RedrawRequested);
+        None
+    }
+
     /// Draws every window that is due, and returns when the next one will be. A window whose
     /// OpenGL context is lost is closed (see [`Host::failed`]).
     fn draw_due(&mut self) -> Option<Instant> {
@@ -241,6 +288,10 @@ fn hidden_window(event_loop: &ActiveEventLoop) -> Result<(Window, Gl), String> {
     let window = window.ok_or("glutin made no window")?;
     let gl = Gl::new(&window, &config)?;
     Ok((window, gl))
+}
+
+fn is_minimized(window: &Window) -> bool {
+    window.is_minimized() == Some(true)
 }
 
 /// When a window may draw next: not before something is due, and not sooner than
@@ -352,6 +403,12 @@ impl ApplicationHandler<UserEvent> for Host<'_> {
     }
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: UserEvent) {
+        if let UserEvent::RequestRepaint { when, .. } = event
+            && self.main_window().is_some_and(|main| is_minimized(&main))
+        {
+            self.update_due = earliest(self.update_due, when);
+            return;
+        }
         self.eframe.user_event(event_loop, event);
     }
 
@@ -360,11 +417,12 @@ impl ApplicationHandler<UserEvent> for Host<'_> {
     }
 
     /// After every batch of events: eframe first, then our windows. Then the loop sleeps until
-    /// whichever comes first, eframe's next repaint or our next frame.
+    /// whichever comes first, eframe's next repaint, a minimised app's next update or our next frame.
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         self.eframe.about_to_wait(event_loop);
+        let update = self.update_minimized(event_loop);
         self.sync(event_loop);
-        let Some(ours) = self.draw_due() else {
+        let Some(ours) = [update, self.draw_due()].into_iter().flatten().min() else {
             return;
         };
         let flow = match event_loop.control_flow() {

@@ -109,7 +109,7 @@ use tracing_subscriber::util::SubscriberInitExt;
 use ui_layout::LayoutFile;
 
 use egui_winit::winit::event_loop::{EventLoop, EventLoopBuilder};
-use own_window::{Host, MonitorsLink, OwnWindowsLink};
+use own_window::{Host, MainWindowLink, MonitorsLink, OwnWindowsLink};
 
 /// The renderer under egui (D32). On Windows, wgpu's surfaces are opaque on the desktop, so a
 /// Vizlet window would show a white background; OpenGL keeps it transparent there, in OBS and in
@@ -162,6 +162,8 @@ fn main() -> eframe::Result {
     let app_link = Arc::clone(&link);
     let monitors = MonitorsLink::default();
     let app_monitors = Arc::clone(&monitors);
+    let main_window = MainWindowLink::default();
+    let app_main_window = Arc::clone(&main_window);
     let off_screen = OffScreenLink::default();
     let app_off_screen = Arc::clone(&off_screen);
     let eframe = eframe::create_native(
@@ -174,13 +176,20 @@ fn main() -> eframe::Result {
                 .winit_window()
                 .map(Arc::downgrade)
                 .unwrap_or_default();
+            app_main_window.get_or_init(|| window.clone());
             let context = &creation.egui_ctx;
             let app = StarVizionApp::new(context, output_log, folders, layout, links, window);
             Ok(Box::new(app))
         }),
         &event_loop,
     );
-    event_loop.run_app(&mut Host::new(eframe, link, monitors, off_screen))?;
+    event_loop.run_app(&mut Host::new(
+        eframe,
+        link,
+        monitors,
+        main_window,
+        off_screen,
+    ))?;
     Ok(())
 }
 
