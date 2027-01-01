@@ -29,6 +29,7 @@ use tracing::{debug, info, warn};
 
 use crate::device_state::{DeviceState, RawState};
 use crate::signal::{DeviceInfo, DeviceKey, InputEvent};
+use crate::unread::Lookout;
 use crate::{InputError, hid_serial, usb_port};
 
 /// How long the thread waits for an SDL event before checking whether it was asked to stop.
@@ -66,7 +67,14 @@ pub(crate) fn run(
         return;
     }
     let mut devices = HashMap::new();
+    let mut lookout = Lookout::default();
     while !stop.load(Ordering::Relaxed) {
+        if let Some(unread) = lookout.news() {
+            if !publisher.send(InputEvent::UnreadControllers(unread)) {
+                return;
+            }
+            (publisher.wake)();
+        }
         let Some(first) = subsystem.wait_event(WAIT_TIMEOUT_MS) else {
             continue;
         };

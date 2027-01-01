@@ -137,6 +137,12 @@ again after a restart or a replug. Details: [Multi-Device Identity](vizlet-and-n
 - **While a device is connected**, Signals carry a short-lived device key instead of the full identity. A replugged
   device gets a new key and is found again by its identity.
 
+### Controllers Linux does not show
+
+*Refactor slice 53, 2026-12-31 ([D114](DECISIONS.md#d114-packages-releases-and-updates)).* On Linux, SDL looks only at a device that udev marks as a joystick. `crates/input/src/unread.rs` looks every
+two seconds for a controller without that mark, and publishes all there are as `InputEvent::UnreadControllers` when they change, each
+with its name and the command that adds a udev rule for it. They are no devices: they have no Signals and no identity until they are read.
+
 ### Plugin Signals
 
 Fields from plugins and providers (Elite Intel, Frameshift Command, third-party plugins, D8 and D12) are Signals

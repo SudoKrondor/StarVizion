@@ -4,6 +4,8 @@ use std::num::NonZeroU16;
 
 use starvizion_model::{DeviceIdentity, SignalKind};
 
+use crate::UnreadController;
+
 /// A connected device, for as long as it stays connected. A replugged device gets a new key; its
 /// [`DeviceIdentity`] is what finds it again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -52,4 +54,6 @@ pub enum InputEvent {
         signal: SignalId,
         value: SignalValue,
     },
+    /// All the controllers that are attached and not read, now that they are others than before.
+    UnreadControllers(Vec<UnreadController>),
 }

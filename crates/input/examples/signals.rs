@@ -39,6 +39,15 @@ fn print_event(event: &InputEvent) {
             println!("        buttons {:?}", info.buttons);
         }
         InputEvent::DeviceRemoved(key) => println!("REMOVED {key:?}"),
+        InputEvent::UnreadControllers(unread) => {
+            println!("NOT READ {}", unread.len());
+            for controller in unread {
+                println!(
+                    "        \"{}\"\n        {}",
+                    controller.name, controller.command
+                );
+            }
+        }
         InputEvent::SignalChanged { signal, value } => {
             let kind = match signal.kind {
                 SignalKind::Axis => "Axis",

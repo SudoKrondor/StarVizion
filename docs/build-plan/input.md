@@ -27,6 +27,7 @@ StarVizion only reads: it never opens a device exclusively and never sends anyth
 | `crates/input/src/device_state.rs` | Axis normalization, hat expansion, change-only publishing (plain data, tested) | 1 |
 | `crates/input/src/sdl.rs` | The SDL3 backend; the input thread's loop. With `hid_serial.rs`, the only `unsafe` | 1 |
 | `crates/input/src/usb_port.rs` | On Linux, the USB port a device is on, read from `/sys`; it is the path of its identity | Refactor 3b |
+| `crates/input/src/unread.rs` | On Linux, the controllers udev does not mark as joysticks, which SDL leaves out, and the command for a rule | Refactor 53 |
 | `crates/input/src/hid_serial.rs` | On Windows, a device's serial from SDL's HID list, matched by path | Render 13a |
 | `crates/input/examples/signals.rs` | Prints every device and change, for checking real hardware | 1 |
 | `crates/model/src/device.rs` | `DeviceIdentity` and its matching rule (D25) | 1 |

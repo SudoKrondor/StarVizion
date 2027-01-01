@@ -154,7 +154,7 @@ Slices with the same order number can run in separate sessions on the same day.
 | Render and editor | `render.md` | `crates/render`, `crates/starvizion` | `ui-layout.md`, `vizlet-and-node-system.md`, `vr-overlay.md` | Input, Model, StarCalc per slice (toolkit decided: egui/eframe, wgpu, egui-snarl, D21) | paused for the refactor |
 | Plugins | `plugins.md` | `crates/provider-api` | `DECISIONS.md` D8, `plugin-development.md` | Model; starts with the D8 spike | not started |
 | Elite Intel plugin | `elite-intel.md` | `plugins/elite-intel` | `DECISIONS.md` D4, D7 | Plugins, Elite Intel 2.0 instrumentation | not started |
-| Packaging | none: slices 51 to 53 of `refactor.md` | `packaging`, `.github/workflows/release.yml` | `DECISIONS.md` D114, D6 | a runnable app | in progress |
+| Packaging | none: slices 51 to 53 of `refactor.md` | `packaging`, `.github/workflows/release.yml` | `DECISIONS.md` D114, D6 | a runnable app | built; 51 and 52 to be checked with the next tags |
 
 When a brief is written, set its status here to "in progress". When its last slice is done, set it to "done".
 

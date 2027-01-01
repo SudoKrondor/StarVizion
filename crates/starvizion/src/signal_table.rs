@@ -5,7 +5,9 @@
 use std::collections::HashMap;
 use std::num::NonZeroU16;
 
-use starvizion_input::{DeviceInfo, DeviceKey, InputEvent, SignalKind, SignalValue};
+use starvizion_input::{
+    DeviceInfo, DeviceKey, InputEvent, SignalKind, SignalValue, UnreadController,
+};
 use starvizion_model::{DeviceIdentity, PluginNode, Signal};
 
 /// One device. It stays when the device is unplugged, so a replugged device comes back to it.
@@ -42,11 +44,17 @@ pub struct SignalTable {
     devices: Vec<DeviceEntry>,
     /// Counts the devices added and removed, so a caller can tell the device list changed.
     revision: u64,
+    unread: Vec<UnreadController>,
 }
 
 impl SignalTable {
     pub fn devices(&self) -> &[DeviceEntry] {
         &self.devices
+    }
+
+    /// The controllers attached now that Linux does not show to StarVizion. None is in `devices`.
+    pub fn unread(&self) -> &[UnreadController] {
+        &self.unread
     }
 
     /// Changes whenever a device is added or removed; Signal values do not change it.
@@ -106,6 +114,7 @@ impl SignalTable {
                     set_value(device, signal.kind, signal.number, value);
                 }
             }
+            InputEvent::UnreadControllers(unread) => self.unread = unread,
         }
     }
 

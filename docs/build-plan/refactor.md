@@ -61,6 +61,7 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/graph_editor/list_drag.rs` | `ListDrag`: dragging a line of the Vizlet node into order, or off it | 8 |
 | `crates/model/src/replacement.rs`, `database/upgrades/0005__replaced_devices.sql` | `Replacement`, `FormerDevice`, `OldSignal`: another device in the place of one, and which Signal does an old one's job; `Graph::change_device`, `set_match`, `take_over`, `device_moved`, `current` | 3b |
 | `crates/input/src/usb_port.rs` | On Linux, the USB port as the path of a device's identity | 3b |
+| `crates/input/src/unread.rs` | On Linux, the controllers SDL leaves out, each with the command for a udev rule. `SignalTable::unread` keeps them, `input_sources.rs` shows them | 53 |
 | `crates/starvizion/src/signal_table.rs`, `devices.rs` | `OnPort`: whether only a device's own port will do; `Presence`: connected, unplugged or missing; `Devices::maybe`: the sticks a node asks about | 3b |
 | `crates/starvizion/src/graph_editor/device_match.rs` | The picker, the question, MATCH SIGNALS and what is dropped on them | 3b |
 | `crates/starvizion/src/unplugged.rs` | The lines of unplugged devices in Problems | 3b |
@@ -438,7 +439,7 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 | 14 | 34a Making a Cortex, then 34b The closed box, then 34c Copying a Cortex | 29 Templates | 37a Making backups, then 37b Putting back |
 | 15 | 35 Cortexes in the Library | 48 No NeuroNodes, then 47 A Synapse with a size and place of its own, then 49 A size that is one, then 50 A chat that shows at once, then 30 New from template, then 45 Turned text and 46 Text direction | 32a The Twitch plugin, then 32b Twitch live, then 32c Twitch Chat and Streaming Chat |
 | 16 | 31a HoloFrames: made, filled, on and off, then 31b The HoloFrame Editor, then 31c HoloFrames in the Library, then 31d Hidden while it runs, then 31e Show/hide triggers | 36 Export and import | |
-| 17 | 51 Packages, and a release from a tag, then 52 Updates, then 53 A controller StarVizion may not read | | |
+| 17 | 51 Packages, and a release from a tag, then 52 Updates, then 53 A controller StarVizion may not read, then 54 Text that can be read | | |
 
 **Only when running a row side by side:**
 
@@ -456,6 +457,14 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-31, slice 53 done. Krondor approved the sources and the five picks, all in [D114](../DECISIONS.md#d114-packages-releases-and-updates) under "How a controller that Linux does not show is named". fmt, clippy and all tests pass, but for those that are ignored.
+  - **Found:** permission is only half of it. SDL looks only at a device that udev marks as a joystick, also if the user may read it. So the rule sets the mark and gives access.
+  - **Checked by Krondor on Linux,** with a virtual handbrake of one axis made through `/dev/uinput`: it was named, its command was copied and run, and then it was there without a restart, and its axis moved on the graph. **Not checked:** a real controller that systemd leaves out, as nobody has one; and Windows, where nothing changes but CI has to compile it.
+  - **Changed after Krondor tried it:** the command was in tiny letters and could only be copied with the button. It is a text field now, with Ctrl+C and a right-click menu.
+  - **Not named, on purpose:** a button box that poses as a keyboard, and a controller that has the mark but may not be read (without systemd's login). If a tester has one of those, this is where to look: `crates/input/src/unread.rs`.
+  - **Slice 54 is new** (Krondor): the text of the whole application is too small.
+  - **Next is 54.**
 
 - 2026-12-31, slice 52 built. Krondor approved the sources, the new crate `crates/updates`, `minisign-verify` and `semver`, and the eight picks, all in [D114](../DECISIONS.md#d114-packages-releases-and-updates) under "How updates are built". fmt, clippy and all tests pass, but for those that are ignored.
   - **Tried here, on Linux:** an AppImage of this code with the version 0.4.9, in an Arch container with a virtual screen, updated itself from GitHub to the published 0.5.0. The file was then exactly the published one, the Vizlet that was on was on again, and the named data folder was kept. Also while minimised, and in a folder it may not write to.
@@ -4020,20 +4029,35 @@ What holds for both (in 0.5 since 2026-12-26, D84; round 14 **(ours)**, as it ne
 
 **Settled** (Krondor, 2026-12-31): how it is built, in [D114](../DECISIONS.md#d114-packages-releases-and-updates) under "How updates are built".
 
-#### 53. A controller StarVizion may not read, on Linux: **next**
+#### 53. A controller StarVizion may not read, on Linux: **done** 2026-12-31
 
 *Krondor, 2026-12-31: split off 51 ([D114](../DECISIONS.md#d114-packages-releases-and-updates)).*
 
-**Before:** a controller that systemd does not take for a joystick may not be read by the user. SDL leaves it out without a word, so StarVizion shows nothing.
+**Before:** a controller that systemd does not take for a joystick has no mark as one, and the user may not read it. SDL leaves it out without a word, so StarVizion shows nothing.
 **Produces:** StarVizion says that it found a controller it may not read, which one, and shows the command that adds a udev rule for it.
 **Removes or replaces:** Nothing.
 **Must keep working:** every controller that is read now; Windows, which has no such thing.
 **Done when:** a device that may not be read is named, with a command that works when it is copied; a mouse or a keyboard that may not be read, which is usual, is not.
 **Depends on:** 51.
 
+**Settled** (Krondor, 2026-12-31): how it is built, in [D114](../DECISIONS.md#d114-packages-releases-and-updates) under "How a controller that Linux does not show is named".
+
+#### 54. Text that can be read: **next**
+
+*Krondor, 2026-12-31, after trying slice 53: the command there was in a "microscopic font", and "so is the rest of the application to be honest".*
+
+**Before:** normal text is 13 points and small text 9, as egui has them. Small text is in about a hundred places, such as headings and the names under icons. There is no setting for it. egui's own Ctrl and + makes the window larger, which nothing says, and it is forgotten at a restart.
+**Produces:** small text that can be read, and a text size in Settings that is remembered.
+**Removes or replaces:** Nothing.
+**Must keep working:** the nodes, rows and panes at every size, with nothing cut off or on top of something else; the graph's own zoom; and what is drawn in a Vizlet's window, which is the user's own and does not follow this setting.
+**Done when:** Krondor reads every pane, node and dialog on their screen without effort; a changed size is there again after a restart; and at the largest size every button can still be reached in a window of a usual size.
+**Depends on:** no other slice. Best before the testers get 0.5.
+
 **For its plan:**
-- How to tell a controller from any other input device without opening it: what the kernel says about it in `/sys/class/input`.
-- Where it is said, by D80 and D110. Under Input sources is where a user looks for a missing controller.
+- Two parts that can be told apart: how large small text is, and a size for everything. egui can enlarge the whole window (`zoom_factor`), which keeps the proportions. Larger text alone moves every row that counts on today's height.
+- What Ctrl and +, - and 0 do then: change the same setting, or nothing.
+- The left pane does not scroll, so larger text leaves less room for PLUGINS.
+- It changes what Alan sees too, on Windows, so they are told.
 
 ### Stage E. Cortexes
 

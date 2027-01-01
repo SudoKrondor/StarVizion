@@ -13,6 +13,7 @@ mod hid_serial;
 #[expect(unsafe_code, reason = "the SDL3 FFI calls live here and in hid_serial")]
 mod sdl;
 mod signal;
+mod unread;
 mod usb_port;
 
 use std::fmt;
@@ -22,6 +23,7 @@ use std::sync::mpsc::{self, Receiver, TryIter};
 use std::thread::{self, JoinHandle};
 
 pub use signal::{DeviceInfo, DeviceKey, InputEvent, SignalId, SignalValue};
+pub use unread::UnreadController;
 // WHY: the type lives in `model` so a Vizlet file can store it (D25); re-exported so callers of
 // this crate need not know that.
 pub use starvizion_model::SignalKind;

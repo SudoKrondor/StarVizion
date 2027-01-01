@@ -4263,7 +4263,7 @@ There were two gaps, both closed in 31d: names that differ only in capitals coun
 - **Windows: a setup `.exe` for one user,** which does not ask for an administrator. It is not signed with a certificate. SignPath Foundation, which signs open-source projects at no cost, is the way to one, but StarVizion does not qualify until it is better known, and that will take a long time.
 - **What follows from that on Windows:** SmartScreen warns about the setup, and the user has to click More info and then Run anyway. Smart App Control, where it is on, can block it with no way round. The download page explains it, and each release has SHA-256 checksums.
 - **Built on Ubuntu 22.04,** so that the AppImage also starts on older distributions. GitHub takes its 22.04 runner away on 2027-04-17, with planned failures on four days from 2027-03-23 ([its notice](https://github.com/actions/runner-images/issues/14254)), so the build runs in an `ubuntu:22.04` container on a newer runner.
-- **Access to controllers:** systemd's own rules give the user who is logged in access to every device it takes for a joystick (seen on Krondor's computer, `70-uaccess.rules`). One it does not take for a joystick needs a udev rule, which an AppImage cannot install. StarVizion is to say so and show the command.
+- **Access to controllers:** systemd's own rules give the user who is logged in access to every device it takes for a joystick (seen on Krondor's computer, `70-uaccess.rules`). One it does not take for a joystick needs a udev rule, which an AppImage cannot install. StarVizion says so and shows the command (*Refactor slice 53, below*).
 
 **Releases**
 
@@ -4291,7 +4291,7 @@ There were two gaps, both closed in 31d: names that differ only in capitals coun
 - **Windows:** the C runtime is built into the program, or it would need Microsoft's `VCRUNTIME140.dll`, which a new Windows does not have. The workflow checks that, and installs and uninstalls the setup, with a file in the user's data that has to stay.
 - **Linux:** the AppImage has no libraries in it. ALSA's has to be the system's own, as it finds PipeWire or PulseAudio through the system's settings. It is built with libudev's headers, or SDL would find controllers in another way than in our own builds. It is about 16 MB, and needs glibc 2.35, which Ubuntu 22.04, Debian 12 and Fedora 36 have.
 - **Licence notices:** `cargo-about` writes them from `Cargo.lock`, and a licence that is not on the list in `packaging/about.toml` stops the release. SDL, each of egui's fonts and the start of the AppImage are added by `packaging/notices.sh`, as it does not find those.
-- **A controller StarVizion may not read on Linux** is a slice of its own, 53.
+- **A controller StarVizion may not read on Linux** is a slice of its own, 53: see "How a controller that Linux does not show is named".
 
 **How updates are built** (*2026-12-31, Refactor slice 52, Krondor approving the sources, the two crates and the eight picks*)
 
@@ -4307,3 +4307,13 @@ There were two gaps, both closed in 31d: names that differ only in capitals coun
 - **Windows:** the setup is downloaded into `updates` in the data folder and started with `/SILENT /WAITFOR=` and StarVizion's process number. It shows its progress, waits up to a minute for StarVizion to end, installs, and starts the new one. The next start removes it. If the setup itself fails, it says so, and StarVizion has to be opened by hand.
 - **A data folder named at the start** is kept.
 - **GitHub gets no more than any page does:** the address of the computer and the name "StarVizion", not even the version.
+
+**How a controller that Linux does not show is named** (*2026-12-31, Refactor slice 53, Krondor approving the sources and the five picks*)
+
+- **Access is only half of it.** SDL looks only at a device that udev marks with `ID_INPUT_JOYSTICK`, also if the user may read it. So the rule sets that mark and gives access, and one that only gave access would change nothing.
+- **Which ones:** systemd leaves out a device with fewer than two of a joystick's axes and buttons, such as a handbrake, pedals with only X, Y and Z, and a box whose buttons are general ones. StarVizion names those, by what the kernel lists in `/sys/class/input`, without opening a device. Whether the mark is there is read in `/run/udev/data`, which is udev's own file and not a promised interface; the other way was a dependency on libudev.
+- **When in doubt it says nothing.** Mice, keyboards, touchpads, tablets, and whatever is not on USB or Bluetooth, are never named. So a button box that poses as a keyboard is not named either.
+- **One that has the mark and still may not be read is not named,** as the rule would not help: without systemd's login, or while another user is at the screen.
+- **The command has nothing in it that the device says of itself but its vendor and product number,** as it runs as root. StarVizion never runs it. A keyboard or a mouse with the same numbers stays as it is.
+- **One entry for each model,** under DEVICES in Input sources, with **Copy**. Once the command has run, the entry goes and the device is there, without a restart. It is an error with its fix, and so no explanatory note of [D80](#d80-rules-for-the-whole-interface).
+- **Windows** has no such thing, and nothing is looked for there.

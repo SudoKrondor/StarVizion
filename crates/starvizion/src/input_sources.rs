@@ -9,7 +9,7 @@ use eframe::egui::{
     self, Color32, CursorIcon, Id, Pos2, Rect, Response, RichText, Sense, Stroke, Ui, Vec2, pos2,
     text::LayoutJob, vec2,
 };
-use starvizion_input::SignalKind;
+use starvizion_input::{SignalKind, UnreadController};
 use starvizion_model::{DeviceIdentity, DeviceNode, NodeKind, PluginNode};
 use starvizion_provider_api::Description;
 
@@ -61,10 +61,14 @@ pub struct InputSourcesState {
     open_above_shapes: bool,
     /// The device whose Signals are listed on a Synapse's tab.
     device: Option<DeviceIdentity>,
+    /// The command copied last, for a controller that is not read.
+    copied: Option<String>,
 }
 
 /// How tall the list of a device's Signals gets before it scrolls.
 const SIGNALS_HEIGHT: f32 = 160.0;
+/// How tall the command for a controller that is not read gets before it scrolls.
+const COMMAND_HEIGHT: f32 = 84.0;
 const TILE: Vec2 = vec2(80.0, 78.0);
 const ICON: f32 = 40.0;
 /// How many of the Signals found are listed.
@@ -124,6 +128,9 @@ fn panes(
     let search = state.search.trim().to_lowercase();
     heading(ui, "DEVICES");
     let clicked = device_tiles(ui, devices, &search);
+    for controller in devices.table.unread() {
+        unread_controller(ui, controller, &mut state.copied);
+    }
     under_devices(ui, &search);
     let usable = plugins
         .iter_mut()
@@ -258,7 +265,8 @@ fn device_tiles(ui: &mut Ui, devices: Devices, search: &str) -> Option<DeviceIde
             }
         }
     });
-    if shown == 0 {
+    let none_at_all = search.is_empty() && devices.table.unread().is_empty();
+    if shown == 0 && (none_at_all || !search.is_empty()) {
         ui.weak(if search.is_empty() {
             "No devices yet."
         } else {
@@ -266,6 +274,47 @@ fn device_tiles(ui: &mut Ui, devices: Devices, search: &str) -> Option<DeviceIde
         });
     }
     clicked
+}
+
+/// A controller Linux does not show to StarVizion, with the command that changes that.
+fn unread_controller(ui: &mut Ui, controller: &UnreadController, copied: &mut Option<String>) {
+    ui.add_space(4.0);
+    ui.strong(&controller.name);
+    ui.label("Linux does not show this controller to StarVizion. Run this once in a terminal:");
+    let mut asked = command_field(ui, &controller.command);
+    let is_copied = copied.as_ref() == Some(&controller.command);
+    asked |= ui
+        .button(if is_copied { "Copied" } else { "Copy" })
+        .clicked();
+    if asked {
+        ui.ctx().copy_text(controller.command.clone());
+        *copied = Some(controller.command.clone());
+    }
+}
+
+/// A command to read and copy, not to change. Returns whether all of it is to be copied: by its
+/// right-click menu, or by Ctrl+C with nothing selected. What is selected, the field copies itself.
+fn command_field(ui: &mut Ui, command: &str) -> bool {
+    let mut text = command;
+    // WHY: the pane does not scroll, and the plugins are below.
+    let scrolled = egui::ScrollArea::vertical().max_height(COMMAND_HEIGHT);
+    let scrolled = scrolled.id_salt(command).auto_shrink([false, true]);
+    let field = scrolled.show(ui, |ui| {
+        let field = egui::TextEdit::multiline(&mut text).font(egui::TextStyle::Monospace);
+        field.desired_rows(1).desired_width(f32::INFINITY).show(ui)
+    });
+    let field = field.inner;
+    let nothing_selected = field.cursor_range.is_none_or(|range| range.is_empty());
+    let is_copy = |event: &egui::Event| matches!(event, egui::Event::Copy);
+    let pressed = ui.input(|input| input.events.iter().any(is_copy));
+    let mut asked = field.response.has_focus() && nothing_selected && pressed;
+    field.response.context_menu(|ui| {
+        if ui.button("Copy").clicked() {
+            asked = true;
+            ui.close();
+        }
+    });
+    asked
 }
 
 fn device_tile(ui: &mut Ui, node: &DeviceNode, devices: Devices) -> Response {
@@ -479,6 +528,8 @@ mod tests {
         twitch: TwitchChat,
         weather: Weather,
         time: f64,
+        /// Every text put on the clipboard.
+        copied: Vec<String>,
         /// Every text drawn in the last frame, with where.
         texts: Vec<(String, Rect)>,
     }
@@ -502,6 +553,7 @@ mod tests {
                 twitch: TwitchChat::for_tests(),
                 weather: Weather::new(),
                 time: 0.0,
+                copied: Vec::new(),
                 texts: Vec::new(),
             };
             bench.names.devices_seen(&bench.table);
@@ -538,6 +590,11 @@ mod tests {
                 clicked = show(ui, state, devices, None, &mut plugins).or(clicked.take());
             });
             output.textures_delta.clear();
+            for command in &output.platform_output.commands {
+                if let egui::OutputCommand::CopyText(text) = command {
+                    self.copied.push(text.clone());
+                }
+            }
             self.texts.clear();
             for clipped in &output.shapes {
                 texts_in(&clipped.shape, &mut self.texts);
@@ -562,12 +619,15 @@ mod tests {
             self.texts.iter().any(|(drawn, _)| drawn.contains(text))
         }
 
-        fn click(&mut self, text: &str) {
+        fn place_of(&self, text: &str) -> Pos2 {
             let found = self.texts.iter().find(|(drawn, _)| drawn == text);
-            let pos = found
-                .unwrap_or_else(|| panic!("{text} is not on screen: {:?}", self.texts))
-                .1
-                .center();
+            let (_, rect) =
+                found.unwrap_or_else(|| panic!("{text} is not on screen: {:?}", self.texts));
+            rect.center()
+        }
+
+        fn click(&mut self, text: &str) {
+            let pos = self.place_of(text);
             self.frame(vec![Event::PointerMoved(pos)]);
             self.button(pos, true);
             self.button(pos, false);
@@ -627,6 +687,47 @@ mod tests {
         bench.button(ON_THE_DEVICE, true);
         let clicked = bench.button(ON_THE_DEVICE, false);
         assert_eq!(clicked, Some(bench.stick()));
+    }
+
+    #[test]
+    fn a_controller_that_is_not_read_has_its_command_until_it_is() {
+        let mut bench = Bench::new();
+        let handbrake = UnreadController {
+            name: "Handbrake".to_owned(),
+            command: "echo rule".to_owned(),
+        };
+        let unread = InputEvent::UnreadControllers(vec![handbrake]);
+        bench.table.apply(unread);
+        bench.frame(Vec::new());
+        assert!(bench.has_text("Handbrake") && bench.has_text("Gladiator"));
+        assert!(bench.has_text("echo rule"));
+
+        bench.click("Copy");
+        assert_eq!(bench.copied, ["echo rule"]);
+        assert!(bench.has_text("Copied"));
+
+        bench.click("echo rule");
+        bench.frame(vec![Event::Copy]);
+        assert_eq!(bench.copied, ["echo rule"; 2], "Ctrl+C in the field");
+        bench.frame(vec![Event::Text("x".to_owned())]);
+        assert!(bench.has_text("echo rule"), "it cannot be changed");
+
+        let on_it = bench.place_of("echo rule");
+        for pressed in [true, false] {
+            bench.frame(vec![Event::PointerButton {
+                pos: on_it,
+                button: PointerButton::Secondary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            }]);
+        }
+        bench.frame(Vec::new());
+        bench.click("Copy");
+        assert_eq!(bench.copied, ["echo rule"; 3], "the right-click menu");
+
+        bench.table.apply(InputEvent::UnreadControllers(Vec::new()));
+        bench.frame(Vec::new());
+        assert!(!bench.has_text("Handbrake") && !bench.has_text("echo rule"));
     }
 
     #[test]
