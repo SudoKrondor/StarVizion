@@ -153,6 +153,8 @@ pub struct GraphEditor {
     save_asked: Option<ToSave>,
     /// The Vizlet whose transition is to be tried.
     try_asked: Option<VizletId>,
+    /// The Vizlet whose On/Off button was clicked, and whether it is to be on, until the app takes it.
+    turn_asked: Option<(VizletId, bool)>,
     /// Why the last edit was refused, or what to do after it, until the next edit or until dismissed.
     refused: Option<String>,
     /// What was just done where the user cannot see it, until the next edit or until dismissed.
@@ -307,6 +309,7 @@ impl Default for GraphEditor {
             dropped_card: None,
             save_asked: None,
             try_asked: None,
+            turn_asked: None,
             refused: None,
             done: None,
             synapse_check: CheckCache::default(),
@@ -584,6 +587,9 @@ impl GraphEditor {
             }
             if let Some(save) = edits.save.take() {
                 self.save_asked = Some(save);
+            }
+            if let Some(on) = edits.turn.take() {
+                self.turn_asked = Some((id, on));
             }
             for (from, to) in std::mem::take(&mut edits.moved) {
                 names.moved(&from, &to);
@@ -1061,6 +1067,11 @@ impl GraphEditor {
         self.try_asked.take()
     }
 
+    /// The Vizlet to turn on or off since the last call: its On/Off button was clicked.
+    pub fn take_turn_asked(&mut self) -> Option<(VizletId, bool)> {
+        self.turn_asked.take()
+    }
+
     /// The node or the Cortex whose menu was asked to save it to the Library since the last call.
     pub fn take_save_asked(&mut self) -> Option<ToSave> {
         self.save_asked.take()
@@ -1395,7 +1406,7 @@ impl TabViewer for Tabs<'_, '_> {
             ui,
             self.library,
             (self.devices, self.fonts, self.plugins, self.runtime),
-            (focused, self.copied),
+            (focused, self.windows.is_on(id), self.copied),
         );
         *self.evaluated += document.pictures.take_evaluated();
         self.edits.push((id, edits));
@@ -1613,6 +1624,7 @@ impl Document {
 
     /// The graph, a device or a field dropped on it, selecting by a click, and the Delete key, Ctrl+D, Ctrl+C
     /// and Ctrl+V. `copied` is what Copy took, and Paste puts on this graph.
+    /// `is_on` is whether the Vizlet is on.
     ///
     /// Only the document in `focused` takes the keys: with two graphs shown, a key press
     /// belongs to the one last clicked.
@@ -1621,7 +1633,7 @@ impl Document {
         ui: &mut Ui,
         library: &mut Library,
         (devices, fonts, plugins, runtime): (Devices, &SystemFonts, Plugins, &Runtime),
-        (focused, copied): (bool, &mut Option<Copied>),
+        (focused, is_on, copied): (bool, bool, &mut Option<Copied>),
     ) -> Edits {
         let on_graph = self.vizlet.graph.device_identities();
         let devices = Devices {
@@ -1709,6 +1721,7 @@ impl Document {
             body_width: 0.0,
             rows_height: None,
             window: &mut self.vizlet.window,
+            is_on,
             canvas: None,
             wire_starts: Vec::new(),
             over_frames: Vec::new(),
@@ -2148,6 +2161,8 @@ struct Edits {
     graph_changed: bool,
     /// A control on the Vizlet node changed its window settings.
     window_changed: bool,
+    /// The On/Off button on the Vizlet node was clicked: the Vizlet is to be on, or off.
+    turn: Option<bool>,
     /// New Synapses, Engrams, Kineses and Glias, already in the library, to be saved.
     items: Vec<Item>,
     refused: Option<String>,
@@ -2185,6 +2200,9 @@ impl Edits {
         self.renamed.extend(other.renamed);
         self.icons.extend(other.icons);
         self.moved.extend(other.moved);
+        if other.turn.is_some() {
+            self.turn = other.turn;
+        }
         if other.second_one.is_some() {
             self.second_one = other.second_one;
         }
@@ -2622,6 +2640,12 @@ impl Hash for DrawnIn {
     }
 }
 
+/// The id of the On/Off button on the Vizlet node of `vizlet`.
+#[cfg(test)]
+pub fn on_off_id(vizlet: VizletId) -> Id {
+    window_controls::on_off_id(Id::unique(("window_controls", vizlet)))
+}
+
 /// Draws the nodes and turns wiring gestures into model edits.
 struct Viewer<'a> {
     graph: &'a mut Graph,
@@ -2694,6 +2718,8 @@ struct Viewer<'a> {
     rows_height: Option<f32>,
     /// The Vizlet's window settings, which the controls on its node change.
     window: &'a mut WindowSettings,
+    /// The Vizlet is on: its window is open.
+    is_on: bool,
     /// What the graph is painted with, once its background is drawn.
     canvas: Option<Canvas>,
     /// Where the wires start, of the outputs drawn so far this frame.
@@ -3259,14 +3285,16 @@ impl Viewer<'_> {
 }
 
 impl Viewer<'_> {
-    /// The Vizlet node's window controls: the switches (Always on top, Click-through, Locked,
+    /// The Vizlet node's window controls: On/Off, which is the app's to do, the switches (Always on top, Click-through, Locked,
     /// Open when StarVizion starts) and the size and position boxes. A change goes into the
     /// Vizlet's window settings at once, to be saved, shown in the Vizlet Window tab and given to
     /// its window.
     fn window_controls(&mut self, ui: &mut Ui) {
         let row = Id::unique(("window_controls", self.vizlet));
-        if window_controls::show(ui, row, self.window) {
-            self.edits.window_changed = true;
+        let done = window_controls::show(ui, row, self.window, self.is_on);
+        self.edits.window_changed |= done.changed;
+        if done.turn.is_some() {
+            self.edits.turn = done.turn;
         }
     }
 
@@ -4008,6 +4036,8 @@ mod tests {
         pub(super) runtime: Runtime,
         /// What was taken with Copy.
         pub(super) copied: Option<Copied>,
+        /// The Vizlet is on.
+        is_on: bool,
         time: f64,
     }
 
@@ -4058,6 +4088,7 @@ mod tests {
                 feed: starvizion_youtube::ChatFeed::default(),
                 runtime: Runtime::default(),
                 copied: None,
+                is_on: false,
                 time: 0.0,
             };
             for _ in 0..3 {
@@ -4115,7 +4146,7 @@ mod tests {
                     ui,
                     &mut self.library,
                     (devices, &SystemFonts::none(), plugins, &self.runtime),
-                    (true, &mut self.copied),
+                    (true, self.is_on, &mut self.copied),
                 );
             });
             output.textures_delta.clear();
@@ -5491,6 +5522,7 @@ mod tests {
             body_width: 0.0,
             rows_height: None,
             window: &mut bench.document.vizlet.window,
+            is_on: bench.is_on,
             canvas: None,
             wire_starts: Vec::new(),
             over_frames: Vec::new(),
@@ -7539,6 +7571,64 @@ mod tests {
             let window = &bench.document.vizlet.window;
             assert_eq!(switch_setting(window, switch), before, "{switch:?} back");
         }
+    }
+
+    impl Bench {
+        /// Where the Vizlet node's On/Off button was last drawn, on screen.
+        fn on_off_rect(&self) -> Rect {
+            let button = self
+                .context
+                .read_response(on_off_id(self.document.vizlet.id()));
+            self.document.view.to_screen() * button.expect("the button was drawn").rect
+        }
+    }
+
+    #[test]
+    fn on_off_asks_for_the_other_state_and_changes_nothing_of_the_vizlet() {
+        let mut bench = Bench::new();
+        let before = bench.document.vizlet.clone();
+        for is_on in [false, true] {
+            bench.is_on = is_on;
+            let pos = bench.on_off_rect().center();
+            let press = |pressed| Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            };
+            bench.frame(vec![Event::PointerMoved(pos)]);
+            bench.frame(vec![press(true)]);
+
+            let edits = bench.frame(vec![press(false)]);
+
+            assert_eq!(edits.turn, Some(!is_on));
+            assert!(!edits.window_changed && !edits.graph_changed);
+            assert_eq!(bench.document.vizlet, before);
+            assert_eq!(bench.frame(Vec::new()).turn, None, "asked for once");
+        }
+    }
+
+    #[test]
+    fn on_off_is_first_in_the_row_and_all_six_fit_the_narrowest_vizlet_node() {
+        let (mut bench, _) = one_of_each_kind();
+        look_at(&mut bench, Source::Vizlet);
+        let at = right_edge(bench.frame_rect(Source::Vizlet));
+        bench.drag(at, at - vec2(700.0, 0.0));
+        for _ in 0..3 {
+            bench.frame(Vec::new());
+        }
+        let node = bench.frame_rect(Source::Vizlet);
+        let mut before = bench.on_off_rect();
+        let margin = before.left() - node.left();
+        for switch in window_controls::Switch::ALL {
+            let rect = bench.switch_rect(switch);
+            assert!(rect.left() > before.right(), "{switch:?}");
+            assert!((rect.center().y - before.center().y).abs() < 0.1);
+            assert!((rect.size() - before.size()).length() < 0.1);
+            before = rect;
+        }
+        let right = node.right() - before.right();
+        assert!(right >= 6.0, "{right} right of the last, {margin} left");
     }
 
     #[test]

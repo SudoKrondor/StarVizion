@@ -202,7 +202,7 @@ The landing page, in three equal columns: Vizlets, HoloFrames, Library.
 
 A click selects a card, and EDITOR then opens that Vizlet. A double-click opens it at once. Dragging a card onto a HoloFrame puts the Vizlet in it. The card has no pencil, no tags and no word about a missing device: a double-click opens it, and Problems lists devices.
 
-Which Vizlets are on is in the database, and they come back on at the next start. A Vizlet set to open when StarVizion starts (a switch on the Vizlet node) opens at every start (*D49*). A new Vizlet is switched on when it is made; a duplicate is not.
+Which Vizlets are on is in the database, and they come back on at the next start. A Vizlet set to open when StarVizion starts (a switch on the Vizlet node) opens at every start (*D49*). The first round button on the Vizlet node, **On/Off**, opens and closes the window too, without leaving the graph ([D116](DECISIONS.md#d116-the-vizlet-node-has-an-onoff-button)). A new Vizlet is switched on when it is made; a duplicate is not.
 
 ### HoloFrames (middle)
 

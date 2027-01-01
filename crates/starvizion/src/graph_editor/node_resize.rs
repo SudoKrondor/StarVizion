@@ -48,7 +48,7 @@ pub(super) fn smallest_width(kind: Kind, folded: bool) -> f32 {
         Kind::Glia => 272.0,
         Kind::Device => 240.0,
         Kind::Plugin => 250.0,
-        Kind::Vizlet => 170.0,
+        Kind::Vizlet => 182.0,
         Kind::Cortex => 200.0,
     }
 }

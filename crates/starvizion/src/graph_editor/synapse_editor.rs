@@ -294,6 +294,8 @@ impl SynapseEditor {
             body_width: 0.0,
             rows_height: None,
             window: &mut document.vizlet.window,
+            // WHY: only the Vizlet node reads it, which is not drawn here.
+            is_on: false,
             canvas: None,
             wire_starts: Vec::new(),
             over_frames: Vec::new(),
