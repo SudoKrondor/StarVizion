@@ -116,8 +116,8 @@ pub fn state_words(is_on: bool, is_hidden: bool) -> (&'static str, Color32) {
     }
 }
 
-/// A word in the top left corner of the picture.
-pub fn paint_badge(ui: &Ui, poster: Rect, text: &str, colour: Color32, back: Color32) {
+/// A word in the top left corner of the picture. Returns where it is.
+pub fn paint_badge(ui: &Ui, poster: Rect, text: &str, colour: Color32, back: Color32) -> Rect {
     let font = FontId::proportional(10.0);
     let painter = ui.painter();
     let text = painter.layout_no_wrap(text.to_owned(), font, colour);
@@ -126,6 +126,7 @@ pub fn paint_badge(ui: &Ui, poster: Rect, text: &str, colour: Color32, back: Col
     let behind = Rect::from_min_size(at, text.size() + 2.0 * padding);
     painter.rect_filled(behind, 3.0, back);
     painter.galley(at + padding, text, colour);
+    behind
 }
 
 /// Where the round button in the bottom right corner of the picture is.

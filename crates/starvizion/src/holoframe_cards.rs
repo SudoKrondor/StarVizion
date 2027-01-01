@@ -2,12 +2,16 @@
 //! and a wide card for each, with the Vizlets in it as chips. A Vizlet card (`library_view.rs`) dropped on a
 //! card goes into that HoloFrame, and one dropped on the button into a new one.
 
+use std::sync::Arc;
+
 use eframe::egui::{
     self, Align, FontId, Id, Rect, Sense, StrokeKind, TextStyle, Ui, UiBuilder, Vec2,
     text::{LayoutJob, TextWrapping},
     vec2,
 };
-use starvizion_model::{GraphPosition, HoloFrame, HoloFrameId, HoloFrameNode, Library, VizletId};
+use starvizion_model::{
+    GraphPosition, HoloFrame, HoloFrameId, HoloFrameNode, Library, PluginState, ShowWhen, VizletId,
+};
 
 use crate::card::{self, GAP, INSET, RADIUS, Renaming};
 use crate::theme::{self, POSTER};
@@ -29,6 +33,16 @@ pub enum HoloFrameAction {
     /// Put this Vizlet in, with its node at this place in the HoloFrame Editor, or under the others.
     PutIn(HoloFrameId, VizletId, Option<GraphPosition>),
     TakeOut(HoloFrameId, VizletId),
+    /// Put the plugin with this id in, with its node at this place or under the others, and tick this state of it.
+    PutPluginIn(
+        HoloFrameId,
+        String,
+        Option<PluginState>,
+        Option<GraphPosition>,
+    ),
+    TakePluginOut(HoloFrameId, String),
+    /// Change its show/hide trigger to this.
+    SetShowWhen(HoloFrameId, ShowWhen),
     /// Move this node in the HoloFrame Editor.
     Move(HoloFrameId, HoloFrameNode, GraphPosition),
     /// Open it in the HoloFrame Editor.
@@ -266,7 +280,7 @@ fn switches_width(state: HoloFrameState) -> f32 {
     match state {
         HoloFrameState::Off => SWITCH,
         HoloFrameState::Shown => SWITCH + INSET + HIDE.x,
-        HoloFrameState::Hidden => SWITCH_HIDDEN + INSET + HIDE.x,
+        HoloFrameState::Hidden | HoloFrameState::HiddenByTrigger => SWITCH_HIDDEN + INSET + HIDE.x,
     }
 }
 
@@ -285,7 +299,7 @@ fn switches_in(
     state: HoloFrameState,
 ) -> Option<HoloFrameAction> {
     let is_on = state != HoloFrameState::Off;
-    let is_hidden = state == HoloFrameState::Hidden;
+    let is_hidden = state.is_hidden();
     let width = if is_hidden { SWITCH_HIDDEN } else { SWITCH };
     let (switch, rest) = rect.split_left_right_at_x(rect.left() + width);
     if switch_button(ui, switch, id, state) {
@@ -309,8 +323,12 @@ fn switches_in(
     // WHY: a card has the colour of a button, which could not be told from its name.
     let visuals = ui.visuals_mut();
     visuals.widgets.inactive.weak_bg_fill = visuals.extreme_bg_color;
-    let button = ui.add_sized(HIDE, egui::Button::new(word));
-    let clicked = button.on_hover_text(hint).clicked();
+    // WHY: the user cannot show what the trigger hides.
+    let can_click = state != HoloFrameState::HiddenByTrigger;
+    let button = ui.add_enabled_ui(can_click, |ui| ui.add_sized(HIDE, egui::Button::new(word)));
+    let why = "Its trigger hides it now. It is set in the HoloFrame Editor.";
+    let button = button.inner.on_hover_text(hint).on_disabled_hover_text(why);
+    let clicked = button.clicked();
     clicked.then_some(HoloFrameAction::Hide(id, !is_hidden))
 }
 
@@ -319,7 +337,7 @@ fn switch_button(ui: &Ui, rect: Rect, id: HoloFrameId, state: HoloFrameState) ->
     // WHY: dark in every theme, as the pictures on the Vizlets' cards are, for the same colours on it.
     ui.painter().rect_filled(rect, 4.0, POSTER.back);
     let is_on = state != HoloFrameState::Off;
-    let (word, colour) = card::state_words(is_on, state == HoloFrameState::Hidden);
+    let (word, colour) = card::state_words(is_on, state.is_hidden());
     let hint = if is_on {
         "Turn off the Vizlets it turned on"
     } else {
@@ -381,11 +399,21 @@ fn chip(ui: &mut Ui, name: &str, id: Id) -> bool {
     button.clicked()
 }
 
-/// Outlines `rect` while a Vizlet it `takes` is dragged, thicker under the pointer. Returns the Vizlet once it is
-/// dropped there.
+/// As [`dropped`], for one of the user's Vizlets.
 pub fn dropped_on(ui: &Ui, rect: Rect, takes: impl Fn(VizletId) -> bool) -> Option<VizletId> {
-    let dragged = egui::DragAndDrop::payload::<DraggedVizlet>(ui.ctx())?;
-    if !takes(dragged.id) {
+    let vizlet = dropped(ui, rect, |vizlet: &DraggedVizlet| takes(vizlet.id))?;
+    Some(vizlet.id)
+}
+
+/// Outlines `rect` while something it `takes` is dragged, thicker under the pointer. Returns that once it is dropped
+/// there.
+pub fn dropped<T: Send + Sync + 'static>(
+    ui: &Ui,
+    rect: Rect,
+    takes: impl Fn(&T) -> bool,
+) -> Option<Arc<T>> {
+    let dragged = egui::DragAndDrop::payload::<T>(ui.ctx())?;
+    if !takes(&dragged) {
         return None;
     }
     let (pointer, released) =
@@ -396,5 +424,5 @@ pub fn dropped_on(ui: &Ui, rect: Rect, takes: impl Fn(VizletId) -> bool) -> Opti
     let line = (if over { 3.0 } else { 1.0 }, theme::palette(ui.ctx()).hot);
     ui.painter()
         .rect_stroke(rect, 6.0, line, StrokeKind::Inside);
-    (over && released).then_some(dragged.id)
+    (over && released).then_some(dragged)
 }

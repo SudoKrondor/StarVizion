@@ -67,8 +67,8 @@ struct Card<'a> {
     id: VizletId,
     name: &'a str,
     on: bool,
-    /// It is on and hidden.
-    hidden: bool,
+    /// What hides it, while it is on and hidden.
+    hidden: Option<String>,
     selected: bool,
     picture: Option<TextureHandle>,
 }
@@ -207,7 +207,7 @@ impl LibraryView {
                                 id,
                                 name,
                                 on: windows.is_on(id),
-                                hidden: windows.is_hidden(id),
+                                hidden: windows.why_hidden(id, library),
                                 selected: self.selected == Some(id),
                                 picture: picture_of(Shown::Item(id.into())),
                             };
@@ -229,8 +229,8 @@ impl LibraryView {
         let poster = Rect::from_min_size(rect.min, Vec2::splat(CARD));
         let picture = std::slice::from_ref(&card.picture);
         card::paint(ui, rect, poster, picture, card.selected);
-        let (word, colour) = card::state_words(card.on, card.hidden);
-        card::paint_badge(ui, poster, word, colour, POSTER.badge);
+        let (word, colour) = card::state_words(card.on, card.hidden.is_some());
+        let badge = card::paint_badge(ui, poster, word, colour, POSTER.badge);
         let mut action = self.name(ui, library, card, rect.with_min_y(poster.bottom()));
         if response.drag_started() {
             let (id, name) = (card.id, card.name.to_owned());
@@ -242,6 +242,10 @@ impl LibraryView {
         response.on_hover_text(
             "Double-click to open it in the Editor. Drag it onto a HoloFrame to put it in.",
         );
+        if let Some(why) = &card.hidden {
+            let id = Id::unique(("vizlet_hidden", card.id));
+            ui.interact(badge, id, Sense::hover()).on_hover_text(why);
+        }
         if opened {
             self.selected = Some(card.id);
             action = Some(LibraryAction::Open(card.id));

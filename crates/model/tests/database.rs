@@ -13,14 +13,14 @@ use common::{StickDot, TempFolder};
 use rusqlite::Connection;
 use starvizion_model::{
     Anchor, Area, Autosave, BlendMode, Copies, Database, DatabaseError, Delays, DeviceIcon,
-    DeviceIdentity, DeviceNaming, DeviceNode, Endpoint, Engram, GameModeId, Glia, Gradient,
-    GradientKind, GradientOver, Graph, GraphPosition, GraphSize, HoloFrame, HoloFrameNode, Join,
-    KINESIS_PROPERTIES, Kinesis, LIST_PROPERTIES, Length, Library, Local, Look, ModeVisibility,
-    NodeId, NodeKind, OutlineAlign, OutlineStyle, PRESETS, Part, PartCounts, PinId, PluginNode,
-    Port, Preset, Rgba, RowInput, Saved, SavedCortex, SavedKind, SavedPlugin, Section, SignalKind,
-    SignalNaming, Size, Slots, SoundFile, StopAt, SwitchedOn, Synapse, Template, Transition,
-    TransitionKind, TurnedOnBy, Units, ValueType, VizletId, WholeHoloFrame, WholeVizlet,
-    list_options,
+    DeviceIdentity, DeviceNaming, DeviceNode, Endpoint, Engram, Glia, Gradient, GradientKind,
+    GradientOver, Graph, GraphPosition, GraphSize, HoloFrame, HoloFrameNode, Join,
+    KINESIS_PROPERTIES, Kinesis, LIST_PROPERTIES, Length, Library, Local, Look, NodeId, NodeKind,
+    OutlineAlign, OutlineStyle, PRESETS, Part, PartCounts, PinId, PluginNode, PluginState, Port,
+    Preset, Rgba, RowInput, Saved, SavedCortex, SavedKind, SavedPlugin, Section, ShowKind,
+    ShowWhen, SignalKind, SignalNaming, Size, Slots, SoundFile, StopAt, SwitchedOn, Synapse,
+    Template, Transition, TransitionKind, TurnedOnBy, Units, ValueType, VizletId, WholeHoloFrame,
+    WholeVizlet, list_options,
 };
 
 /// Saved only when the Autosave stops.
@@ -89,7 +89,10 @@ fn everything() -> WholeVizlet {
         inverted: true,
     });
     let mut whole = stick.whole();
-    whole.vizlet.visibility = ModeVisibility::HiddenIn(vec![GameModeId("on_foot".to_owned())]);
+    whole.vizlet.show_when = ShowWhen::new(ShowKind::HideWhile);
+    for state in [state("youtube", "connected"), state("elite", "on_foot")] {
+        whole.vizlet.show_when.set(&state, true);
+    }
     let mut library = Library::default();
     library.load(whole.clone());
     let graph = &mut whole.vizlet.graph;
@@ -442,6 +445,7 @@ fn a_deleted_vizlet_stays_deleted_and_leaves_no_part_behind() {
     let id = whole.vizlet.id();
     let mut racing = HoloFrame::new("Racing");
     racing.put_in(id);
+    racing.put_plugin_in("youtube", None);
     change(&folder.database(), |autosave| {
         autosave.vizlet_changed(whole.clone());
         autosave.holoframe_changed(racing.clone());
@@ -473,8 +477,20 @@ fn holoframes_read_back_with_their_vizlets_in_order_and_what_is_on() {
     racing.put_in(first);
     racing.put_in(second);
     let moved = GraphPosition { x: -40.5, y: 300.0 };
-    for node in [HoloFrameNode::HoloFrame, HoloFrameNode::Vizlet(second)] {
-        racing.move_node(node, moved);
+    for plugin in ["elite", "youtube"] {
+        racing.put_plugin_in(plugin, None);
+    }
+    let elite = HoloFrameNode::Plugin("elite".to_owned());
+    for node in [
+        HoloFrameNode::HoloFrame,
+        elite,
+        HoloFrameNode::Vizlet(second),
+    ] {
+        racing.move_node(&node, moved);
+    }
+    racing.show_when.kind = ShowKind::ShowWhile;
+    for state in [state("youtube", "connected"), state("elite", "star_map")] {
+        racing.show_when.set(&state, true);
     }
     let flight = HoloFrame::new("Flight");
     let mut on = on_by_the_user(second);
@@ -496,6 +512,7 @@ fn holoframes_read_back_with_their_vizlets_in_order_and_what_is_on() {
     // Two take each other's names, a Vizlet is saved again, and one goes.
     let (mut racing, mut flight) = (racing, flight);
     std::mem::swap(&mut racing.name, &mut flight.name);
+    racing.take_plugin_out("youtube");
     change(path, |autosave| {
         autosave.holoframe_changed(racing.clone());
         autosave.holoframe_changed(flight.clone());
@@ -622,9 +639,25 @@ fn a_database_from_a_newer_starvizion_is_refused_and_left_as_it_is() {
     assert_eq!(refused, DatabaseError::NewerVersion { app_version });
 }
 
+fn state(plugin: &str, state: &str) -> PluginState {
+    PluginState {
+        plugin: plugin.to_owned(),
+        state: state.to_owned(),
+    }
+}
+
 /// Takes back what the scripts that brought HoloFrames, gave Text its direction and a Synapse its size and place,
 /// and that took the NeuroNodes away, did to the tables.
 const BEFORE_NO_NEURONODES: &str = "
+    DROP TABLE holoframe_plugins;
+    DROP TABLE show_states;
+    CREATE TABLE vizlet_modes (
+        item_id  TEXT    NOT NULL REFERENCES items (id) ON DELETE CASCADE,
+        position INTEGER NOT NULL,
+        mode     TEXT    NOT NULL,
+        PRIMARY KEY (item_id, position)
+    ) STRICT;
+    DELETE FROM upgrades WHERE name = '0044__show_when';
     DROP INDEX items_by_inside;
     ALTER TABLE items DROP COLUMN inside;
     ALTER TABLE items DROP COLUMN name_inside;
@@ -1254,6 +1287,40 @@ fn a_window_of_layout_28_has_no_outline_and_one_switched_on_is_saved() {
 
     whole.vizlet.window.outline = false;
     assert_eq!(read(&path, &whole), whole);
+}
+
+/// Layout 43: there were no show/hide triggers, only game modes, which nothing set. Files exported then have them.
+#[test]
+fn what_is_from_layout_43_is_always_shown_until_it_gets_a_trigger() {
+    let folder = TempFolder::new();
+    let path = folder.database();
+    let mut whole = everything();
+    let mut racing = HoloFrame::new("Racing");
+    racing.put_in(whole.vizlet.id());
+    save(&path, &[&whole]);
+    change(&path, |autosave| autosave.holoframe_changed(racing.clone()));
+    let connection = Connection::open(&path).unwrap();
+    connection
+        .execute_batch(
+            "DROP TABLE holoframe_plugins;
+             DROP TABLE show_states;
+             ALTER TABLE holoframes DROP COLUMN visibility;
+             CREATE TABLE vizlet_modes (
+                 item_id  TEXT    NOT NULL REFERENCES items (id) ON DELETE CASCADE,
+                 position INTEGER NOT NULL,
+                 mode     TEXT    NOT NULL,
+                 PRIMARY KEY (item_id, position)
+             ) STRICT;
+             INSERT INTO vizlet_modes SELECT id, 0, 'on_foot' FROM items WHERE kind = 'vizlet';
+             DELETE FROM upgrades WHERE name = '0044__show_when';",
+        )
+        .unwrap();
+    drop(connection);
+
+    whole.vizlet.show_when = ShowWhen::new(ShowKind::Always);
+    assert_eq!(read(&path, &whole), whole);
+    let database = Database::open(&path).unwrap();
+    assert_eq!(database.holoframes().unwrap(), [racing]);
 }
 
 /// Layout 42: a Vizlet could not be hidden, so one there was before gets what a new one has.
@@ -2194,7 +2261,7 @@ fn holoframe_of(name: &str, whole: &WholeVizlet) -> Saved {
     let vizlets = [(); 2].map(|()| whole.copy(&whole.vizlet.name));
     let mut holoframe = HoloFrame::new(name);
     let at = |x| GraphPosition { x, y: -7.5 };
-    holoframe.move_node(HoloFrameNode::HoloFrame, at(1.0));
+    holoframe.move_node(&HoloFrameNode::HoloFrame, at(1.0));
     for (x, vizlet) in [400.0, 300.0].into_iter().zip(&vizlets) {
         holoframe.put_in_at(vizlet.vizlet.id(), at(x));
     }

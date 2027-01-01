@@ -28,7 +28,7 @@ use crate::{example_picture, synapse_rows};
 
 /// Which set of templates this is. Raise it with every change to one of them: only then are those in a database
 /// that has an older set replaced.
-pub const NUMBER: u32 = 10;
+pub const NUMBER: u32 = 11;
 
 /// A Vizlet that comes with StarVizion.
 #[derive(Debug, Clone)]
@@ -960,7 +960,7 @@ mod tests {
         });
         assert_eq!(
             (NUMBER, format!("{fingerprint:x}")),
-            (10, "a452f1d368d9b56f".to_owned()),
+            (11, "c7d0d3bfc504ac25".to_owned()),
             "The templates, or what they are made of, changed. Raise NUMBER so they are replaced, and put both here"
         );
     }

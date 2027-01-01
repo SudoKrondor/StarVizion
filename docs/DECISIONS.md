@@ -66,7 +66,7 @@ Actions.
 *Krondor, 2026-11-22.*
 
 StarVizion is not specific to Elite Dangerous. It is hardware visual feedback for any game. StarVizion itself knows
-no game: game data, and the game modes that drive mode-based visibility and HoloFrame switching, come only from
+no game: game data, and the game modes that show and hide Vizlets and HoloFrames, come only from
 providers and plugins. The first release ships Elite Dangerous mode detection through the bundled Elite Intel plugin.
 *Changed by [D113](#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them) (Krondor and Alan, 2026-12-31): the plugins that send it come after the refactoring, a small one for Elite Dangerous among them.*
 Other developers can write Vizlets and providers for other games against `starvizion-provider-api`.
@@ -529,7 +529,7 @@ after 0.01. D9 (formats change freely before 1.0) still holds; the version numbe
   the palette is kept in `settings.json`, outside the database ([D77](#d77-everything-the-user-makes-is-in-one-database)),
   and the wheel is our own drawing, as egui has none (Krondor, 2026-12-26). The rest is in
   [UI Layout — Colour Picker](ui-layout.md#colour-picker).*
-- **Game modes** are stored as opaque ids from the provider. The per-Vizlet mode list Alan wants is in
+- **Game modes** are stored as opaque ids from the provider, since 2026-12-31 as any other state of a plugin ([D113](#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them)). The per-Vizlet mode list Alan wants is in
   [UI Layout — Elite Dangerous Modes](ui-layout.md#elite-dangerous-modes-v1-via-the-elite-intel-plugin).
 - **Colour and text Synapse inputs** default to white and empty text.
 - **Layer order** is an ordered list of NeuroNode ids, first = top (frontmost). A hand-edited, broken file is the
@@ -4117,7 +4117,7 @@ In code: `crates/starvizion/src/axis_receptor.rs` and `crates/starvizion/src/gra
 
 ## D113. A HoloFrame turns its Vizlets on and off, and shows and hides them
 
-*Krondor and Alan, 2026-12-31 ([the main points of their discussion](decisions/HoloFrames-2026-12-31.md)). HoloFrames are Refactor slice 31, in five parts. Four are built (2026-12-31): 31a, making, filling, turning on and off, and deleting them, 31b, the HoloFrame Editor, 31c, HoloFrames in the Library, and 31d, hiding a Vizlet that is ON, by hand. The fifth, 31e, is the show/hide triggers. The words and the rules for triggers were made exact by Krondor the same day, at the start of 31b.*
+*Krondor and Alan, 2026-12-31 ([the main points of their discussion](decisions/HoloFrames-2026-12-31.md)). HoloFrames are Refactor slice 31, in five parts, all built (2026-12-31): 31a, making, filling, turning on and off, and deleting them, 31b, the HoloFrame Editor, 31c, HoloFrames in the Library, 31d, hiding a Vizlet that is ON, by hand, and 31e, the show/hide triggers. The words and the rules for triggers were made exact by Krondor the same day, at the start of 31b.*
 
 **The words, which are never mixed up** (Krondor, 2026-12-31)
 
@@ -4132,12 +4132,12 @@ In code: `crates/starvizion/src/axis_receptor.rs` and `crates/starvizion/src/gra
 | **What it is** | A moment: a raid, a Super Chat, bits | A state that lasts: on the Star Map, in the SRV |
 | **What it does** | Plays an animation once, and not again until the next event | Shows or hides the whole Vizlet, with its fade or motion |
 | **Where it is set** | Inside the Vizlet, on its Synapses | On the Vizlet itself, or on a HoloFrame |
-| **Built** | Slice 43 ([D104](#d104-triggers-sound-and-a-plugin-that-reacts-to-an-event)) | Not yet: slice 31e |
+| **Built** | Slice 43 ([D104](#d104-triggers-sound-and-a-plugin-that-reacts-to-an-event)) | Slice 31e, below |
 
 - **A HoloFrame takes only show/hide triggers,** and never touches the event triggers in its Vizlets.
 - **Both have to agree.** A Vizlet with a show/hide trigger of its own that is also in HoloFrames is shown when its own says "show" and at least one HoloFrame that is ON says "show". A HoloFrame without a trigger always says "show", and one that is OFF has no say. A Vizlet without a trigger of its own always says "show".
 - **An event while the Vizlet is hidden plays unseen and unheard,** and is not played again when the Vizlet is shown. A Vizlet for raids is ON and shown all the time, and draws nothing between raids.
-- **Showing and hiding, and their animation, are the Vizlet's own settings,** not those of its Synapses, as a Vizlet can have any number of Synapses. A Vizlet's own show/hide trigger can come from any plugin in it, not only from a game.
+- **Showing and hiding, and their animation, are the Vizlet's own settings,** not those of its Synapses, as a Vizlet can have any number of Synapses. A Vizlet's own show/hide trigger can come from any plugin, not only from a game. *Widened in 31e (Krondor, 2026-12-31): the plugin does not have to be on the Vizlet's graph.*
 
 **Decided: HoloFrames**
 
@@ -4156,7 +4156,10 @@ In code: `crates/starvizion/src/axis_receptor.rs` and `crates/starvizion/src/gra
 - **It can be animated,** with a fade in and out or with motion. The animation is a property of the Vizlet. A HoloFrame only changes the Vizlet's state and runs no animation.
 - **Every Vizlet window has a title of its own,** as OBS and Desktop+ find a window by its title.
 
-**After the refactoring, in the near future:** the plugins that send the state. Elite Intel and FrameShift Command will have it, and there is to be a small Elite Dangerous plugin that sends only that, so that nobody needs either of them for it.
+**After the refactoring, in the near future:** the plugins that send the state. Elite Intel and FrameShift Command will have it, and there is to be a small Elite Dangerous plugin that sends only that, so that nobody needs either of them for it. Krondor, 2026-12-31, on the first two:
+
+- **The Elite Dangerous plugin** is the real test of show/hide triggers. It asks for the journal directory, follows the game's state and sends it. The logic exists, in Java, in Elite Intel, which hides its HUD by it.
+- **Elite Intel is another plugin,** later. It could get the same state, but that needs changes to Elite Intel 2.1, to the protocol for its HUD cards.
 
 **Replaces**
 
@@ -4226,6 +4229,19 @@ In code: `crates/starvizion/src/axis_receptor.rs` and `crates/starvizion/src/gra
 - **Turning ON and OFF is not animated:** the window opens or closes at once. One that is turned on while its HoloFrame is hidden is hidden from the start.
 - **A hidden window draws nothing** until it is shown again. The Vizlet itself goes on running, so it shows what is true then.
 - **Names of Vizlets,** as each is the title of a window: "Throttle" and "throttle" are the same name, and "StarVizion" is refused. A new, copied or imported Vizlet gets a number. Two that differ only in capitals already stay as they are until one is renamed. Nothing else that has a name has these rules.
+
+**How show/hide triggers are built** (slice 31e; Krondor approved the picks, 2026-12-31)
+
+- **What can be a trigger:** every on/off item of a plugin that lasts. Nothing in `starvizion-provider-api` had to change for it. Today that is only **Connected**, of YouTube and of Twitch. An event, such as a raid, is not offered.
+- **Always, Show while or Hide while,** with a tick box for each state. With several ticked, any one of them being on is enough. A HoloFrame has only Show while and Hide while: without a plugin in it, it has no trigger.
+- **On a Vizlet** it is "When to show" in the Vizlet Window tab, with the states of all plugins.
+- **On a HoloFrame** it is in the HoloFrame Editor. The left pane lists the plugins that have such a state, above the Vizlets. A plugin's node goes left of the HoloFrame's, with its states to tick. If it has only one, that is ticked at once. Show while and Hide while are on the HoloFrame's own node. It starts with Hide while.
+- **Hide always wins.** A HoloFrame the user hides stays hidden until they click Show. Then it follows its trigger again.
+- **The user cannot show what a trigger hides:** the HoloFrame's button is then a grey Show, and hovering over it says why. Hovering over "ON, hidden" on a Vizlet's card names what hides it.
+- **A change counts once it has lasted a quarter of a second,** the same for every trigger, so that nothing flickers. There is no setting for it. What is turned ON while it is to be hidden is hidden from the start.
+- **Without a signal it is shown:** with nothing ticked, without the plugin, or while the plugin says nothing. "Not connected" is a signal: Show while Connected hides until it is connected.
+- **Undo** covers changing a trigger, not the hiding and showing it does.
+- **It is saved** with the Vizlet and the HoloFrame, also in the Library, in files and in backups, by the plugin's id and the item's id. A state StarVizion does not have stays ticked, is listed by its ids, does nothing, and can be unticked **(ours)**.
 
 **The five points that were open are settled:** what the HoloFrame Editor looks like and which trigger wins, in 31b; sounds, motions, and hiding by hand, in 31d.
 

@@ -18,14 +18,14 @@ use crate::replacement::{FormerDevice, OldSignal, OldSignalId, Replacement, Repl
 use crate::synapse::{Copies, PinId};
 use crate::{
     Anchor, Area, Audio, CUSTOM_PRESET, CaptureBackground, Coordinate, Custom, DeviceIdentity,
-    DeviceNode, Endpoint, Engram, EngramId, GameModeId, Glia, GliaId, Gradient, GradientStop,
-    Graph, GraphPosition, GraphSize, Grid, HoloFrame, HoloFrameId, HoloFrameNode, ItemId, Join,
-    Kinesis, KinesisId, Length, Library, Line, Local, Look, ModeVisibility, Node, NodeKind, Part,
-    PartCounts, Path, PluginNode, Point, Port, Rgba, RowInput, Saved, SavedCortex, SavedKind,
-    SavedPlugin, SavedSummary, Setting, SettingValue, Shape, SignalKind, SignalNaming, Size,
-    SizeLock, Slots, SoundFile, SwitchedOn, Synapse, SynapseId, TemplateSummary, Text, Transition,
-    TurnedOnBy, ValueInput, Vizlet, VizletId, VizletSummary, WholeCortex, WholeHoloFrame,
-    WholeVizlet, WindowPosition, WindowSettings, WindowSize, Wire,
+    DeviceNode, Endpoint, Engram, EngramId, Glia, GliaId, Gradient, GradientStop, Graph,
+    GraphPosition, GraphSize, Grid, HoloFrame, HoloFrameId, HoloFrameNode, ItemId, Join, Kinesis,
+    KinesisId, Length, Library, Line, Local, Look, Node, NodeKind, Part, PartCounts, Path,
+    PluginNode, PluginState, Point, Port, Rgba, RowInput, Saved, SavedCortex, SavedKind,
+    SavedPlugin, SavedSummary, Setting, SettingValue, Shape, ShowKind, ShowWhen, SignalKind,
+    SignalNaming, Size, SizeLock, Slots, SoundFile, SwitchedOn, Synapse, SynapseId,
+    TemplateSummary, Text, Transition, TurnedOnBy, ValueInput, Vizlet, VizletId, VizletSummary,
+    WholeCortex, WholeHoloFrame, WholeVizlet, WindowPosition, WindowSettings, WindowSize, Wire,
 };
 
 pub(super) fn summaries(connection: &Connection) -> Result<Vec<VizletSummary>, RowError> {
@@ -52,14 +52,24 @@ pub(super) fn holoframes(connection: &Connection) -> Result<Vec<HoloFrame>, RowE
 /// One HoloFrame: the user's, one in the User Library, or a template.
 pub(super) fn holoframe(connection: &Connection, id: HoloFrameId) -> Result<HoloFrame, RowError> {
     let item = &id.to_string();
-    let query = "SELECT name, x, y FROM items JOIN holoframes ON item_id = id WHERE id = ?1";
+    let states = show_states(connection, item)?;
+    let query =
+        "SELECT name, x, y, visibility FROM items JOIN holoframes ON item_id = id WHERE id = ?1";
     let mut holoframe = one(connection, query, [item], |row| {
         let name: String = row.get(0)?;
         let mut holoframe = HoloFrame::new(&name);
-        holoframe.move_node(HoloFrameNode::HoloFrame, position(row, 1)?);
+        holoframe.move_node(&HoloFrameNode::HoloFrame, position(row, 1)?);
+        holoframe.show_when = show_when(word(row, 3)?, &states);
         Ok(holoframe)
     })?;
     holoframe.id = id;
+    let query = "SELECT plugin, x, y FROM holoframe_plugins WHERE item_id = ?1 ORDER BY position";
+    let plugins = list(connection, query, [item], |row| {
+        Ok((row.get::<_, String>(0)?, position(row, 1)?))
+    })?;
+    for (plugin, place) in plugins {
+        holoframe.put_plugin_in(&plugin, Some(place));
+    }
     let query = "SELECT vizlet, x, y FROM holoframe_vizlets WHERE item_id = ?1 ORDER BY position";
     let vizlets = list(connection, query, [item], |row| {
         Ok((VizletId(uuid(row, 0)?), position(row, 1)?))
@@ -408,12 +418,7 @@ fn vizlet_row(connection: &Connection, id: VizletId, item: &str) -> Result<Vizle
         [item],
         |row| Ok(row.get(0)?),
     )?;
-    let modes = list(
-        connection,
-        "SELECT mode FROM vizlet_modes WHERE item_id = ?1 ORDER BY position",
-        [item],
-        |row| Ok(GameModeId(row.get(0)?)),
-    )?;
+    let states = show_states(connection, item)?;
     let window = window(connection, item)?;
     one(
         connection,
@@ -423,7 +428,6 @@ fn vizlet_row(connection: &Connection, id: VizletId, item: &str) -> Result<Vizle
         [item],
         |row| {
             let created: String = row.get(1)?;
-            let visibility: String = row.get(3)?;
             Ok(Vizlet {
                 id,
                 name: row.get(0)?,
@@ -433,12 +437,7 @@ fn vizlet_row(connection: &Connection, id: VizletId, item: &str) -> Result<Vizle
                     .parse::<Timestamp>()
                     .map_err(|error| RowError::Invalid(error.to_string()))?,
                 window,
-                visibility: match visibility.as_str() {
-                    "always" => ModeVisibility::Always,
-                    "visible_in" => ModeVisibility::VisibleIn(modes),
-                    "hidden_in" => ModeVisibility::HiddenIn(modes),
-                    other => return Err(unknown_word(other)),
-                },
+                show_when: show_when(word(row, 3)?, &states),
                 graph: Graph {
                     vizlet_node_position: position(row, 4)?,
                     vizlet_node_size: GraphSize {
@@ -451,6 +450,25 @@ fn vizlet_row(connection: &Connection, id: VizletId, item: &str) -> Result<Vizle
             })
         },
     )
+}
+
+/// The states a Vizlet or a HoloFrame is shown or hidden by.
+fn show_states(connection: &Connection, item: &str) -> Result<Vec<PluginState>, RowError> {
+    let query = "SELECT plugin, state FROM show_states WHERE item_id = ?1 ORDER BY position";
+    list(connection, query, [item], |row| {
+        Ok(PluginState {
+            plugin: row.get(0)?,
+            state: row.get(1)?,
+        })
+    })
+}
+
+fn show_when(kind: ShowKind, states: &[PluginState]) -> ShowWhen {
+    let mut when = ShowWhen::new(kind);
+    for state in states {
+        when.set(state, true);
+    }
+    when
 }
 
 fn window(connection: &Connection, item: &str) -> Result<WindowSettings, RowError> {

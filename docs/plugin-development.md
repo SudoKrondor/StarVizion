@@ -35,9 +35,12 @@ plugin:
   Krondor have talked about how Elite Intel sends its data ([Plugin-Answers-2026-12-26.md](decisions/Plugin-Answers-2026-12-26.md)).
   Until then it is only added to. In a formula an item's name is the plugin's name, then the item's id, as one word:
   `YouTubeChatAuthor`.
-- **Game modes:** the modes the plugin can detect for its game (on foot, in a ship, docked) and the current one.
-  They show and hide Vizlets and [HoloFrames](holoframes-and-persistence.md#holoframes), and never turn them on or off
-  ([Mode-Based Visibility](ui-layout.md#mode-based-visibility), [D113](DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them)). *Not in the API yet.*
+- **Game modes and other lasting states:** what the plugin can detect for its game (on foot, in a ship, docked), each as an
+  item of its description that is on or off (`ValueType::OnOff` with `Behaviour::Value`), such as YouTube's Connected. The user
+  picks those that show and hide a Vizlet or a [HoloFrame](holoframes-and-persistence.md#holoframes). They never turn one on or off
+  ([Showing and Hiding by a State](ui-layout.md#showing-and-hiding-by-a-state), [D113](DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them)). *Since 2026-12-31
+  (Refactor slice 31e).* Give no value while the state is not known: then nothing is hidden by it. An item's id is saved with
+  the user's Vizlets, so it stays the same in later versions.
 - **Cards:** declarative content (text, gauges, lists, images) that StarVizion draws inside a Vizlet. Use a card
   when the content does not fit a handful of fields, such as a route list or a mission board.
 - **Vizlet templates:** ready-made Vizlets that appear in the Template Library ([D23](DECISIONS.md#d23-template-library-and-user-library-ship-in-the-first-release-cortexunit-is-dropped)), so a pilot gets something useful from

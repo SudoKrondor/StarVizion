@@ -2,7 +2,7 @@
 
 ## HoloFrames
 
-*Written anew 2026-12-31 after Krondor and Alan's discussion ([D113](DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them)), which also lists what is open and what is our reading. **Built so far** (Refactor slice 31a, 2026-12-31): making, filling, renaming, deleting and turning on and off, the HoloFrame Editor (31b, the same day), and HoloFrames in the Library, in files and out of a backup (31c, the same day), and hiding and showing one by hand (31d, the same day). Not built yet: the show/hide triggers (31e).*
+*Written anew 2026-12-31 after Krondor and Alan's discussion ([D113](DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them)), which also lists what is open and what is our reading. **Built so far** (Refactor slice 31a, 2026-12-31): making, filling, renaming, deleting and turning on and off, the HoloFrame Editor (31b, the same day), and HoloFrames in the Library, in files and out of a backup (31c, the same day), hiding and showing one by hand (31d, the same day), and the show/hide triggers (31e, the same day).*
 
 A **HoloFrame** is a named group of Vizlets that are turned on and off, and shown and hidden, together. These words are used throughout, and never for each other:
 
@@ -12,7 +12,7 @@ A **HoloFrame** is a named group of Vizlets that are turned on and off, and show
 | **ON, shown** | Shows the Vizlet | The drawing | The HoloFrame's Hide button, or a show/hide trigger |
 | **ON, hidden** | In the same place and size, but completely transparent, and the mouse goes through it | An empty panel, still captured | The HoloFrame's Show button, or a show/hide trigger |
 
-**What it holds:** which Vizlets are in it, where their nodes are in its editor, and its show/hide trigger. The Vizlets stay on their own: a HoloFrame does not control their position, size, kind of window or anything else in them. Each remembers its own position.
+**What it holds:** which Vizlets and plugins are in it, where their nodes are in its editor, and its show/hide trigger. The Vizlets stay on their own: a HoloFrame does not control their position, size, kind of window or anything else in them. Each remembers its own position.
 
 **On and off:** the user starts a HoloFrame much as a Vizlet. That turns on every Vizlet in it, whatever each one's own settings say. Turning the HoloFrame off turns the Vizlets it started OFF, not hidden. One that was on before stays on, and one that is in another HoloFrame that is on stays on until the last of them is off.
 
@@ -20,7 +20,7 @@ A **HoloFrame** is a named group of Vizlets that are turned on and off, and show
 - A Vizlet put into a HoloFrame that is on goes on at once. One taken out stays on, as if the user had turned it on, so that OBS does not lose its window.
 - HoloFrames that were on when StarVizion closed are on at the next start.
 
-**Shown and hidden:** while a HoloFrame is on, its **Hide** button hides its Vizlets, and **Show** shows them again. That is not saved: turned on, also after a restart, it is shown. Later, from 31e, a state from a plugin can hide its Vizlets and show them again, for example hide them while the user is on the star map. How a Vizlet does that is its own affair: see [Showing and hiding](ui-layout.md#showing-and-hiding-never-closes-a-window). The HoloFrame only sets the state. Without a signal its Vizlets are shown **(ours)**.
+**Shown and hidden:** while a HoloFrame is on, its **Hide** button hides its Vizlets, and **Show** shows them again. That is not saved: turned on, also after a restart, it is shown. A state from a plugin can hide its Vizlets and show them again too, for example hide them while the user is on the star map. One the user hid stays hidden until they click Show, whatever the state is. While a state hides it, Show is grey. How a Vizlet does that is its own affair: see [Showing and hiding](ui-layout.md#showing-and-hiding-never-closes-a-window). The HoloFrame only sets the state. Without a signal its Vizlets are shown **(ours)**.
 
 **Several at once:** any number of HoloFrames can be on, and none depends on another. Each follows its own trigger.
 
@@ -28,7 +28,7 @@ A **HoloFrame** is a named group of Vizlets that are turned on and off, and show
 
 **A Vizlet in several HoloFrames** stays shown until all of them signal it to hide. While one says "show", it is shown. A HoloFrame without a trigger says "show" unless the user hides it, and one that is off has no say. If the Vizlet has a show/hide trigger of its own, that has to say "show" too.
 
-**The HoloFrame Editor:** a HoloFrame has an editor of its own, similar to the Vizlet Editor. The only things in it are its Vizlets and, from 31e, the plugins that have show/hide triggers. That is where its trigger will be set ([UI Layout](ui-layout.md#the-holoframe-editor)).
+**The HoloFrame Editor:** a HoloFrame has an editor of its own, similar to the Vizlet Editor. The only things in it are its Vizlets and the plugins that have a lasting state. That is where its trigger is set ([UI Layout](ui-layout.md#the-holoframe-editor)).
 
 **In the Library:** a HoloFrame is there as Vizlets are ([UI Layout](ui-layout.md#library-view)). A saved one has its own copies of its Vizlets, so nothing done to the user's Vizlets changes it. Using it makes a new HoloFrame and new Vizlets each time. If one of its Vizlets cannot be read, it is not saved, and the message names that Vizlet.
 
@@ -38,7 +38,7 @@ A **HoloFrame** is a named group of Vizlets that are turned on and off, and show
 
 **Storage:** in [the database](#the-database-05), not in files.
 
-**The state comes from a plugin,** as StarVizion knows no game (D7). Elite Intel and FrameShift Command will have it, and a small Elite Dangerous plugin will send only that, so that neither is needed for it. These plugins come soon after the refactoring and are not part of it.
+**The state comes from a plugin,** as StarVizion knows no game (D7). Elite Intel and FrameShift Command will have it, and a small Elite Dangerous plugin will send only that, so that neither is needed for it. These plugins come soon after the refactoring and are not part of it. Until then YouTube's and Twitch's Connected is the only such state.
 
 ## The Database (0.5)
 

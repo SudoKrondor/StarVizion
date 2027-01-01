@@ -1,6 +1,7 @@
 //! The HoloFrame Editor (`docs/ui-layout.md`, The HoloFrame Editor; D113): a tab with a graph of one HoloFrame.
-//! Its own node is joined by a line to each Vizlet in it, and the left pane lists the Vizlets to put in. To be on
-//! the graph is to be in the HoloFrame, so no Vizlet is loose there, and the lines have no pieces to pull at.
+//! Its own node is joined by a line to each Vizlet in it, on its right, and to each plugin whose states show and hide
+//! them, on its left. The left pane (`holoframe_pane.rs`) lists what can be put in. To be on the graph is to be in
+//! the HoloFrame, so nothing is loose there, and the lines have no pieces to pull at.
 
 use std::collections::HashMap;
 
@@ -14,15 +15,20 @@ use eframe::egui::{
 };
 use egui_snarl::ui::{BackgroundPattern, PinInfo, SnarlPin, SnarlStyle, SnarlViewer, SnarlWidget};
 use egui_snarl::{InPin, NodeId as SnarlId, OutPin, Snarl};
-use starvizion_model::{GraphPosition, HoloFrame, HoloFrameId, HoloFrameNode, Library, VizletId};
+use starvizion_model::{
+    GraphPosition, HoloFrame, HoloFrameId, HoloFrameNode, Library, ShowKind, ShowWhen, VizletId,
+};
 
 use super::graph_place::{self, GraphView, Place};
+use super::holoframe_pane::DraggedPlugin;
 use super::selection::Click;
 use crate::card::{self, CARD, Renaming};
 use crate::card_pictures::{PictureOf, Shown};
 use crate::graph_view::Tint;
-use crate::holoframe_cards::{self, DraggedVizlet, HoloFrameAction};
+use crate::holoframe_cards::{self, HoloFrameAction};
 use crate::pieces::{self, CLOSE_SIZE};
+use crate::plugins::Plugins;
+use crate::show_when_rows;
 use crate::theme;
 use crate::vizlet_windows::{HoloFrameState, VizletWindows};
 
@@ -34,18 +40,13 @@ const TITLE: f32 = 20.0;
 /// How wide a line is, and the farthest its ends run straight on.
 const LINE: f32 = 2.0;
 const BEND: f32 = 80.0;
-/// A line of the left pane, and the picture on it.
-const ROW: f32 = 48.0;
-const THUMBNAIL: f32 = 40.0;
-/// The room for "+" or "✔" at the end of a line.
-const ROW_END: f32 = 30.0;
 
 /// What the tab of one HoloFrame keeps between frames.
 pub(super) struct HoloFrameEditor {
     snarl: Snarl<HoloFrameNode>,
     view: GraphView,
-    /// The Vizlet that Delete takes out.
-    selected: Option<VizletId>,
+    /// The Vizlet or plugin that Delete takes out.
+    selected: Option<HoloFrameNode>,
     renaming: Option<Renaming<HoloFrameId>>,
     /// Where the nodes were last drawn, in graph space.
     frames: HashMap<HoloFrameNode, Rect>,
@@ -88,7 +89,7 @@ impl HoloFrameEditor {
         &mut self,
         ui: &mut Ui,
         holoframe: &HoloFrame,
-        (library, windows): (&Library, &VizletWindows),
+        (library, plugins, windows): (&Library, Plugins<'_>, &VizletWindows),
         picture_of: &mut PictureOf<'_>,
         focus: bool,
     ) -> Done {
@@ -105,12 +106,13 @@ impl HoloFrameEditor {
         let mut viewer = Viewer {
             holoframe,
             library,
+            plugins,
             state: windows.holoframe(holoframe.id()),
             picture_of,
             view: &mut self.view,
             area,
             hidden_modifiers: Some(hidden_modifiers),
-            selected: self.selected,
+            selected: self.selected.as_ref(),
             renaming: &mut self.renaming,
             frames: &mut self.frames,
             click: click.map(|click| click.at),
@@ -139,11 +141,11 @@ impl HoloFrameEditor {
         let shown: Vec<(SnarlId, HoloFrameNode)> = self
             .snarl
             .nodes_ids_data()
-            .map(|(id, node)| (id, node.value))
+            .map(|(id, node)| (id, node.value.clone()))
             .collect();
-        for &(id, node) in &shown {
-            if !holoframe.nodes().any(|(there, _)| there == node) {
-                self.snarl.remove_node(id);
+        for (id, node) in &shown {
+            if !holoframe.nodes().any(|(there, _)| there == *node) {
+                self.snarl.remove_node(*id);
             }
         }
         for (node, GraphPosition { x, y }) in holoframe.nodes() {
@@ -156,18 +158,20 @@ impl HoloFrameEditor {
                 }
             }
         }
-        let stays = |vizlet: &VizletId| holoframe.has(*vizlet);
-        self.selected = self.selected.filter(stays);
+        let stays = |node: &HoloFrameNode| holoframe.nodes().any(|(there, _)| there == *node);
+        self.selected = self.selected.take().filter(stays);
     }
 
-    /// A click on a Vizlet's node selects it, one anywhere else selects none, and a double-click opens the Vizlet.
+    /// A click on a Vizlet's or a plugin's node selects it, one anywhere else selects none, and a double-click opens
+    /// the Vizlet.
     fn select(&mut self, ui: &Ui, clicked: Option<HoloFrameNode>, done: &mut Done) {
-        let vizlet = match clicked {
+        let node = clicked.filter(|node| *node != HoloFrameNode::HoloFrame);
+        let vizlet = match node {
             Some(HoloFrameNode::Vizlet(vizlet)) => Some(vizlet),
-            Some(HoloFrameNode::HoloFrame) | None => None,
+            _ => None,
         };
-        if self.selected != vizlet {
-            self.selected = vizlet;
+        if self.selected != node {
+            self.selected = node;
             // WHY: the outline is drawn with the nodes, before this.
             ui.ctx().request_repaint();
         }
@@ -205,21 +209,40 @@ impl HoloFrameEditor {
         moves
     }
 
-    /// A Vizlet from the left pane that was let go on the graph.
+    /// A Vizlet or a plugin from the left pane that was let go on the graph.
     fn dropped(&self, ui: &Ui, area: Rect, holoframe: &HoloFrame) -> Option<HoloFrameAction> {
-        let vizlet = holoframe_cards::dropped_on(ui, area, |vizlet| !holoframe.has(vizlet))?;
         let pointer = ui.input(|input| input.pointer.interact_pos())?;
         let Pos2 { x, y } = self.view.to_screen().inverse() * pointer;
         let at = Some(GraphPosition { x, y });
-        Some(HoloFrameAction::PutIn(holoframe.id(), vizlet, at))
+        let id = holoframe.id();
+        if let Some(vizlet) = holoframe_cards::dropped_on(ui, area, |vizlet| !holoframe.has(vizlet))
+        {
+            return Some(HoloFrameAction::PutIn(id, vizlet, at));
+        }
+        let is_new = |plugin: &DraggedPlugin| !holoframe.plugins().any(|id| id == plugin.id);
+        let plugin = holoframe_cards::dropped(ui, area, is_new)?;
+        let (plugin, state) = (plugin.id.clone(), plugin.only_state.clone());
+        Some(HoloFrameAction::PutPluginIn(id, plugin, state, at))
     }
 
     fn delete_key(&self, ui: &Ui, holoframe: &HoloFrame, focus: bool) -> Option<HoloFrameAction> {
-        let vizlet = self.selected.filter(|_| focus)?;
+        let selected = self.selected.as_ref().filter(|_| focus)?;
         let is_typing = ui.memory(|memory| memory.focused().is_some());
         let pressed =
             ui.input(|input| input.key_pressed(Key::Delete) || input.key_pressed(Key::Backspace));
-        (pressed && !is_typing).then(|| HoloFrameAction::TakeOut(holoframe.id(), vizlet))
+        if !pressed || is_typing {
+            return None;
+        }
+        match selected {
+            HoloFrameNode::HoloFrame => None,
+            HoloFrameNode::Plugin(plugin) => {
+                let plugin = plugin.clone();
+                Some(HoloFrameAction::TakePluginOut(holoframe.id(), plugin))
+            }
+            HoloFrameNode::Vizlet(vizlet) => {
+                Some(HoloFrameAction::TakeOut(holoframe.id(), *vizlet))
+            }
+        }
     }
 }
 
@@ -227,6 +250,7 @@ impl HoloFrameEditor {
 struct Viewer<'a, 'p> {
     holoframe: &'a HoloFrame,
     library: &'a Library,
+    plugins: Plugins<'a>,
     state: HoloFrameState,
     picture_of: &'a mut PictureOf<'p>,
     view: &'a mut GraphView,
@@ -234,7 +258,7 @@ struct Viewer<'a, 'p> {
     area: Rect,
     /// Ctrl, Shift and Alt, until egui-snarl has looked for them.
     hidden_modifiers: Option<egui::Modifiers>,
-    selected: Option<VizletId>,
+    selected: Option<&'a HoloFrameNode>,
     renaming: &'a mut Option<Renaming<HoloFrameId>>,
     frames: &'a mut HashMap<HoloFrameNode, Rect>,
     /// Where the graph was clicked, on screen.
@@ -253,11 +277,11 @@ impl Viewer<'_, '_> {
             return;
         };
         let stroke = Stroke::new(LINE, ui.visuals().weak_text_color());
-        let vizlets = self
-            .frames
-            .iter()
-            .filter(|(node, _)| **node != HoloFrameNode::HoloFrame);
-        let lines = vizlets.map(|(_, node)| line(own.right_center(), node.left_center(), stroke));
+        let lines = self.frames.iter().filter_map(|(node, rect)| match node {
+            HoloFrameNode::HoloFrame => None,
+            HoloFrameNode::Plugin(_) => Some(line(rect.right_center(), own.left_center(), stroke)),
+            HoloFrameNode::Vizlet(_) => Some(line(own.right_center(), rect.left_center(), stroke)),
+        });
         painter.set(*place, Shape::Vec(lines.collect()));
     }
 
@@ -283,25 +307,27 @@ impl Viewer<'_, '_> {
         }
     }
 
-    /// A Vizlet's name, and the × that takes it out.
-    fn vizlet_title(&mut self, ui: &mut Ui, vizlet: VizletId) {
-        let name = self.library.vizlet_name(vizlet).unwrap_or("Unnamed");
+    /// The name of a Vizlet or a plugin, and the × with the id `cross_id` that asks for `take_out`.
+    fn title_with_cross(
+        &mut self,
+        ui: &mut Ui,
+        (name, hint): (&str, &str),
+        (cross_id, take_out): (Id, HoloFrameAction),
+    ) {
         let (rect, _) = ui.allocate_exact_size(vec2(CARD, TITLE), Sense::hover());
         let (words, end) = rect.split_left_right_at_x(rect.right() - TITLE);
-        title(ui, words, name, OPENS);
+        title(ui, words, name, hint);
         let cross = Rect::from_center_size(end.center(), Vec2::splat(CLOSE_SIZE));
-        let id = Id::unique(("holoframe_take_out", self.holoframe.id(), vizlet));
         let hint = format!("Take {name} out of this HoloFrame");
-        let button = card::button_over(ui, cross, id, &hint);
+        let button = card::button_over(ui, cross, cross_id, &hint);
         pieces::paint_close(ui.painter(), cross, button.hovered() || button.has_focus());
         if button.clicked() {
-            let id = self.holoframe.id();
-            let take_out = HoloFrameAction::TakeOut(id, vizlet);
             self.done.actions.push(take_out);
         }
     }
 
-    /// ON or OFF with its button, Hide or Show, and how many Vizlets are in it.
+    /// ON or OFF with its button, Hide or Show, how many Vizlets are in it, and how its plugins' states show or hide
+    /// them.
     fn own_body(&mut self, ui: &mut Ui) {
         let asked = holoframe_cards::switches(ui, self.holoframe.id(), self.state);
         self.done.actions.extend(asked);
@@ -310,6 +336,37 @@ impl Viewer<'_, '_> {
             1 => "1 Vizlet".to_owned(),
             several => format!("{several} Vizlets"),
         });
+        if self.holoframe.plugins().next().is_none() {
+            return;
+        }
+        let mut when = self.holoframe.show_when.clone();
+        let kinds = [ShowKind::ShowWhile, ShowKind::HideWhile];
+        show_when_rows::kinds(ui, &mut when.kind, &kinds);
+        if when.states().is_empty() {
+            ui.weak("Tick a state of a plugin");
+        }
+        self.set_when(when);
+    }
+
+    /// The states of a plugin, for the user to tick.
+    fn plugin_body(&mut self, ui: &mut Ui, plugin: &str) {
+        ui.set_width(CARD);
+        let mut when = self.holoframe.show_when.clone();
+        match self.plugins.get(plugin) {
+            Some(plugin) => show_when_rows::states(ui, plugin.description(), &mut when),
+            None => {
+                ui.weak("StarVizion does not have this plugin.");
+            }
+        }
+        show_when_rows::unknown(ui, self.plugins, &mut when, |state| state.plugin == plugin);
+        self.set_when(when);
+    }
+
+    fn set_when(&mut self, when: ShowWhen) {
+        if when != self.holoframe.show_when {
+            let action = HoloFrameAction::SetShowWhen(self.holoframe.id(), when);
+            self.done.actions.push(action);
+        }
     }
 
     fn vizlet_body(&mut self, ui: &mut Ui, vizlet: VizletId) {
@@ -355,6 +412,7 @@ impl SnarlViewer<HoloFrameNode> for Viewer<'_, '_> {
     ) -> egui::Frame {
         default.fill(match snarl[node] {
             HoloFrameNode::HoloFrame => TITLE_BAR,
+            HoloFrameNode::Plugin(_) => super::tint_colour(Tint::Plugin),
             HoloFrameNode::Vizlet(_) => super::tint_colour(Tint::Vizlet),
         })
     }
@@ -367,9 +425,23 @@ impl SnarlViewer<HoloFrameNode> for Viewer<'_, '_> {
         ui: &mut Ui,
         snarl: &mut Snarl<HoloFrameNode>,
     ) {
-        match snarl[node] {
+        let id = self.holoframe.id();
+        match &snarl[node] {
             HoloFrameNode::HoloFrame => self.own_title(ui),
-            HoloFrameNode::Vizlet(vizlet) => self.vizlet_title(ui, vizlet),
+            HoloFrameNode::Plugin(plugin) => {
+                let known = self.plugins.get(plugin);
+                let name = known.map_or(plugin, |known| &known.description().name);
+                let cross = Id::unique(("holoframe_take_plugin_out", id, plugin));
+                let take_out = HoloFrameAction::TakePluginOut(id, plugin.clone());
+                let hint = "Its states show and hide this HoloFrame's Vizlets";
+                self.title_with_cross(ui, (name, hint), (cross, take_out));
+            }
+            HoloFrameNode::Vizlet(vizlet) => {
+                let name = self.library.vizlet_name(*vizlet).unwrap_or("Unnamed");
+                let cross = Id::unique(("holoframe_take_out", id, *vizlet));
+                let take_out = HoloFrameAction::TakeOut(id, *vizlet);
+                self.title_with_cross(ui, (name, OPENS), (cross, take_out));
+            }
         }
     }
 
@@ -412,9 +484,10 @@ impl SnarlViewer<HoloFrameNode> for Viewer<'_, '_> {
         ui: &mut Ui,
         snarl: &mut Snarl<HoloFrameNode>,
     ) {
-        ui.vertical(|ui| match snarl[node] {
+        ui.vertical(|ui| match &snarl[node] {
             HoloFrameNode::HoloFrame => self.own_body(ui),
-            HoloFrameNode::Vizlet(vizlet) => self.vizlet_body(ui, vizlet),
+            HoloFrameNode::Plugin(plugin) => self.plugin_body(ui, plugin),
+            HoloFrameNode::Vizlet(vizlet) => self.vizlet_body(ui, *vizlet),
         });
     }
 
@@ -452,87 +525,17 @@ impl SnarlViewer<HoloFrameNode> for Viewer<'_, '_> {
         ui: &mut Ui,
         snarl: &mut Snarl<HoloFrameNode>,
     ) {
-        let node = snarl[node];
-        self.frames.insert(node, rect);
+        let node = &snarl[node];
+        self.frames.insert(node.clone(), rect);
         let to_graph = self.view.to_screen().inverse();
         if self.click.is_some_and(|at| rect.contains(to_graph * at)) {
-            self.clicked = Some(node);
+            self.clicked = Some(node.clone());
         }
-        if self.selected.map(HoloFrameNode::Vizlet) == Some(node) {
+        if self.selected == Some(node) {
             let line = (2.0, theme::palette(ui.ctx()).selected);
             let outline = rect.expand(2.0);
             ui.painter()
                 .rect_stroke(outline, 6.0, line, StrokeKind::Outside);
         }
     }
-}
-
-/// The left pane: every Vizlet the user has, to be dragged onto the graph or put in with its +.
-pub(super) fn vizlets(
-    ui: &mut Ui,
-    holoframe: &HoloFrame,
-    library: &Library,
-    picture_of: &mut PictureOf<'_>,
-) -> Option<HoloFrameAction> {
-    let vizlets = library.vizlet_names();
-    let mut vizlets: Vec<(&str, VizletId)> = vizlets.map(|(id, name)| (name, id)).collect();
-    if vizlets.is_empty() {
-        ui.weak("No Vizlets yet.");
-        return None;
-    }
-    vizlets.sort_unstable_by_key(|&(name, _)| name);
-    let mut put_in = None;
-    egui::ScrollArea::vertical()
-        .id_salt("holoframe_vizlets")
-        .auto_shrink(false)
-        .show_rows(ui, ROW, vizlets.len(), |ui, rows| {
-            for &(name, id) in &vizlets[rows] {
-                let picture = picture_of(Shown::Item(id.into()));
-                if row(ui, (id, name), holoframe.has(id), picture.as_ref()) {
-                    put_in = Some(HoloFrameAction::PutIn(holoframe.id(), id, None));
-                }
-            }
-        });
-    if let Some(dragged) = egui::DragAndDrop::payload::<DraggedVizlet>(ui.ctx()) {
-        card::paint_dragged(ui.ctx(), &dragged.name);
-    }
-    put_in
-}
-
-/// One Vizlet of the left pane. Returns whether its + was clicked.
-fn row(
-    ui: &mut Ui,
-    (id, name): (VizletId, &str),
-    is_in: bool,
-    picture: Option<&egui::TextureHandle>,
-) -> bool {
-    let size = vec2(ui.available_width(), ROW);
-    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-    // WHY: an id of its own, so a line scrolled out of view while it is dragged stays dragged.
-    let line = ui.interact(rect, Id::unique(("holoframe_vizlet", id)), Sense::drag());
-    let at = pos2(rect.left(), rect.center().y - THUMBNAIL / 2.0);
-    let thumbnail = Rect::from_min_size(at, Vec2::splat(THUMBNAIL));
-    card::paint_poster(ui, thumbnail, picture, CornerRadius::same(4));
-    let (words, end) = rect.split_left_right_at_x(rect.right() - ROW_END);
-    let words = words.with_min_x(thumbnail.right() + ui.spacing().item_spacing.x);
-    let layout = Layout::left_to_right(Align::Center);
-    let mut words = ui.new_child(UiBuilder::new().max_rect(words).layout(layout));
-    words.add(Label::new(name).selectable(false).truncate());
-    // WHY: a child of its own, as what is put on `ui` itself moves the next line of the list.
-    let place = Rect::from_center_size(end.center(), Vec2::splat(ROW_END - 6.0));
-    let mut end = ui.new_child(UiBuilder::new().max_rect(place));
-    if is_in {
-        let mark = Label::new(RichText::new("✔").weak()).selectable(false);
-        end.add_sized(place.size(), mark)
-            .on_hover_text("It is in this HoloFrame");
-        return false;
-    }
-    if line.drag_started() {
-        let name = name.to_owned();
-        egui::DragAndDrop::set_payload(ui.ctx(), DraggedVizlet { id, name });
-    }
-    line.on_hover_text("Drag it onto the graph to put it in this HoloFrame");
-    end.add_sized(place.size(), egui::Button::new("+"))
-        .on_hover_text("Put it in this HoloFrame")
-        .clicked()
 }

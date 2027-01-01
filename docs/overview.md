@@ -33,7 +33,7 @@ Vizlets are designed for players who fly in VR using springless HOTAS setups wit
 
 ## Game Scope
 
-StarVizion is not tied to any one game. Controller visualization is game-agnostic and works regardless of what game is running. Anything game-specific — game data, and the game modes used by the mode-based visibility system (which shows or hides Vizlets based on what the player is doing in-game — see [UI Layout & Mode-Based Visibility](ui-layout.md#mode-based-visibility)) — comes from a provider. The first game with mode detection is Elite Dangerous: Odyssey, through the bundled Elite Intel plugin; other games gain it when a provider for them exists.
+StarVizion is not tied to any one game. Controller visualization is game-agnostic and works regardless of what game is running. Anything game-specific — game data, and the states that show or hide Vizlets based on what the player is doing in-game (see [Showing and Hiding by a State](ui-layout.md#showing-and-hiding-by-a-state)) — comes from a provider. The first game with such states will be Elite Dangerous: Odyssey, through a small plugin of its own ([D113](DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them)); other games gain it when a provider for them exists.
 
 ## Document Map
 
@@ -41,7 +41,7 @@ StarVizion is not tied to any one game. Controller visualization is game-agnosti
 - [Signals and Synapses](signals-and-synapses.md) — how input becomes numbered Signals (SDL3), how Synapses shape them, change-driven evaluation, and the Template and User Libraries
 - [StarCalc Expression Engine](starcalc-expression-engine.md) — the expression language that says how a drawing changes
 - [HoloFrames and Persistence](holoframes-and-persistence.md) — saving, grouping, exporting, and importing Vizlets
-- [UI Layout](ui-layout.md) — the editor UI and mode-based visibility system
+- [UI Layout](ui-layout.md) — the editor UI, and how a state from a plugin shows and hides Vizlets
 - [Vizlet Windows, VR and Streaming](vr-overlay.md) — overlays, capture windows, Desktop+ and OBS
 - [Roadmap](roadmap.md) — features beyond the first release, and open questions
 - [Plugin Development](plugin-development.md) — what writing a plugin looks like for a third-party developer (first cut, changing with the R&D)

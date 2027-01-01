@@ -205,20 +205,18 @@ Which Vizlets are on is in the database, and they come back on at the next start
 
 ### HoloFrames (middle)
 
-*Built 2026-12-31 (Refactor slices 31a to 31d, [D113](DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them)), but for what is under "Not built yet".*
+*Built 2026-12-31 (Refactor slices 31a to 31e, [D113](DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them)).*
 
 **+ New HoloFrame (or drop a Vizlet here)** at the top makes an empty one, or one with the Vizlet whose card is dropped on it. **Import…** is beside it. Below them is one wide card per [HoloFrame](holoframes-and-persistence.md#holoframes), by name:
 
 - **ON** or **OFF,** and a **play** button that turns the whole group on or off. Several can be on at once.
-- **Hide,** while it is ON: its Vizlets become invisible, and their windows stay for OBS and Desktop+ ([Showing and Hiding](#showing-and-hiding-never-closes-a-window)). The card then says **ON, hidden**, and the button is **Show**. *Built in 31d.*
+- **Hide,** while it is ON: its Vizlets become invisible, and their windows stay for OBS and Desktop+ ([Showing and Hiding](#showing-and-hiding-never-closes-a-window)). The card then says **ON, hidden**, and the button is **Show**. While its [trigger](#showing-and-hiding-by-a-state) hides it, Show is grey, and hovering over it says why. *Built in 31d and 31e.*
 - **Name,** and **"···"** with **Edit**, **Rename…**, **Save to Library**, **Export…** and **Delete…**, which asks first and does not delete the Vizlets.
 - **A chip for each Vizlet in it,** with a **×** that takes it out and does not delete it. An empty HoloFrame says "Drag Vizlets here".
 
 A double-click on the card, or **Edit**, opens [the HoloFrame Editor](#the-holoframe-editor).
 
 **Dragging a Vizlet's card onto a HoloFrame puts it in.** While it is dragged, every place that takes it is outlined, with a thicker line under the pointer. A HoloFrame that has it already is not outlined, and dropping it there does nothing. A Vizlet can be in several HoloFrames. A Vizlet's card from the Library is refused, with a message: it goes to Vizlets first. A HoloFrame's card from the Library, dropped anywhere on this column, makes a new HoloFrame with new Vizlets, off.
-
-**Not built yet:** its show/hide trigger (31e).
 
 ### Library (right)
 
@@ -659,7 +657,7 @@ are the Synapse's own five and the properties switched on:*
 
 ### Vizlet Window Panel
 
-*For 0.5 this tab stays, in the folded right pane, and was completed on 2026-12-25 (Refactor 26). The list of HoloFrames was added on 2026-12-31 (31b), and "Showing and hiding" the same day (31d). "When to show" waits until a plugin reports game modes. File name goes with the files (slice 3).*
+*For 0.5 this tab stays, in the folded right pane, and was completed on 2026-12-25 (Refactor 26). The list of HoloFrames was added on 2026-12-31 (31b), "Showing and hiding" (31d) and "When to show" (31e) the same day. File name goes with the files (slice 3).*
 
 The window itself (the same panel as in the Library):
 
@@ -670,22 +668,21 @@ The window itself (the same panel as in the Library):
 - **Member of:** a list of all HoloFrames, those this Vizlet is in ticked. A click puts it in or takes it out, and the list stays open. "No HoloFrame" when it is in none. **+ New HoloFrame…** at the end makes one with this Vizlet in it, and the user stays in the editor. While the Vizlet is in a HoloFrame with a show/hide trigger, that and "When to show" both have to say "show" ([D113](DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them)).
 - *Built 2026-12-12 (Render and editor slice 5a, Alan):* always on top, click-through and locked; the rest is slice 11.
 - **Showing and hiding** (*31d, 2026-12-31*): how the Vizlet goes when it is hidden and comes back: **None**, **Fade** or **Slide**, and for Slide the side, **Left**, **Right**, **Top** or **Bottom**. **Seconds** is how long it takes each way, 0.1 to 5. **Try** hides the Vizlet and shows it again, and is grey while the Vizlet is OFF.
-- **When to show** (*not built yet, 31e*): always, visible in chosen game modes, or hidden in chosen game modes ([Mode-Based Visibility](#mode-based-visibility)), using modes reported by a plugin.
+- **When to show** (*31e, 2026-12-31*): **Always**, **Show while** or **Hide while**, and for the last two a tick box for each lasting state of each plugin ([Showing and Hiding by a State](#showing-and-hiding-by-a-state)). While none is ticked, a line says so, and the Vizlet is always shown.
 
 ### The HoloFrame Editor
 
-*Krondor, 2026-12-31 ([D113](DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them)). Built 2026-12-31 (Refactor slice 31b), but for the plugins.*
+*Krondor, 2026-12-31 ([D113](DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them)). Built 2026-12-31 (Refactor slices 31b and 31e).*
 
 A HoloFrame has an editor of its own, similar to the Vizlet Editor: a tab in EDITOR with a graph. A double-click on the HoloFrame's card opens it, or **Edit** in the card's "···" menu. There are no devices, Synapses, Engrams or other nodes in it, so the toolbar's buttons for those are grey.
 
-- **The HoloFrame's node,** on the left: its name, which a double-click renames, ON or OFF with the same buttons as on the card, **Hide** or **Show** among them, and how many Vizlets are in it. It cannot be removed.
+- **The HoloFrame's node,** on the left: its name, which a double-click renames, ON or OFF with the same buttons as on the card, **Hide** or **Show** among them, how many Vizlets are in it, and, while a plugin is in it, **Show while** and **Hide while**. It cannot be removed.
 - **A node for each of its Vizlets,** joined to it by a plain line: the Vizlet's picture and name, and a **×**. A double-click opens that Vizlet's own tab. What is on the graph is in the HoloFrame.
-- **The left pane, Vizlets,** lists all the user's Vizlets by name. Drag one onto the graph, and its node is where it was dropped, or click its **+**, and it goes below the others. One that is in the HoloFrame already has a ✔. There is no right pane.
-- **Taking one out:** the **×** on its node, or a click on the node and then Delete. The Vizlet is not deleted.
+- **A node for each plugin in it,** left of the HoloFrame's and joined to it by a plain line: the plugin's name, a tick box for each of its lasting states, and a **×**. The ticked states show or hide the HoloFrame's Vizlets ([Showing and Hiding by a State](#showing-and-hiding-by-a-state)). If it has only one state, that is ticked as it is put in.
+- **The left pane, Plugins and Vizlets,** lists the plugins that have a lasting state, and below them all the user's Vizlets by name. Drag one onto the graph, and its node is where it was dropped, or click its **+**, and it goes below the others. One that is in the HoloFrame already has a ✔. There is no right pane.
+- **Taking one out:** the **×** on its node, or a click on the node and then Delete. The Vizlet is not deleted. A plugin's ticked states go with it.
 - **Nodes stay where they are dragged.** Putting in, taking out, renaming and each drag are one Undo each.
 - **The tab** has the HoloFrame's name, which a double-click on it renames too. It closes when the HoloFrame is deleted, and is open again after a restart.
-
-**Not built yet (31e):** the plugins that have show/hide triggers, which show and hide the HoloFrame's Vizlets. A plugin's state is plugged into the HoloFrame's node, from its left. There is none yet.
 
 ## Bottom Bar
 
@@ -767,15 +764,21 @@ Opened from the settings gear in the top bar: Vizlet storage folder (default: St
 
 ---
 
-## Mode-Based Visibility
+## Showing and Hiding by a State
 
-*Brought into line on 2026-12-31 with [D113](DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them). OFF means there is no window. Shown and hidden are about a Vizlet that is ON ([the words](holoframes-and-persistence.md#holoframes)). This is about show/hide triggers, not about events such as a raid, which play an animation inside a Vizlet. Not built yet: no plugin sends a state, and those that will come after the refactoring.*
+*Called Mode-Based Visibility until 2026-12-31. Built that day (Refactor slice 31e, [D113](DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them)). OFF means there is no window. Shown and hidden are about a Vizlet that is ON ([the words](holoframes-and-persistence.md#holoframes)). This is about show/hide triggers, not about events such as a raid, which play an animation inside a Vizlet.*
 
-Vizlets can be configured to show or hide automatically based on what the player is doing in-game. This is a Vizlet-level setting, configured in the [Vizlet Window panel](#vizlet-window-panel) — not a setting of a node.
+A lasting state from a plugin, such as "on the star map", can hide a Vizlet that is ON and show it again. It is set for one Vizlet in the [Vizlet Window panel](#vizlet-window-panel), and for a HoloFrame in [its editor](#the-holoframe-editor). It is not a setting of a node in a Vizlet.
 
-### Where Modes Come From
+- **Show while:** shown while any of the ticked states is on, and hidden otherwise. **Hide while:** the other way round.
+- **Both have to agree.** A Vizlet with a trigger of its own that is in HoloFrames is shown when its own says "show" and at least one HoloFrame that is ON does.
+- **The user's Hide wins** over a HoloFrame's trigger, until they click Show.
+- **A change counts once it has lasted a quarter of a second,** so that nothing flickers when a state comes and goes. What is turned ON while it is to be hidden is hidden from the start.
+- **Why it is hidden:** hovering over "ON, hidden" on a Vizlet's card names its own trigger or the HoloFrames that hide it.
 
-StarVizion itself knows nothing about any game. Game modes are supplied by providers: a provider announces the modes it can detect for its game and reports the current one. With no provider running, there are no detected modes and every Vizlet that is on is shown.
+### Where States Come From
+
+StarVizion itself knows nothing about any game. Every on/off item of a plugin that lasts is a state, and the plugin's description names it ([Plugin Development](plugin-development.md)). Today that is only **Connected**, of YouTube and of Twitch. Without a signal, such as without the plugin, everything that is ON is shown.
 
 ### Elite Dangerous Modes (v1, via the Elite Intel plugin)
 
@@ -802,20 +805,14 @@ Mode detection starts with one game, Elite Dangerous: Odyssey, from its journal 
 - Not wanted: Fighter (it is the same as a ship), looking at panels, General.
 - To check: which modes apply in a fighter, the Nomad and the Rhino (multi-crew).
 
-A Vizlet file stores each mode as an opaque id exactly as the provider reports it; StarVizion never names a game
+Each state is saved by its plugin's id and its own, exactly as the plugin gives them; StarVizion never names a game
 mode itself (D29).
 
-Mode detection is best-effort. If the provider stops reporting, or the mode is ambiguous, Vizlets that are on are shown.
-
-### Per-Vizlet Mode Configuration
-
-Each Vizlet has a mode-visibility setting: always visible (default, independent of detected mode), visible in a user-selected list of modes, or hidden in a user-selected list of modes.
-
-Mode transitions are debounced (a brief delay before changing visibility) to prevent visual flicker during rapid mode changes.
+Mode detection is best-effort. If the plugin stops reporting, or the mode is ambiguous, Vizlets that are on are shown.
 
 ### Showing and Hiding Never Closes a Window
 
-*Krondor and Alan, 2026-12-31 ([D113](DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them)).* This is for a Vizlet that is ON and is shown or hidden: by its [HoloFrame](holoframes-and-persistence.md#holoframes), which the user hides with its **Hide** button (built 2026-12-31, Refactor slice 31d), and later by a state from a plugin, its HoloFrame's or its own (31e). The user turning it on or off is something else: that opens or closes the window at once.
+*Krondor and Alan, 2026-12-31 ([D113](DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them)).* This is for a Vizlet that is ON and is shown or hidden: by its [HoloFrame](holoframes-and-persistence.md#holoframes), which the user hides with its **Hide** button (built 2026-12-31, Refactor slice 31d), or by a state from a plugin, its HoloFrame's or its own (31e, the same day). The user turning it on or off is something else: that opens or closes the window at once.
 
 - **The window stays open, with the same size and place.** Closing or resizing it would make OBS and Desktop+ lose what they capture.
 - **Hidden is completely transparent,** and click-through is on for as long, also when it is off in the Vizlet's settings. The setting itself does not change **(ours)**. OBS and Desktop+ still have the window.

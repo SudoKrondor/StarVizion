@@ -1,6 +1,6 @@
 //! A Vizlet: one window showing drawings on top of each other, with its window settings and the graph that
 //! gives them (`docs/holoframes-and-persistence.md`, Vizlet Persistence; `docs/ui-layout.md`,
-//! Vizlet Window Panel and Mode-Based Visibility).
+//! Vizlet Window Panel).
 
 use std::fmt;
 use std::ops::RangeInclusive;
@@ -8,7 +8,7 @@ use std::ops::RangeInclusive;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::{Graph, Rgba, VizletId};
+use crate::{Graph, Rgba, ShowKind, ShowWhen, VizletId};
 
 /// One Vizlet.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -21,7 +21,8 @@ pub struct Vizlet {
     /// When the Vizlet was made, in UTC to the second: stored as `2026-12-04T23:24:00Z` (D28).
     pub(crate) created: Timestamp,
     pub window: WindowSettings,
-    pub visibility: ModeVisibility,
+    /// Its own show/hide trigger. While it is in HoloFrames that are on, one of them has to say "show" too.
+    pub show_when: ShowWhen,
     pub graph: Graph,
 }
 
@@ -111,23 +112,6 @@ pub enum CaptureBackground {
     Solid(Rgba),
 }
 
-/// When the Vizlet shows, by game mode. While it is in HoloFrames that show and hide by game mode, one of them has
-/// to say "show" too (`docs/holoframes-and-persistence.md`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ModeVisibility {
-    #[default]
-    Always,
-    VisibleIn(Vec<GameModeId>),
-    HiddenIn(Vec<GameModeId>),
-}
-
-/// A game mode, exactly as the provider that detects it names it. StarVizion itself knows no game
-/// (D7, D29).
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct GameModeId(pub String);
-
 impl Vizlet {
     /// A new Vizlet with an empty graph, made now by the computer's clock (D29).
     pub fn new(name: &str, author: &str, window: WindowSettings) -> Vizlet {
@@ -140,7 +124,7 @@ impl Vizlet {
             created: Timestamp::from_second(now.as_second())
                 .expect("a time already on the clock, cut to the second, is in range"),
             window,
-            visibility: ModeVisibility::Always,
+            show_when: ShowWhen::new(ShowKind::Always),
             graph: Graph::default(),
         }
     }

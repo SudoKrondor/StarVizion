@@ -11,8 +11,8 @@ use common::{StickDot, TempFolder};
 use rusqlite::Connection;
 use starvizion_model::{
     ArchiveError, DeviceIdentity, DeviceNode, Engram, GraphPosition, HoloFrame, ImportedItem,
-    ItemFiles, Kinesis, Library, Look, NodeKind, Part, Preset, Rgba, Saved, SavedCortex, SavedKind,
-    SoundFile, WholeHoloFrame, WholeVizlet, file_name_for,
+    ItemFiles, Kinesis, Library, Look, NodeKind, Part, PluginState, Preset, Rgba, Saved,
+    SavedCortex, SavedKind, ShowKind, SoundFile, WholeHoloFrame, WholeVizlet, file_name_for,
 };
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
@@ -108,6 +108,13 @@ fn a_vizlet(saved: &Saved) -> &WholeVizlet {
     }
 }
 
+fn on_the_star_map() -> PluginState {
+    PluginState {
+        plugin: "elite".to_owned(),
+        state: "star_map".to_owned(),
+    }
+}
+
 /// "Racing", with the [`vizlet`] and another like it called "Throttle", whose window is at another place.
 fn holoframe() -> WholeHoloFrame {
     let stick = vizlet();
@@ -120,6 +127,17 @@ fn holoframe() -> WholeHoloFrame {
         holoframe.put_in_at(whole.vizlet.id(), at);
     }
     WholeHoloFrame { holoframe, vizlets }
+}
+
+/// The [`holoframe`] with a show/hide trigger, and one on its Throttle.
+fn holoframe_with_triggers() -> WholeHoloFrame {
+    let mut whole = holoframe();
+    whole.holoframe.put_plugin_in("elite", None);
+    whole.holoframe.show_when.set(&on_the_star_map(), true);
+    let throttle = &mut whole.vizlets[1].vizlet.show_when;
+    throttle.kind = ShowKind::ShowWhile;
+    throttle.set(&on_the_star_map(), true);
+    whole
 }
 
 fn a_holoframe(saved: &Saved) -> &WholeHoloFrame {
@@ -136,6 +154,7 @@ fn assert_same_holoframe(copy: &WholeHoloFrame, whole: &WholeHoloFrame) {
         whole.holoframe.nodes().map(|(_, place)| place).collect()
     };
     assert_eq!(places(copy), places(whole));
+    assert_eq!(copy.holoframe.show_when, whole.holoframe.show_when);
     let ids = copy.vizlets.iter().map(|whole| whole.vizlet.id());
     assert!(copy.holoframe.vizlets().eq(ids));
     assert_eq!(copy.vizlets.len(), whole.vizlets.len());
@@ -143,6 +162,7 @@ fn assert_same_holoframe(copy: &WholeHoloFrame, whole: &WholeHoloFrame) {
         assert_ne!(copy.vizlet.id(), whole.vizlet.id());
         assert_eq!(copy.vizlet.name, whole.vizlet.name);
         assert_eq!(copy.vizlet.window, whole.vizlet.window);
+        assert_eq!(copy.vizlet.show_when, whole.vizlet.show_when);
         assert_eq!(copy.vizlet.graph.wires(), whole.vizlet.graph.wires());
         assert_eq!(copy.synapses[0].slots, whole.synapses[0].slots);
         let settings = copy.engrams.iter().map(Engram::settings);
@@ -320,7 +340,7 @@ fn a_holoframe_goes_through_a_file_with_its_vizlets_and_their_sounds() {
     let (here, there) = (Computer::with_horn(), Computer::new());
     fs::create_dir(&there.files.sounds).unwrap();
     fs::write(there.files.sounds.join("horn.wav"), "another horn").unwrap();
-    let whole = holoframe();
+    let whole = holoframe_with_triggers();
     let saved = Saved::HoloFrame(Box::new(whole.clone()));
     let name = file_name_for(saved.kind(), saved.name()).unwrap();
     assert_eq!(name, "Racing.svholoframe");

@@ -8,10 +8,10 @@ use super::words::{self, Word};
 use crate::graph::NodeId;
 use crate::{
     CaptureBackground, DeviceNode, Endpoint, Engram, FIELD_COLOUR, FIELD_TEXT, Glia, Graph,
-    GraphPosition, GraphSize, HoloFrame, HoloFrameNode, ItemId, Kinesis, ModeVisibility, Node,
-    NodeKind, Part, PluginNode, Port, RowsView, Saved, SavedCortex, SavedKind, SettingValue, Shape,
-    Size, SizeLock, SoundFile, SwitchedOn, Synapse, Template, TurnedOnBy, Vizlet, WholeHoloFrame,
-    WholeVizlet,
+    GraphPosition, GraphSize, HoloFrame, HoloFrameNode, ItemId, Kinesis, Node, NodeKind, Part,
+    PluginNode, PluginState, Port, RowsView, Saved, SavedCortex, SavedKind, SettingValue, Shape,
+    ShowWhen, Size, SizeLock, SoundFile, SwitchedOn, Synapse, Template, TurnedOnBy, Vizlet,
+    WholeHoloFrame, WholeVizlet,
 };
 
 /// The number of the one node of a saved part.
@@ -73,12 +73,20 @@ pub(super) fn holoframe(
     item_row(transaction, item, kind, &holoframe.name, &super::now())?;
     let query = "INSERT OR IGNORE INTO holoframes (item_id) VALUES (?1)";
     transaction.execute(query, [item])?;
+    let query = "UPDATE holoframes SET visibility = ?2 WHERE item_id = ?1";
+    transaction.execute(query, (item, holoframe.show_when.kind.word()))?;
+    show_states(transaction, item, &holoframe.show_when)?;
+    transaction.execute("DELETE FROM holoframe_plugins WHERE item_id = ?1", [item])?;
     transaction.execute("DELETE FROM holoframe_vizlets WHERE item_id = ?1", [item])?;
     for (position, (node, GraphPosition { x, y })) in holoframe.nodes().enumerate() {
         match node {
             HoloFrameNode::HoloFrame => transaction.execute(
                 "UPDATE holoframes SET x = ?2, y = ?3 WHERE item_id = ?1",
                 (item, x, y),
+            )?,
+            HoloFrameNode::Plugin(plugin) => transaction.execute(
+                "INSERT INTO holoframe_plugins (item_id, plugin, position, x, y) VALUES (?1, ?2, ?3, ?4, ?5)",
+                (item, plugin, position, x, y),
             )?,
             HoloFrameNode::Vizlet(vizlet) => transaction.execute(
                 "INSERT INTO holoframe_vizlets (item_id, vizlet, position, x, y) \
@@ -384,11 +392,6 @@ fn item_row(
 }
 
 fn vizlet_rows(transaction: &Transaction<'_>, item: &str, vizlet: &Vizlet) -> Written {
-    let (visibility, modes) = match &vizlet.visibility {
-        ModeVisibility::Always => ("always", &[][..]),
-        ModeVisibility::VisibleIn(modes) => ("visible_in", &modes[..]),
-        ModeVisibility::HiddenIn(modes) => ("hidden_in", &modes[..]),
-    };
     let at = vizlet.graph.vizlet_node_position;
     let size = vizlet.graph.vizlet_node_size;
     transaction.execute(
@@ -398,7 +401,7 @@ fn vizlet_rows(transaction: &Transaction<'_>, item: &str, vizlet: &Vizlet) -> Wr
         params![
             item,
             vizlet.author,
-            visibility,
+            vizlet.show_when.kind.word(),
             at.x,
             at.y,
             vizlet.graph.next_node,
@@ -413,11 +416,16 @@ fn vizlet_rows(transaction: &Transaction<'_>, item: &str, vizlet: &Vizlet) -> Wr
             params![item, position, tag],
         )?;
     }
-    transaction.execute("DELETE FROM vizlet_modes WHERE item_id = ?1", [item])?;
-    for (position, mode) in modes.iter().enumerate() {
+    show_states(transaction, item, &vizlet.show_when)
+}
+
+/// The states a Vizlet or a HoloFrame is shown or hidden by.
+fn show_states(transaction: &Transaction<'_>, item: &str, when: &ShowWhen) -> Written {
+    transaction.execute("DELETE FROM show_states WHERE item_id = ?1", [item])?;
+    for (position, PluginState { plugin, state }) in when.states().iter().enumerate() {
         transaction.execute(
-            "INSERT INTO vizlet_modes (item_id, position, mode) VALUES (?1, ?2, ?3)",
-            params![item, position, mode.0],
+            "INSERT INTO show_states (item_id, position, plugin, state) VALUES (?1, ?2, ?3, ?4)",
+            params![item, position, plugin, state],
         )?;
     }
     Ok(())

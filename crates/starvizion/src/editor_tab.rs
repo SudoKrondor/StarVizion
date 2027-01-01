@@ -33,8 +33,8 @@ pub enum LeftPane {
     Shapes,
     /// What is plugged into a Synapse, with Input sources folded above it.
     Attached,
-    /// The Vizlets that can be put into a HoloFrame.
-    Vizlets,
+    /// The plugins and the Vizlets that can be put into a HoloFrame.
+    HoloFrame,
 }
 
 impl EditorTab {
@@ -81,7 +81,7 @@ impl EditorTab {
             EditorTab::Vizlet(_) => LeftPane::InputSources,
             EditorTab::Engram { .. } => LeftPane::Shapes,
             EditorTab::Synapse { .. } => LeftPane::Attached,
-            EditorTab::HoloFrame { .. } => LeftPane::Vizlets,
+            EditorTab::HoloFrame { .. } => LeftPane::HoloFrame,
         }
     }
 

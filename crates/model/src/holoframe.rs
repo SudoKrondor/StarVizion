@@ -1,12 +1,14 @@
 //! A HoloFrame: a group of the user's Vizlets that are turned on and off together
 //! (`docs/holoframes-and-persistence.md`, HoloFrames; D113). A Vizlet can be in any number of them.
 
-use crate::{GraphPosition, HoloFrameId, VizletId, WholeVizlet};
+use crate::{GraphPosition, HoloFrameId, ShowKind, ShowWhen, VizletId, WholeVizlet};
 
 /// Where the first Vizlet goes in the HoloFrame Editor: beside the HoloFrame's own node, with room for the
 /// line between them.
 const FIRST: GraphPosition = GraphPosition { x: 280.0, y: 0.0 };
-/// From one Vizlet to the next one under it: a node's height there, and a gap.
+/// Where the first plugin goes: on the other side of the HoloFrame's own node.
+const FIRST_PLUGIN: GraphPosition = GraphPosition { x: -280.0, y: 0.0 };
+/// From one Vizlet or plugin to the next one under it: a node's height there, and a gap.
 const NEXT: f32 = 200.0;
 
 /// A named group of Vizlets. It holds nothing of the Vizlets themselves, such as where their windows are.
@@ -14,8 +16,12 @@ const NEXT: f32 = 200.0;
 pub struct HoloFrame {
     pub(crate) id: HoloFrameId,
     pub name: String,
+    /// Its show/hide trigger. Its states are those of the plugins in it.
+    pub show_when: ShowWhen,
     /// Where its own node is in the HoloFrame Editor.
     place: GraphPosition,
+    /// The plugins whose states can show and hide it, in the order they were put in, each once.
+    plugins: Vec<Plugin>,
     /// In the order they were put in, each Vizlet once.
     members: Vec<Member>,
 }
@@ -24,6 +30,15 @@ pub struct HoloFrame {
 #[derive(Debug, Clone, PartialEq)]
 struct Member {
     vizlet: VizletId,
+    /// Where its node is in the HoloFrame Editor.
+    place: GraphPosition,
+}
+
+/// A plugin in a HoloFrame.
+#[derive(Debug, Clone, PartialEq)]
+struct Plugin {
+    /// Its id, as its description gives it.
+    id: String,
     /// Where its node is in the HoloFrame Editor.
     place: GraphPosition,
 }
@@ -38,10 +53,12 @@ pub struct WholeHoloFrame {
 }
 
 /// A node in the HoloFrame Editor.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum HoloFrameNode {
     /// The HoloFrame's own.
     HoloFrame,
+    /// That of the plugin with this id.
+    Plugin(String),
     /// That of a Vizlet in it.
     Vizlet(VizletId),
 }
@@ -52,7 +69,11 @@ impl HoloFrame {
         HoloFrame {
             id: HoloFrameId::generate(),
             name: name.to_owned(),
+            // WHY: a plugin put in hides the Vizlets while its state is on, as on the star map, and does nothing
+            // while it gives no signal.
+            show_when: ShowWhen::new(ShowKind::HideWhile),
             place: GraphPosition::default(),
+            plugins: Vec::new(),
             members: Vec::new(),
         }
     }
@@ -73,12 +94,7 @@ impl HoloFrame {
     /// Puts a Vizlet in, after the others and under the lowest of them. One that is in it already stays where it is.
     pub fn put_in(&mut self, vizlet: VizletId) {
         let places = self.members.iter().map(|member| member.place);
-        let lowest = places.max_by(|a, b| a.y.total_cmp(&b.y));
-        let place = lowest.map_or(FIRST, |lowest| GraphPosition {
-            y: lowest.y + NEXT,
-            ..lowest
-        });
-        self.put_in_at(vizlet, place);
+        self.put_in_at(vizlet, under(places, FIRST));
     }
 
     /// Puts a Vizlet in, after the others, with its node at `place`. One that is in it already stays where it is.
@@ -98,25 +114,67 @@ impl HoloFrame {
         self.members.retain(|member| stays(member.vizlet));
     }
 
-    /// Its nodes in the HoloFrame Editor and where they are, its own first.
-    pub fn nodes(&self) -> impl Iterator<Item = (HoloFrameNode, GraphPosition)> + '_ {
-        let members = self.members.iter();
-        let vizlets = members.map(|member| (HoloFrameNode::Vizlet(member.vizlet), member.place));
-        std::iter::once((HoloFrameNode::HoloFrame, self.place)).chain(vizlets)
+    /// The ids of the plugins in it, in the order they were put in.
+    pub fn plugins(&self) -> impl Iterator<Item = &str> {
+        self.plugins.iter().map(|plugin| plugin.id.as_str())
     }
 
-    /// Moves a node. That of a Vizlet that is not in it has none.
-    pub fn move_node(&mut self, node: HoloFrameNode, to: GraphPosition) {
+    /// Puts a plugin in, with its node at `place`, or under the lowest of them. One that is in it already stays where
+    /// it is.
+    pub fn put_plugin_in(&mut self, id: &str, place: Option<GraphPosition>) {
+        if self.plugins().any(|other| other == id) {
+            return;
+        }
+        let places = self.plugins.iter().map(|plugin| plugin.place);
+        let place = place.unwrap_or_else(|| under(places, FIRST_PLUGIN));
+        let id = id.to_owned();
+        self.plugins.push(Plugin { id, place });
+    }
+
+    /// Takes a plugin out, and its states with it.
+    pub fn take_plugin_out(&mut self, id: &str) {
+        self.plugins.retain(|plugin| plugin.id != id);
+        self.show_when.keep_only(|state| state.plugin != id);
+    }
+
+    /// Its nodes in the HoloFrame Editor and where they are, its own first.
+    pub fn nodes(&self) -> impl Iterator<Item = (HoloFrameNode, GraphPosition)> + '_ {
+        let plugins = self.plugins.iter();
+        let plugins = plugins.map(|it| (HoloFrameNode::Plugin(it.id.clone()), it.place));
+        let members = self.members.iter();
+        let vizlets = members.map(|member| (HoloFrameNode::Vizlet(member.vizlet), member.place));
+        std::iter::once((HoloFrameNode::HoloFrame, self.place))
+            .chain(plugins)
+            .chain(vizlets)
+    }
+
+    /// Moves a node. What is not in it has none.
+    pub fn move_node(&mut self, node: &HoloFrameNode, to: GraphPosition) {
         match node {
             HoloFrameNode::HoloFrame => self.place = to,
+            HoloFrameNode::Plugin(id) => {
+                let mut plugins = self.plugins.iter_mut();
+                if let Some(plugin) = plugins.find(|plugin| plugin.id == *id) {
+                    plugin.place = to;
+                }
+            }
             HoloFrameNode::Vizlet(vizlet) => {
                 let mut members = self.members.iter_mut();
-                if let Some(member) = members.find(|member| member.vizlet == vizlet) {
+                if let Some(member) = members.find(|member| member.vizlet == *vizlet) {
                     member.place = to;
                 }
             }
         }
     }
+}
+
+/// The place under the lowest of `places`, or `first` while there are none.
+fn under(places: impl Iterator<Item = GraphPosition>, first: GraphPosition) -> GraphPosition {
+    let lowest = places.max_by(|a, b| a.y.total_cmp(&b.y));
+    lowest.map_or(first, |lowest| GraphPosition {
+        y: lowest.y + NEXT,
+        ..lowest
+    })
 }
 
 impl WholeHoloFrame {
@@ -137,6 +195,7 @@ impl WholeHoloFrame {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::PluginState;
 
     #[test]
     fn a_vizlet_is_in_a_holoframe_once_in_the_order_put_in() {
@@ -158,12 +217,12 @@ mod tests {
         let mut racing = HoloFrame::new("Racing");
         racing.put_in(stick);
         let at = GraphPosition { x: 500.0, y: 40.0 };
-        racing.move_node(HoloFrameNode::Vizlet(stick), at);
+        racing.move_node(&HoloFrameNode::Vizlet(stick), at);
         racing.put_in(throttle);
         let dropped = GraphPosition { x: 50.0, y: -90.0 };
         racing.put_in_at(chat, dropped);
         racing.put_in_at(stick, dropped);
-        racing.move_node(HoloFrameNode::HoloFrame, dropped);
+        racing.move_node(&HoloFrameNode::HoloFrame, dropped);
 
         let under = GraphPosition {
             y: at.y + NEXT,
@@ -176,5 +235,32 @@ mod tests {
             (HoloFrameNode::Vizlet(chat), dropped),
         ];
         assert!(racing.nodes().eq(expected));
+    }
+
+    #[test]
+    fn a_plugin_is_in_it_once_left_of_it_and_takes_its_states_with_it() {
+        let state = |plugin: &str| PluginState {
+            plugin: plugin.to_owned(),
+            state: "map".to_owned(),
+        };
+        let mut racing = HoloFrame::new("Racing");
+        let at = GraphPosition { x: -90.0, y: 40.0 };
+        racing.put_plugin_in("game", None);
+        racing.put_plugin_in("twitch", None);
+        racing.put_plugin_in("game", Some(at));
+        racing.show_when.set(&state("game"), true);
+        racing.show_when.set(&state("twitch"), true);
+        racing.move_node(&HoloFrameNode::Plugin("twitch".to_owned()), at);
+
+        let places = racing.nodes().skip(1);
+        let expected = [
+            (HoloFrameNode::Plugin("game".to_owned()), FIRST_PLUGIN),
+            (HoloFrameNode::Plugin("twitch".to_owned()), at),
+        ];
+        assert!(places.eq(expected));
+
+        racing.take_plugin_out("game");
+        assert!(racing.plugins().eq(["twitch"]));
+        assert_eq!(racing.show_when.states(), [state("twitch")]);
     }
 }

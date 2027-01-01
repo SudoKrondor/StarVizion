@@ -5,6 +5,7 @@ use starvizion_model::{GraphPosition, HoloFrame, HoloFrameId, HoloFrameNode};
 use super::*;
 
 mod hidden;
+mod triggers;
 mod whole;
 
 const NEW: &str = "+ New HoloFrame (or drop a Vizlet here)";
@@ -79,6 +80,16 @@ impl Bench {
     fn on_graph(&self, text: &str) -> Pos2 {
         let mut texts = self.texts.iter().rev();
         texts.find(|(shown, _)| shown == text).expect("it shows").1
+    }
+
+    /// The + on the line of the left pane that is called `name`.
+    fn plus_of(&self, name: &str) -> Pos2 {
+        let line = self.place_of(name).y;
+        let pluses = self.texts.iter().filter(|(text, _)| text == "+");
+        let distance = |at: &Pos2| (at.y - line).abs();
+        let pluses = pluses.map(|(_, at)| *at);
+        let nearest = pluses.min_by(|a, b| distance(a).total_cmp(&distance(b)));
+        nearest.expect("one can be put in")
     }
 
     /// Clicks what has the id `id` on the graph.
@@ -340,8 +351,8 @@ fn a_double_click_on_a_card_opens_the_editor_and_what_is_done_there_is_on_the_ca
     assert_eq!(tab, Some(EditorTab::HoloFrame { holoframe: racing }));
     assert!(bench.has_text("1 Vizlet") && !bench.has_text("Input sources"));
 
-    bench.click("+");
-    assert_eq!(bench.members(racing), [stick, chat], "Chat is the first");
+    bench.click_at(bench.plus_of("Chat"));
+    assert_eq!(bench.members(racing), [stick, chat]);
     let before = bench.on_graph("Stick");
     bench.click_at(before + vec2(0.0, 60.0));
     bench.press(Modifiers::NONE, Key::Delete);
@@ -398,7 +409,7 @@ fn nodes_dropped_and_dragged_stay_where_they_are_and_a_drag_is_one_undo() {
     bench.drag_from(from, from + vec2(90.0, 45.0));
     let moved = bench.places(racing);
     assert!(moved[1].1.x > dropped[1].1.x && moved[1].1.y > dropped[1].1.y);
-    assert_eq!((moved[0], moved[2]), (dropped[0], dropped[2]));
+    assert_eq!((&moved[0], &moved[2]), (&dropped[0], &dropped[2]));
     let view = bench.app.graph_editor.places()[&racing.into()];
 
     bench.restart();

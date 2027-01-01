@@ -8,7 +8,9 @@
 use std::collections::BTreeMap;
 
 use eframe::egui;
-use starvizion_model::{Endpoint, Graph, NodeId, NodeKind, PluginNode, Synapse, ValueType};
+use starvizion_model::{
+    Endpoint, Graph, NodeId, NodeKind, PluginNode, PluginState, Synapse, ValueType,
+};
 use starvizion_provider_api::{self as api, Behaviour, Description, Item};
 use starvizion_starcalc::{Color, Value};
 use starvizion_streaming::{Feed, FieldValue, SHOWING_SECONDS};
@@ -255,6 +257,28 @@ impl<'a> Plugins<'a> {
         })
     }
 
+    /// Whether StarVizion has the plugin of `state`, and that has such a state.
+    pub fn has_state(&self, state: &PluginState) -> bool {
+        self.lasting(state).is_some()
+    }
+
+    /// Whether `state` is on now; `None` while nothing says so, such as without its plugin.
+    pub fn is_on(&self, state: &PluginState) -> Option<bool> {
+        let (plugin, item) = self.lasting(state)?;
+        let Description { id, name, .. } = plugin.description();
+        // WHY: a lasting state does not depend on a node's own numbers and picks, and a trigger needs no node.
+        match plugin.value(item, &PluginNode::new(id, name))? {
+            Value::Boolean(is_on) => Some(is_on),
+            _ => None,
+        }
+    }
+
+    fn lasting(&self, state: &PluginState) -> Option<(&'a dyn Plugin, &'a Item)> {
+        let plugin = self.get(&state.plugin)?;
+        let item = states(plugin.description()).find(|item| item.id == state.state)?;
+        Some((plugin, item))
+    }
+
     /// Whether the item `item` of the plugin at `node` is changing with time alone.
     pub fn is_changing(&self, node: &PluginNode, item: &str) -> bool {
         let Some(plugin) = self.get(&node.plugin) else {
@@ -312,6 +336,23 @@ pub fn number_of(node: &PluginNode, item: &Item) -> u16 {
 pub fn triggers(description: &Description) -> impl Iterator<Item = &Item> {
     let items = description.items();
     items.filter(|item| matches!(item.behaviour, Behaviour::Showing(_)))
+}
+
+/// The items of `description` that are lasting states, on or off, which can show and hide Vizlets (D113). An event's
+/// Showing is none: it goes off by itself.
+pub fn states(description: &Description) -> impl Iterator<Item = &Item> {
+    let items = description.items();
+    items.filter(|item| {
+        item.value_type == api::ValueType::OnOff && item.behaviour == Behaviour::Value
+    })
+}
+
+/// What a show/hide trigger keeps of the state `item`.
+pub fn state_of(description: &Description, item: &Item) -> PluginState {
+    PluginState {
+        plugin: description.id.clone(),
+        state: item.id.clone(),
+    }
 }
 
 /// `graph` with a piece for each trigger its plugins have that their nodes do not, such as one a newer version of the
@@ -1088,5 +1129,39 @@ pub mod tests {
         }
         let back = event(on, Some(2.0)).after(Some(event(on, Some(5.0))));
         assert_eq!(back.count, Some(5.0), "one counted again is not new");
+    }
+
+    #[test]
+    fn only_what_lasts_and_is_on_or_off_is_a_state() {
+        let weather = Weather::new();
+        let of = |description: &Description| -> Vec<String> {
+            let states = states(description).map(|item| state_of(description, item));
+            states
+                .map(|it| format!("{}/{}", it.plugin, it.state))
+                .collect()
+        };
+        assert_eq!(of(&weather.description), ["weather/rain.on"]);
+        let feed = ChatFeed::default();
+        let youtube = YouTube {
+            feed: &feed,
+            now: 0.0,
+        };
+        assert_eq!(
+            of(youtube.description()),
+            ["youtube/connected"],
+            "no Showing of an event"
+        );
+
+        let list: [&dyn Plugin; 1] = [&youtube];
+        let plugins = Plugins::new(&list);
+        let is_on = |plugin: &str, state: &str| {
+            plugins.is_on(&PluginState {
+                plugin: plugin.to_owned(),
+                state: state.to_owned(),
+            })
+        };
+        assert_eq!(is_on("youtube", "connected"), Some(false));
+        assert_eq!(is_on("youtube", "chat.author"), None, "it is a text");
+        assert_eq!(is_on("elite", "star_map"), None, "no such plugin");
     }
 }

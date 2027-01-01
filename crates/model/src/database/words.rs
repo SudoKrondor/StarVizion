@@ -4,8 +4,8 @@
 
 use crate::{
     BlendMode, DeviceIcon, EndCaps, GradientKind, GradientOver, GridSize, GridStyle, OutlineAlign,
-    OutlineStyle, RowsView, SavedKind, Section, Shape, SignalKind, SlideFrom, TextAlignment,
-    TextDirection, TextGrowth, TransitionKind, Units, ValueType,
+    OutlineStyle, RowsView, SavedKind, Section, Shape, ShowKind, SignalKind, SlideFrom,
+    TextAlignment, TextDirection, TextGrowth, TransitionKind, Units, ValueType,
 };
 
 /// A value the database holds as one word.
@@ -81,6 +81,12 @@ words!(SlideFrom {
     SlideFrom::Right => "right",
     SlideFrom::Top => "top",
     SlideFrom::Bottom => "bottom",
+});
+
+words!(ShowKind {
+    ShowKind::Always => "always",
+    ShowKind::ShowWhile => "visible_in",
+    ShowKind::HideWhile => "hidden_in",
 });
 
 words!(TransitionKind {

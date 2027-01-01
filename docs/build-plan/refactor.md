@@ -360,7 +360,7 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/graph_editor.rs` | `name_of_new_shape`: the name of a new Engram follows its shape | 50a |
 | `crates/model/src/holoframe.rs`, `switched_on.rs` | `HoloFrame`: a name and its Vizlets in order; `SwitchedOn`: which Vizlets and HoloFrames are on, who turned each Vizlet on (`TurnedOnBy`), and what goes off with a HoloFrame. `Library` has all HoloFrames | 31a |
 | `crates/starvizion/src/holoframe_cards.rs`, `app/holoframes.rs` | `HoloFrameCards`: the HoloFrames column, its cards and chips, and where a `DraggedVizlet` can be dropped; `HoloFrameAction` and what each does, with Undo. Its tests are in `app/tests/holoframes.rs` | 31a |
-| `crates/starvizion/src/graph_editor/holoframe_editor.rs`, `editor_tab.rs` | `HoloFrameEditor`: the tab, its nodes and lines, and the left pane's list of Vizlets; `EditorTab::HoloFrame`, `LeftPane::Vizlets` | 31b |
+| `crates/starvizion/src/graph_editor/holoframe_editor.rs`, `editor_tab.rs` | `HoloFrameEditor`: the tab, its nodes and lines; its left pane is in `holoframe_pane.rs` since 31e; `EditorTab::HoloFrame`, `LeftPane::HoloFrame` | 31b |
 | `crates/model/src/holoframe.rs`, `switched_on.rs` | `HoloFrameNode` and the place of each node; `SwitchedOn::put_into` and `taken_out_of`: a Vizlet taken out stays on | 31b |
 | `crates/starvizion/src/window_panel.rs` | `member_of`: the list of HoloFrames in the Vizlet Window tab | 31b |
 | `crates/model/src/holoframe.rs`, `library.rs`, `user_library.rs` | `WholeHoloFrame`: a HoloFrame with all its Vizlets, and `copy`; `Library::whole_holoframe`, `add_vizlets_of`; `Saved::HoloFrame`, `SavedSummary::pictured`: whose pictures a card shows | 31c |
@@ -374,6 +374,12 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/gpu_effects.rs` | `Fading`: leaves only a part of all that was drawn into a window | 31d |
 | `crates/sound/src/speaker.rs`, `crates/starvizion/src/sounds.rs` | `Speaker::play_at`: a sound whose level is asked for while it plays; `Sounds::follow` | 31d |
 | `crates/starvizion/src/window_panel.rs`, `holoframe_cards.rs` | "Showing and hiding" with Try; Hide and Show, and "ON, hidden". The tests are in `app/tests/holoframes/hidden.rs` | 31d |
+| `crates/model/src/show_when.rs`, `holoframe.rs`, `vizlet.rs` | `ShowWhen`, `ShowKind`, `PluginState`: a show/hide trigger, on a Vizlet and on a HoloFrame; the plugins in a HoloFrame and the place of each one's node | 31e |
+| `crates/model/src/database/upgrades/0044__show_when.sql` | `show_states`, `holoframe_plugins` and `holoframes.visibility`; `vizlet_modes` removed | 31e |
+| `crates/starvizion/src/settled.rs`, `vizlet_windows.rs` | `Settled`: what a trigger says, once it has lasted; `hear_triggers`, `why_hidden`, `HoloFrameState::HiddenByTrigger` | 31e |
+| `crates/starvizion/src/plugins.rs` | `states`, `Plugins::is_on`: which items of a plugin are lasting states, and whether one is on | 31e |
+| `crates/starvizion/src/show_when_rows.rs`, `window_panel.rs` | The buttons and tick boxes of a trigger; "When to show" | 31e |
+| `crates/starvizion/src/graph_editor/holoframe_pane.rs`, `holoframe_editor.rs` | The left pane with plugins and Vizlets; a plugin's node. The tests are in `app/tests/holoframes/triggers.rs` | 31e |
 
 ## Open questions
 
@@ -439,6 +445,15 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-31, slice 31e built, the last of slice 31. Krondor approved the sources and the picks, all in [D113](../DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them) under "How show/hide triggers are built". fmt, clippy and all tests pass, but for those that are ignored, which need a graphics card, the internet or measure. The ones for the graphics card were run and pass.
+  - **To check by hand** (Krondor on Linux, Alan on Windows): a Vizlet and a HoloFrame with Show while and Hide while Connected, with the real YouTube or Twitch connected and disconnected, also in OBS; the new rows, the plugin's node and the grey Show in every theme. What 31a to 31d and the fix after them list is still to be checked too.
+  - "Done when", by tests: with clicks in the whole app in `app/tests/holoframes/triggers.rs`, where YouTube is never connected; the rules in `vizlet_windows.rs`, with a made-up game that has two states; the quarter of a second in `settled.rs`; the database, the Library and files in `crates/model/tests`. No test opens a real Vizlet window.
+  - **An older build cannot open this database** (layout 44). `tests/files` is as it was: files from before still import, and what is in them has no trigger.
+  - **Templates are number 11,** as what they are made of has a trigger now. None has one set.
+  - **For the Elite Dangerous plugin** (Krondor, 2026-12-31; later, not in this brief): it is the real test of this slice. Each state of the game is an on/off item that lasts in its description, and nothing else is needed for it to show and hide. It asks for the journal directory. The logic is in Elite Intel, in Java, where it hides the HUD. Elite Intel itself is another plugin, and needs changes to Elite Intel 2.1, to the protocol for its HUD cards.
+  - **If a plugin has many states,** the tick boxes in the Vizlet Window tab wrap beside its name, and its node in the HoloFrame Editor grows tall. To be looked at with that plugin.
+  - **No slice is left in this brief.** What is left for 0.5 is what is marked "to be checked by hand", and Alan's open questions (above). Then it goes to the testers ([D84](../DECISIONS.md#d84-everything-is-in-05-and-05-becomes-10)).
 
 - 2026-12-31, a fix between slices, found by Krondor: Vizlets were slow while StarVizion was minimised. It was there before 31d. The reason, the fix and what was measured are in [D47](../DECISIONS.md#d47-vizlet-windows-are-drawn-outside-eframe-on-starvizions-own-event-loop). It is `Host::update_minimized` in `own_window.rs`. No test covers it, as it needs a real window.
   - **To check by hand** (Alan on Windows): the same with a real stick, and that StarVizion comes back as it was when it is opened again.
@@ -3829,10 +3844,10 @@ How it works is under "How an event plays it" in [D105](../DECISIONS.md#d105-a-s
 **Done when:** as in 31, for hiding by hand.
 **Depends on:** 31b.
 
-##### 31e. Show/hide triggers: **next**
+##### 31e. Show/hide triggers: **built** 2026-12-31, to be checked by hand
 
 **Produces:** a lasting state from a plugin that shows and hides: a Vizlet, set under "When to show" in the Vizlet Window tab, or a HoloFrame, set in the HoloFrame Editor, where the plugin's node goes left of the HoloFrame's. It is saved with them, also in the Library, in files and in backups.
-**Settle first:** what the Hide button does to a HoloFrame that has a trigger; how long a state has to last before it counts, so that nothing flickers.
+**Settled** (Krondor, 2026-12-31): the user's Hide always wins, and a state counts once it has lasted a quarter of a second.
 **Done when:** as in 31, for a state that shows and hides.
 **Depends on:** 31d.
 
@@ -3993,9 +4008,10 @@ the first release the database may also be thrown away, and the hand-off note th
 |---|---|
 | `about`, `upgrades` | The StarVizion that wrote it and its layout number; one script that has run |
 | `items` | One Vizlet, one HoloFrame, or one thing in the Library: a Vizlet, a Cortex with its nodes, or a node by itself, which is an item with one node; or one template, with its description. `about` has the number of the set of templates |
-| `vizlets`, `vizlet_tags`, `vizlet_modes`, `windows` | What a Vizlet has besides its graph |
+| `vizlets`, `vizlet_tags`, `windows` | What a Vizlet has besides its graph |
+| `show_states` | One ticked state in the show/hide trigger of a Vizlet or a HoloFrame |
 | `shown_vizlets` | One Vizlet that is on, and whether the user turned it on |
-| `holoframes`, `holoframe_vizlets` | One HoloFrame, whether it is on and where its node is; one Vizlet in it and where that node is |
+| `holoframes`, `holoframe_vizlets`, `holoframe_plugins` | One HoloFrame, whether it is on and where its node is; one Vizlet or plugin in it and where that node is |
 | `pictures` | The still picture on the card of one Vizlet, or of one thing in the Library, a PNG |
 | `nodes` | One node: its kind, name and place, its place among the layers, its Cortex |
 | `folded_sections` | One folded section of a node |

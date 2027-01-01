@@ -1,13 +1,13 @@
 //! The right pane's Vizlet Window tab (`docs/ui-layout.md`, Vizlet Window Panel): what the
-//! Vizlet is called, which HoloFrames it is in, where its window is and how it behaves, how it hides, and what it
-//! draws.
+//! Vizlet is called, which HoloFrames it is in, where its window is and how it behaves, what hides it and how, and what
+//! it draws.
 
 use std::time::Duration;
 
 use eframe::egui::{self, Id, PopupCloseBehavior, Ui};
 use starvizion_model::{
-    CaptureBackground, HoloFrame, Library, Rgba, Transition, TransitionKind, Vizlet, VizletId,
-    WindowPosition, WindowSettings, WindowSize,
+    CaptureBackground, HoloFrame, Library, Rgba, ShowKind, ShowWhen, Transition, TransitionKind,
+    Vizlet, VizletId, WindowPosition, WindowSettings, WindowSize,
 };
 
 use crate::colour_picker::{self, Alpha};
@@ -15,6 +15,8 @@ use crate::graph_editor::committed_text;
 use crate::holoframe_cards::HoloFrameAction;
 use crate::number_box::{self, Numbers};
 use crate::own_window;
+use crate::plugins::{self, Plugins};
+use crate::show_when_rows;
 use crate::vizlet_windows::Readout;
 
 /// The farthest place a window can be given, in points. Far more than any desk of monitors.
@@ -34,6 +36,7 @@ pub struct WindowEdits {
     pub name: Option<String>,
     pub tags: Option<Vec<String>>,
     pub window: Option<WindowSettings>,
+    pub show_when: Option<ShowWhen>,
     /// It was put into a HoloFrame, or taken out of one.
     pub holoframe: Option<HoloFrameAction>,
     /// Hide the Vizlet and show it again.
@@ -41,11 +44,12 @@ pub struct WindowEdits {
 }
 
 /// `vizlet`'s settings, and what its window drew lately (`readout`, `None` while it has no
-/// window). The HoloFrames are those in `library`.
+/// window). The HoloFrames are those in `library`, and `plugins` have the states for its show/hide trigger.
 pub fn show(
     ui: &mut Ui,
     vizlet: &Vizlet,
     library: &Library,
+    plugins: Plugins<'_>,
     readout: Option<Readout>,
 ) -> WindowEdits {
     egui::ScrollArea::vertical()
@@ -56,6 +60,10 @@ pub fn show(
             size_and_position(ui, vizlet.id(), &mut window);
             ui.separator();
             behaviour(ui, &mut window);
+            ui.separator();
+            let mut when = vizlet.show_when.clone();
+            when_to_show(ui, &mut when, plugins);
+            edits.show_when = (when != vizlet.show_when).then_some(when);
             ui.separator();
             let id = field(vizlet.id(), "transition");
             let is_on = readout.is_some();
@@ -213,11 +221,37 @@ fn behaviour(ui: &mut Ui, window: &mut WindowSettings) {
         .on_hover_text(OUTLINE_HELP);
 }
 
+/// The Vizlet's own show/hide trigger.
+fn when_to_show(ui: &mut Ui, when: &mut ShowWhen, plugins: Plugins<'_>) {
+    ui.label("When to show").on_hover_text(
+        "A state from a plugin can hide this Vizlet while it is on, and show it again. Hidden, its window stays, so \
+         OBS and Desktop+ keep it. If it is in HoloFrames that are on, one of them has to show it too.",
+    );
+    let kinds = [ShowKind::Always, ShowKind::ShowWhile, ShowKind::HideWhile];
+    show_when_rows::kinds(ui, &mut when.kind, &kinds);
+    if when.kind == ShowKind::Always {
+        return;
+    }
+    for plugin in plugins.iter() {
+        let description = plugin.description();
+        if plugins::states(description).next().is_some() {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(&description.name);
+                show_when_rows::states(ui, description, when);
+            });
+        }
+    }
+    show_when_rows::unknown(ui, plugins, when, |_| true);
+    if when.states().is_empty() {
+        ui.weak("Tick a state. Until then it is always shown.");
+    }
+}
+
 /// How the Vizlet goes when it is hidden and comes back. Returns whether that is to be tried, which only one that
 /// `is_on` can.
 fn show_and_hide(ui: &mut Ui, id: Id, transition: &mut Transition, is_on: bool) -> bool {
     ui.label("Showing and hiding").on_hover_text(
-        "How this Vizlet goes when its HoloFrame hides it, and comes back when it is shown again. \
+        "How this Vizlet goes when its HoloFrame or a state hides it, and comes back when it is shown again. \
          Its sounds fade over the same time.",
     );
     let Transition { kind, seconds } = transition;

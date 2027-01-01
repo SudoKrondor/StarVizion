@@ -10,7 +10,8 @@
 //!
 //! A Vizlet that is on is shown or hidden (D113). Hidden, its window stays where it is, empty and completely
 //! transparent, and lets the mouse through, so OBS and Desktop+ keep it. It goes and comes back as its
-//! [`Transition`] says, by its own window's clock (`visible.rs`).
+//! [`Transition`] says, by its own window's clock (`visible.rs`). Hidden it is by its own show/hide trigger, or when
+//! every HoloFrame that is on and has it is hidden, by the user or by that one's trigger.
 //!
 //! The windows are not eframe's (D47): `own_window.rs` draws them on StarVizion's own event loop
 //! and timer. This module decides which windows there are and what each draws: the main window
@@ -19,6 +20,7 @@
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::hash::Hash;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
@@ -30,14 +32,16 @@ use eframe::egui::{
 
 use crate::own_window::{OwnWindowsLink, Wanted};
 use starvizion_model::{
-    BlendMode, HoloFrameId, Library, SwitchedOn, Transition, TransitionKind, TurnedOnBy, Vizlet,
-    VizletId, WindowPosition,
+    BlendMode, HoloFrame, HoloFrameId, Library, ShowWhen, SwitchedOn, Transition, TransitionKind,
+    TurnedOnBy, Vizlet, VizletId, WindowPosition,
 };
 use starvizion_render::{Cut, Face, Layer, Part, TextFont};
 
 use crate::fonts::{self, SystemFonts};
 use crate::gpu_effects::{self, Mark};
+use crate::plugins::Plugins;
 use crate::runtime::Runtime;
+use crate::settled::Settled;
 use crate::visible::Visible;
 use crate::vizlet_picture::{Picture, SoftEffects};
 
@@ -60,7 +64,19 @@ pub enum WindowAction {
 pub enum HoloFrameState {
     Off,
     Shown,
+    /// The user hides it, whatever its trigger says.
     Hidden,
+    /// Only its trigger hides it.
+    HiddenByTrigger,
+}
+
+impl HoloFrameState {
+    pub fn is_hidden(self) -> bool {
+        matches!(
+            self,
+            HoloFrameState::Hidden | HoloFrameState::HiddenByTrigger
+        )
+    }
 }
 
 pub struct VizletWindows {
@@ -70,6 +86,9 @@ pub struct VizletWindows {
     on_changed: bool,
     /// The HoloFrames the user hides, all of them on. Not saved: one is shown when it is turned on.
     hiding: HashSet<HoloFrameId>,
+    /// What the show/hide trigger says of each HoloFrame that is on, and of each Vizlet that is on and loaded.
+    holoframe_triggers: HashMap<HoloFrameId, Settled>,
+    vizlet_triggers: HashMap<VizletId, Settled>,
     /// The Vizlets that are on and hidden, as of the last update.
     hidden: HashSet<VizletId>,
     /// Those that Try hides if they are shown, and shows if they are hidden, and until when.
@@ -205,6 +224,8 @@ impl VizletWindows {
             on: SwitchedOn::default(),
             on_changed: false,
             hiding: HashSet::new(),
+            holoframe_triggers: HashMap::new(),
+            vizlet_triggers: HashMap::new(),
             hidden: HashSet::new(),
             trying: HashMap::new(),
             visible: HashMap::new(),
@@ -267,16 +288,40 @@ impl VizletWindows {
     }
 
     pub fn holoframe(&self, id: HoloFrameId) -> HoloFrameState {
-        match (self.on.has_holoframe(id), self.hiding.contains(&id)) {
-            (false, _) => HoloFrameState::Off,
-            (true, false) => HoloFrameState::Shown,
-            (true, true) => HoloFrameState::Hidden,
+        if !self.on.has_holoframe(id) {
+            HoloFrameState::Off
+        } else if self.hiding.contains(&id) {
+            HoloFrameState::Hidden
+        } else if says_hide(&self.holoframe_triggers, id) {
+            HoloFrameState::HiddenByTrigger
+        } else {
+            HoloFrameState::Shown
         }
     }
 
     /// Whether a Vizlet is on and hidden. Trying its transition does not count.
     pub fn is_hidden(&self, id: VizletId) -> bool {
         self.hidden.contains(&id)
+    }
+
+    /// What hides a Vizlet, if it is hidden: its own trigger, its HoloFrames, or both.
+    pub fn why_hidden(&self, id: VizletId, library: &Library) -> Option<String> {
+        if !self.is_hidden(id) {
+            return None;
+        }
+        let with_it = self.on.holoframes().filter_map(|id| library.holoframe(id));
+        let with_it = with_it.filter(|holoframe| holoframe.has(id));
+        let hide = |holoframe: &&HoloFrame| self.holoframe(holoframe.id()).is_hidden();
+        let (hiding, showing): (Vec<_>, Vec<_>) = with_it.partition(hide);
+        let mut by: Vec<&str> = Vec::new();
+        if says_hide(&self.vizlet_triggers, id) {
+            by.push("its own trigger");
+        }
+        // WHY: while one of them shows it, the others do not hide it.
+        if showing.is_empty() {
+            by.extend(hiding.iter().map(|holoframe| holoframe.name.as_str()));
+        }
+        Some(format!("Hidden by {}.", by.join(", ")))
     }
 
     /// Hides a Vizlet that is shown and shows it again, or the other way round, for the user to see how it goes.
@@ -290,14 +335,35 @@ impl VizletWindows {
         &self.visible
     }
 
+    /// Hears what every trigger says now.
+    fn hear_triggers(&mut self, library: &Library, plugins: Plugins<'_>, now: Instant) {
+        let says = |when: &ShowWhen| when.says_show(|state| plugins.is_on(state));
+        let holoframes = self.on.holoframes();
+        let holoframes =
+            holoframes.filter_map(|id| Some((id, says(&library.holoframe(id)?.show_when))));
+        hear(&mut self.holoframe_triggers, holoframes.collect(), now);
+        let vizlets = self.on.vizlets().iter();
+        let vizlets = vizlets.filter_map(|&id| Some((id, says(&library.vizlet(id)?.show_when))));
+        hear(&mut self.vizlet_triggers, vizlets.collect(), now);
+    }
+
     /// Works out which Vizlets are hidden, and has those that no longer are, or now are, go there.
     fn show_and_hide(&mut self, context: &egui::Context, library: &Library, now: Instant) {
-        self.hidden = self.on.hidden(library, &self.hiding);
+        let hiding = self.on.holoframes();
+        let hiding = hiding.filter(|&id| self.holoframe(id).is_hidden());
+        self.hidden = self.on.hidden(library, &hiding.collect());
         let on = self.on.vizlets();
+        let by_their_own = on
+            .iter()
+            .filter(|id| says_hide(&self.vizlet_triggers, **id));
+        self.hidden.extend(by_their_own);
         self.trying
             .retain(|id, until| *until > now && on.contains(id));
-        if let Some(&next) = self.trying.values().min() {
-            context.request_repaint_after(next - now);
+        let holoframes = self.holoframe_triggers.values();
+        let triggers = holoframes.chain(self.vizlet_triggers.values());
+        let due = triggers.filter_map(Settled::due);
+        if let Some(next) = due.chain(self.trying.values().copied()).min() {
+            context.request_repaint_after(next.saturating_duration_since(now));
         }
         (self.visible).retain(|id, _| on.contains(id) && library.vizlet(*id).is_some());
         for &id in on {
@@ -313,9 +379,16 @@ impl VizletWindows {
 
     /// Hands each window what it should draw now, and asks it to redraw only if that
     /// changed. Windows of Vizlets switched off or gone are forgotten. Returns how many windows
-    /// were asked to redraw.
-    pub fn update(&mut self, context: &egui::Context, library: &Library, runtime: &Runtime) -> u32 {
+    /// were asked to redraw. `plugins` say which Vizlets and HoloFrames their triggers show.
+    pub fn update(
+        &mut self,
+        context: &egui::Context,
+        library: &Library,
+        runtime: &Runtime,
+        plugins: Plugins<'_>,
+    ) -> u32 {
         let now = Instant::now();
+        self.hear_triggers(library, plugins, now);
         self.show_and_hide(context, library, now);
         let mut redrawn = 0;
         self.open.retain(|id, _| self.visible.contains_key(id));
@@ -372,6 +445,26 @@ impl VizletWindows {
         }
         actions
     }
+}
+
+/// Takes what each trigger that there is now `says`, and forgets the others.
+fn hear<Id: Copy + Eq + Hash>(
+    triggers: &mut HashMap<Id, Settled>,
+    says: HashMap<Id, bool>,
+    now: Instant,
+) {
+    triggers.retain(|id, _| says.contains_key(id));
+    for (id, says_show) in says {
+        let trigger = triggers.entry(id);
+        let trigger = trigger.or_insert_with(|| Settled::at_once(says_show));
+        trigger.hear(says_show, now);
+    }
+}
+
+fn says_hide<Id: Eq + Hash>(triggers: &HashMap<Id, Settled>, id: Id) -> bool {
+    triggers
+        .get(&id)
+        .is_some_and(|trigger| !trigger.says_show())
 }
 
 impl OpenWindow {
@@ -674,7 +767,12 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 #[cfg(test)]
 mod tests {
+    use starvizion_model::{PluginNode, PluginState, ShowKind};
+    use starvizion_provider_api::{self as api, Description};
+    use starvizion_starcalc::Value;
+
     use super::*;
+    use crate::plugins::Plugin;
 
     #[test]
     fn the_readout_counts_the_last_seconds_frames_and_their_average_time() {
@@ -844,7 +942,7 @@ mod tests {
             };
             runtime.library_changed();
             runtime.update(&[id], library, readings, 0.0, true);
-            windows.update(&context, library, &runtime)
+            windows.update(&context, library, &runtime, readings.plugins)
         };
         assert_eq!((redrawn(&library), redrawn(&library)), (1, 0));
 
@@ -861,7 +959,62 @@ mod tests {
         windows: VizletWindows,
         holoframe: HoloFrameId,
         vizlet: Vizlet,
+        game: Game,
         context: egui::Context,
+    }
+
+    /// A made-up plugin with two lasting states, and whether each is on.
+    struct Game {
+        description: Description,
+        map: Option<bool>,
+        docked: Option<bool>,
+    }
+
+    impl Game {
+        fn new() -> Game {
+            let state = |id, label| {
+                let (on_off, lasting) = (api::ValueType::OnOff, api::Behaviour::Value);
+                api::Item::new(id, label, on_off, lasting, "")
+            };
+            let modes = api::Group::new("modes", "MODES", true)
+                .item(state("map", "On the map"))
+                .item(state("docked", "Docked"));
+            let icon = api::Icon::letters("G", [0, 0, 0]);
+            Game {
+                description: Description::new("game", "Game", "1.0.0", icon).group(modes),
+                map: None,
+                docked: None,
+            }
+        }
+    }
+
+    impl Plugin for Game {
+        fn description(&self) -> &Description {
+            &self.description
+        }
+
+        fn value(&self, item: &api::Item, _node: &PluginNode) -> Option<Value<'_>> {
+            let is_on = if item.id == "map" {
+                self.map
+            } else {
+                self.docked
+            };
+            is_on.map(Value::Boolean)
+        }
+
+        fn is_changing(&self, _item: &api::Item, _node: &PluginNode) -> bool {
+            false
+        }
+    }
+
+    fn while_on(kind: ShowKind, state: &str) -> ShowWhen {
+        let mut when = ShowWhen::new(kind);
+        let state = PluginState {
+            plugin: "game".to_owned(),
+            state: state.to_owned(),
+        };
+        when.set(&state, true);
+        when
     }
 
     impl Racing {
@@ -881,6 +1034,7 @@ mod tests {
                 windows,
                 holoframe: racing.id(),
                 vizlet,
+                game: Game::new(),
                 context: egui::Context::default(),
             };
             bench.run();
@@ -894,17 +1048,45 @@ mod tests {
             self.runtime.library_changed();
         }
 
+        /// Changes the trigger of the HoloFrame `id`.
+        fn trigger(&mut self, id: HoloFrameId, when: ShowWhen) {
+            let mut holoframe = self.library.holoframe(id).unwrap().clone();
+            holoframe.show_when = when;
+            self.library.insert_holoframe(holoframe);
+        }
+
+        /// Runs it until what the triggers say now counts.
+        fn run_on(&mut self) {
+            self.run();
+            std::thread::sleep(Duration::from_millis(260));
+            self.run();
+        }
+
+        fn is_hidden(&self) -> bool {
+            self.windows.is_hidden(self.vizlet.id())
+        }
+
+        fn why(&self) -> Option<String> {
+            (self.windows).why_hidden(self.vizlet.id(), &self.library)
+        }
+
         /// Returns how many windows were asked to redraw.
         fn run(&mut self) -> u32 {
+            let list: [&dyn Plugin; 1] = [&self.game];
             let signals = crate::signal_table::SignalTable::default();
             let readings = crate::synapse_step::Readings {
                 signals: &signals,
-                plugins: crate::plugins::Plugins::new(&[]),
+                plugins: Plugins::new(&list),
                 tried: None,
             };
             let on = [self.vizlet.id()];
             (self.runtime).update(&on, &self.library, readings, 0.0, true);
-            (self.windows).update(&self.context, &self.library, &self.runtime)
+            (self.windows).update(
+                &self.context,
+                &self.library,
+                &self.runtime,
+                readings.plugins,
+            )
         }
 
         fn hide(&mut self, hide: bool) -> u32 {
@@ -977,6 +1159,87 @@ mod tests {
         bench.run();
         assert_eq!(state(&bench), HoloFrameState::Shown);
         assert!(!bench.windows.is_hidden(bench.vizlet.id()));
+    }
+
+    #[test]
+    fn a_state_that_lasts_hides_a_holoframe_and_the_users_hide_wins() {
+        let mut bench = Racing::new(AT_ONCE);
+        let racing = bench.holoframe;
+        bench.trigger(racing, while_on(ShowKind::HideWhile, "map"));
+        let state = |bench: &Racing| bench.windows.holoframe(racing);
+        bench.run_on();
+        assert_eq!(state(&bench), HoloFrameState::Shown, "without a signal");
+
+        bench.game.map = Some(true);
+        bench.run();
+        assert!(!bench.is_hidden(), "it has to last");
+        bench.game.map = Some(false);
+        bench.run();
+        bench.game.map = Some(true);
+        bench.run_on();
+        assert_eq!(state(&bench), HoloFrameState::HiddenByTrigger);
+        assert!(bench.is_hidden() && bench.lets_the_mouse_through());
+        assert!(bench.windows.is_on(bench.vizlet.id()), "never turned off");
+        assert_eq!(bench.why().unwrap(), "Hidden by Racing.");
+
+        bench.hide(true);
+        bench.game.map = Some(false);
+        bench.run_on();
+        assert_eq!(state(&bench), HoloFrameState::Hidden, "the user's stays");
+        assert!(bench.is_hidden());
+        bench.hide(false);
+        assert_eq!(state(&bench), HoloFrameState::Shown);
+        assert_eq!((bench.is_hidden(), bench.why()), (false, None));
+
+        bench.game.map = Some(true);
+        bench.run_on();
+        bench.game.map = None;
+        bench.run_on();
+        assert!(!bench.is_hidden(), "the plugin says nothing any more");
+    }
+
+    #[test]
+    fn a_vizlet_is_shown_when_its_own_trigger_and_one_of_its_holoframes_say_so() {
+        let mut bench = Racing::new(AT_ONCE);
+        bench.trigger(bench.holoframe, while_on(ShowKind::ShowWhile, "docked"));
+        let mut flight = HoloFrame::new("Flight");
+        flight.put_in(bench.vizlet.id());
+        flight.show_when = while_on(ShowKind::HideWhile, "docked");
+        bench.library.insert_holoframe(flight.clone());
+        bench.game.docked = Some(false);
+        bench.run_on();
+        assert_eq!(bench.why().unwrap(), "Hidden by Racing.", "Flight is off");
+
+        bench.windows.change_on(|on| on.turn_holoframe_on(&flight));
+        bench.run();
+        assert!(!bench.is_hidden(), "one that shows it is enough");
+
+        bench.change(|vizlet| vizlet.show_when = while_on(ShowKind::HideWhile, "map"));
+        bench.game.map = Some(true);
+        bench.run_on();
+        assert_eq!(bench.why().unwrap(), "Hidden by its own trigger.");
+        bench.windows.hide_holoframe(flight.id(), true);
+        bench.run();
+        let why = bench.why().unwrap();
+        assert!(why.starts_with("Hidden by its own trigger, "), "{why}");
+        assert!(why.contains("Racing") && why.contains("Flight"), "{why}");
+        bench.game.map = Some(false);
+        bench.run_on();
+        assert!(bench.is_hidden(), "no HoloFrame shows it");
+    }
+
+    #[test]
+    fn what_is_turned_on_while_a_state_hides_it_is_hidden_from_the_start() {
+        let mut bench = Racing::new(Transition::default());
+        let id = bench.vizlet.id();
+        bench.windows.switch(id, false);
+        bench.run();
+        bench.change(|vizlet| vizlet.show_when = while_on(ShowKind::ShowWhile, "map"));
+        bench.game.map = Some(false);
+        bench.windows.switch(id, true);
+        bench.run();
+        assert!(bench.is_hidden() && bench.visible().is_gone(Instant::now()));
+        assert!(bench.windows.is_on(id));
     }
 
     #[test]

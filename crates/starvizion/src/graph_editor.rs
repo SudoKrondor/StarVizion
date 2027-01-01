@@ -33,6 +33,7 @@ mod find;
 mod glia_node;
 pub mod graph_place;
 mod holoframe_editor;
+mod holoframe_pane;
 mod kinesis_node;
 mod list_drag;
 mod loose_nodes;
@@ -467,17 +468,17 @@ impl GraphEditor {
         std::mem::take(&mut self.holoframe_actions)
     }
 
-    /// The left pane of a HoloFrame's tab: the Vizlets that can be put into it.
-    pub fn vizlets_to_put_in(
+    /// The left pane of a HoloFrame's tab: the plugins and the Vizlets that can be put into it.
+    pub fn holoframe_pane(
         &mut self,
         ui: &mut Ui,
-        library: &Library,
+        with: (&Library, Plugins<'_>),
         picture_of: &mut PictureOf<'_>,
     ) {
         let tab = self.focused_tab();
         let id = tab.and_then(EditorTab::holoframe);
-        if let Some(holoframe) = id.and_then(|id| library.holoframe(id)) {
-            let put_in = holoframe_editor::vizlets(ui, holoframe, library, picture_of);
+        if let Some(holoframe) = id.and_then(|id| with.0.holoframe(id)) {
+            let put_in = holoframe_pane::show(ui, holoframe, with, picture_of);
             self.holoframe_actions.extend(put_in);
         }
     }
@@ -1009,6 +1010,7 @@ impl GraphEditor {
         &mut self,
         ui: &mut Ui,
         library: &mut Library,
+        plugins: Plugins<'_>,
         readout: &dyn Fn(VizletId) -> Option<Readout>,
     ) -> Vec<Item> {
         let Some(index) = self.focused().and_then(|id| self.document_index(id)) else {
@@ -1016,15 +1018,18 @@ impl GraphEditor {
         };
         let vizlet = &mut self.documents[index].vizlet;
         let id = vizlet.id();
-        let edits = window_panel::show(ui, vizlet, library, readout(id));
+        let edits = window_panel::show(ui, vizlet, library, plugins, readout(id));
         self.holoframe_actions.extend(edits.holoframe);
         if edits.try_transition {
             self.try_asked = Some(id);
         }
         let mut changed = Vec::new();
-        if edits.window.is_some() || edits.tags.is_some() {
+        if edits.window.is_some() || edits.tags.is_some() || edits.show_when.is_some() {
             if let Some(window) = edits.window {
                 vizlet.window = window;
+            }
+            if let Some(show_when) = edits.show_when {
+                vizlet.show_when = show_when;
             }
             if let Some(tags) = edits.tags {
                 vizlet.tags = tags;
@@ -1438,7 +1443,7 @@ impl Tabs<'_, '_> {
             return;
         };
         let focus = self.focused == Some(EditorTab::HoloFrame { holoframe: id });
-        let with = (&*self.library, self.windows);
+        let with = (&*self.library, self.plugins, self.windows);
         let done = editor.show(ui, holoframe, with, self.picture_of, focus);
         self.holoframe_actions.extend(done.actions);
         if done.refused.is_some() {

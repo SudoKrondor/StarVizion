@@ -100,7 +100,7 @@ fn left_pane(
         LeftPane::InputSources => "Input sources",
         LeftPane::Shapes => "Shapes",
         LeftPane::Attached => "Attached",
-        LeftPane::Vizlets => "Vizlets",
+        LeftPane::HoloFrame => "Plugins and Vizlets",
     };
     if shell.left_folded {
         shell.left_folded = !strip(ui, Side::Left, title);

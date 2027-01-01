@@ -3,7 +3,9 @@
 
 use std::collections::HashSet;
 
-use starvizion_model::{HoloFrame, HoloFrameId, Library, SwitchedOn, VizletId};
+use starvizion_model::{
+    GraphPosition, HoloFrame, HoloFrameId, Library, PluginState, SwitchedOn, VizletId,
+};
 
 use super::StarVizionApp;
 use super::whole_holoframes::ForWhole;
@@ -33,8 +35,17 @@ impl StarVizionApp {
             HoloFrameAction::TakeOut(id, vizlet) => {
                 self.edit_holoframe(id, |holoframe| holoframe.take_out(vizlet));
             }
+            HoloFrameAction::PutPluginIn(id, plugin, state, at) => {
+                self.put_plugin_in(id, &plugin, state.as_ref(), at);
+            }
+            HoloFrameAction::TakePluginOut(id, plugin) => {
+                self.edit_holoframe(id, |holoframe| holoframe.take_plugin_out(&plugin));
+            }
+            HoloFrameAction::SetShowWhen(id, when) => {
+                self.edit_holoframe(id, |holoframe| holoframe.show_when = when);
+            }
             HoloFrameAction::Move(id, node, to) => {
-                self.edit_holoframe(id, |holoframe| holoframe.move_node(node, to));
+                self.edit_holoframe(id, |holoframe| holoframe.move_node(&node, to));
             }
             HoloFrameAction::Open(id) => {
                 self.shell.view = View::Editor;
@@ -45,6 +56,22 @@ impl StarVizionApp {
             HoloFrameAction::Export(id) => self.with_whole_holoframe(id, ForWhole::Export),
             HoloFrameAction::Import => self.exchange.choose_files(exchange::Place::HoloFrames),
         }
+    }
+
+    /// Puts a plugin into the HoloFrame `id` and ticks its `state`, as one Undo.
+    fn put_plugin_in(
+        &mut self,
+        id: HoloFrameId,
+        plugin: &str,
+        state: Option<&PluginState>,
+        at: Option<GraphPosition>,
+    ) {
+        self.edit_holoframe(id, |holoframe| {
+            holoframe.put_plugin_in(plugin, at);
+            if let Some(state) = state {
+                holoframe.show_when.set(state, true);
+            }
+        });
     }
 
     /// Makes a new HoloFrame, off, with `vizlet` in it if there is one.

@@ -912,7 +912,9 @@ impl StarVizionApp {
         let evaluated = self.runtime.update(on, &self.library, readings, now, tick);
         let settings = self.settings.settings();
         self.sounds.set_volume(settings.volume, settings.is_muted);
-        let redrawn = self.windows.update(context, &self.library, &self.runtime);
+        let redrawn = self
+            .windows
+            .update(context, &self.library, &self.runtime, plugins);
         let visible = self.windows.visible();
         self.sounds.follow(visible);
         for (id, audio) in self.runtime.sounds_due(plugins) {
@@ -1122,12 +1124,14 @@ impl StarVizionApp {
                 let library = &mut self.library;
                 changed.extend(self.graph_editor.attached(ui, library, of_devices, parts));
             }
-            EditorPart::Left(LeftPane::Vizlets) => {
+            EditorPart::Left(LeftPane::HoloFrame) => {
                 let autosave = self.autosave.as_ref().ok();
                 let pictures = &mut self.card_pictures;
                 let picture_of = &mut |shown: Shown<'_>| pictures.shown(shown, autosave);
-                self.graph_editor
-                    .vizlets_to_put_in(ui, &self.library, picture_of);
+                let streams = self.streams.now();
+                let list = streams.plugins();
+                let with = (&self.library, Plugins::new(&list));
+                self.graph_editor.holoframe_pane(ui, with, picture_of);
             }
             EditorPart::Left(LeftPane::InputSources) => {
                 let sources = (&self.names, &self.signals, &mut self.streams);
@@ -1177,7 +1181,10 @@ impl StarVizionApp {
                 let windows = &self.windows;
                 let readout = |id| windows.readout(id);
                 let library = &mut self.library;
-                changed.extend(self.graph_editor.vizlet_window(ui, library, &readout));
+                let streams = self.streams.now();
+                let list = streams.plugins();
+                let plugins = Plugins::new(&list);
+                changed.extend((self.graph_editor).vizlet_window(ui, library, plugins, &readout));
             }
         });
         if !selected_node_shown {

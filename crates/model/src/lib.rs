@@ -48,6 +48,7 @@ mod plugin_node;
 mod point;
 mod preset;
 mod replacement;
+mod show_when;
 mod signal;
 mod size_lock;
 mod sound_file;
@@ -113,6 +114,7 @@ pub use plugin_node::{PluginNode, TriggerId};
 pub use point::{Coordinate, Join, Point, Renumbered, path_point, point_of_coordinate};
 pub use preset::{CUSTOM_PRESET, PRESETS, Preset};
 pub use replacement::{FormerDevice, OldSignal, OldSignalId, Replacement, ReplacementId};
+pub use show_when::{PluginState, ShowKind, ShowWhen};
 pub use signal::{Signal, SignalKind};
 pub use size_lock::{Size, SizeLock};
 pub use sound_file::{NotAFileName, SoundFile};
@@ -130,6 +132,6 @@ pub use user_library::{
     TemplateSummary, UserLibrary,
 };
 pub use vizlet::{
-    CaptureBackground, GameModeId, ModeVisibility, Transition, TransitionKind, Vizlet,
-    WindowPosition, WindowSettings, WindowSize, WindowSizeError,
+    CaptureBackground, Transition, TransitionKind, Vizlet, WindowPosition, WindowSettings,
+    WindowSize, WindowSizeError,
 };
