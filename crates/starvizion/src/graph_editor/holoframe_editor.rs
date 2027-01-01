@@ -1,6 +1,6 @@
 //! The HoloFrame Editor (`docs/ui-layout.md`, The HoloFrame Editor; D113): a tab with a graph of one HoloFrame.
-//! Its own node is joined by a line to each Vizlet in it, on its right, and to each plugin whose states show and hide
-//! them, on its left. The left pane (`holoframe_pane.rs`) lists what can be put in. To be on the graph is to be in
+//! It runs from left to right, as a Vizlet's graph does (D117): a line goes from the right of each Vizlet in it, and of
+//! each plugin whose states show and hide them, to the left of its own node. The left pane (`holoframe_pane.rs`) lists what can be put in. To be on the graph is to be in
 //! the HoloFrame, so nothing is loose there, and the lines have no pieces to pull at.
 
 use std::collections::HashMap;
@@ -22,14 +22,14 @@ use starvizion_model::{
 use super::graph_place::{self, GraphView, Place};
 use super::holoframe_pane::DraggedPlugin;
 use super::selection::Click;
-use crate::card::{self, CARD, Renaming};
+use crate::card::{self, CARD, INSET, Renaming};
 use crate::card_pictures::{PictureOf, Shown};
 use crate::graph_view::Tint;
 use crate::holoframe_cards::{self, HoloFrameAction};
 use crate::pieces::{self, CLOSE_SIZE};
 use crate::plugins::Plugins;
 use crate::show_when_rows;
-use crate::theme;
+use crate::theme::{self, POSTER};
 use crate::vizlet_windows::{HoloFrameState, VizletWindows};
 
 /// The title bar of the HoloFrame's node (`docs/mockups/StarVizion_Mockup_v2_Graph.html`), dark in every theme as
@@ -37,6 +37,8 @@ use crate::vizlet_windows::{HoloFrameState, VizletWindows};
 const TITLE_BAR: Color32 = Color32::from_rgb(0x1C, 0x5E, 0x6B);
 /// How high the name on a title bar is.
 const TITLE: f32 = 20.0;
+/// Between the two badges on it.
+const BADGE_GAP: f32 = 4.0;
 /// How wide a line is, and the farthest its ends run straight on.
 const LINE: f32 = 2.0;
 const BEND: f32 = 80.0;
@@ -74,6 +76,11 @@ impl HoloFrameEditor {
 
     pub(super) fn place(&self) -> Option<Place> {
         self.view.place()
+    }
+
+    #[cfg(test)]
+    pub(super) fn own_width(&self) -> f32 {
+        self.frames[&HoloFrameNode::HoloFrame].width()
     }
 
     /// Has the name typed anew on the HoloFrame's node, and brings that into view.
@@ -279,16 +286,20 @@ impl Viewer<'_, '_> {
         let stroke = Stroke::new(LINE, ui.visuals().weak_text_color());
         let lines = self.frames.iter().filter_map(|(node, rect)| match node {
             HoloFrameNode::HoloFrame => None,
-            HoloFrameNode::Plugin(_) => Some(line(rect.right_center(), own.left_center(), stroke)),
-            HoloFrameNode::Vizlet(_) => Some(line(own.right_center(), rect.left_center(), stroke)),
+            HoloFrameNode::Plugin(_) | HoloFrameNode::Vizlet(_) => {
+                Some(line(rect.right_center(), own.left_center(), stroke))
+            }
         });
         painter.set(*place, Shape::Vec(lines.collect()));
     }
 
-    /// The HoloFrame's name, which a double-click has typed anew.
+    /// The HoloFrame's name, which a double-click has typed anew, and the badges that say what it is.
     fn own_title(&mut self, ui: &mut Ui) {
         let (id, name) = (self.holoframe.id(), &self.holoframe.name);
-        let (rect, _) = ui.allocate_exact_size(vec2(CARD, TITLE), Sense::hover());
+        let size = vec2(CARD + INSET + badges_width(ui), TITLE);
+        let (bar, _) = ui.allocate_exact_size(size, Sense::hover());
+        let (rect, badges) = bar.split_left_right_at_x(bar.left() + CARD);
+        paint_badges(ui, badges.with_min_x(badges.left() + INSET), self.state);
         if self.renaming.is_none() {
             let title = title(ui, rect, name, "Double-click to rename");
             if title.double_clicked() {
@@ -326,7 +337,7 @@ impl Viewer<'_, '_> {
         }
     }
 
-    /// ON or OFF with its button, Hide or Show, how many Vizlets are in it, and how its plugins' states show or hide
+    /// The button that turns it on or off, Hide or Show, how many Vizlets are in it, and how its plugins' states show or hide
     /// them.
     fn own_body(&mut self, ui: &mut Ui) {
         let asked = holoframe_cards::switches(ui, self.holoframe.id(), self.state);
@@ -378,6 +389,29 @@ impl Viewer<'_, '_> {
 }
 
 const OPENS: &str = "Double-click to open this Vizlet in a tab of its own";
+
+/// The badge beside ON while the HoloFrame is hidden.
+const HIDDEN: &str = "hidden";
+
+/// The room for the badges on the HoloFrame's title bar: for the most there can be, so that the name and the node keep
+/// their width whatever it is.
+fn badges_width(ui: &Ui) -> f32 {
+    let width = |word| card::badge_size(ui, word).x;
+    let [off, on] = [false, true].map(|is_on| width(card::state_words(is_on, false).0));
+    off.max(on + BADGE_GAP + width(HIDDEN))
+}
+
+/// OFF, ON, or ON and "hidden", from the left of `room`.
+fn paint_badges(ui: &Ui, room: Rect, state: HoloFrameState) {
+    let (word, colour) = card::state_words(state != HoloFrameState::Off, false);
+    let top = room.center().y - card::badge_size(ui, word).y / 2.0;
+    let at = pos2(room.left(), top);
+    let first = card::paint_badge_at(ui, at, word, colour, POSTER.badge);
+    if state.is_hidden() {
+        let at = pos2(first.right() + BADGE_GAP, top);
+        card::paint_badge_at(ui, at, HIDDEN, colour, POSTER.badge);
+    }
+}
 
 /// A name on a title bar, cut to fit `rect`.
 fn title(ui: &mut Ui, rect: Rect, name: &str, hint: &str) -> egui::Response {
@@ -536,6 +570,83 @@ impl SnarlViewer<HoloFrameNode> for Viewer<'_, '_> {
             let outline = rect.expand(2.0);
             ui.painter()
                 .rect_stroke(outline, 6.0, line, StrokeKind::Outside);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use starvizion_model::WindowPosition;
+
+    use super::*;
+    use crate::fonts::SystemFonts;
+    use crate::own_window::OwnWindowsLink;
+
+    /// Draws the graph of `holoframe`. Returns the ends of its lines, in graph space.
+    fn draw(
+        editor: &mut HoloFrameEditor,
+        holoframe: &HoloFrame,
+        library: &Library,
+    ) -> Vec<(Pos2, Pos2)> {
+        let windows = VizletWindows::new(OwnWindowsLink::default(), SystemFonts::none());
+        let context = theme::main_window_context();
+        let mut lines = Vec::new();
+        for _ in 0..3 {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 800.0))),
+                ..egui::RawInput::default()
+            };
+            let mut output = context.run_ui(input, |ui| {
+                let with = (library, Plugins::none(), &windows);
+                editor.show(ui, holoframe, with, &mut |_| None, true);
+            });
+            output.textures_delta.clear();
+            let to_graph = editor.view.to_screen().inverse();
+            let shapes = output.shapes.into_iter().flat_map(|clipped| {
+                let Shape::Vec(shapes) = clipped.shape else {
+                    return Vec::new();
+                };
+                shapes
+            });
+            let curves = shapes.filter_map(|shape| match shape {
+                Shape::CubicBezier(curve) => Some(curve.points),
+                _ => None,
+            });
+            lines = curves
+                .map(|points| (to_graph * points[0], to_graph * points[3]))
+                .collect();
+        }
+        lines
+    }
+
+    #[test]
+    fn a_line_goes_from_the_right_of_each_vizlet_and_plugin_to_the_left_of_the_holoframe() {
+        let mut library = Library::default();
+        let mut holoframe = HoloFrame::new("Racing");
+        for _ in 0..3 {
+            let vizlet = super::super::new_vizlet(&library, WindowPosition::default());
+            holoframe.put_in(vizlet.id());
+            library.insert_vizlet(vizlet);
+        }
+        holoframe.put_plugin_in("game", None);
+        let mut editor = HoloFrameEditor::new(None);
+
+        let lines = draw(&mut editor, &holoframe, &library);
+
+        assert_eq!(lines.len(), 4);
+        let own = editor.frames[&HoloFrameNode::HoloFrame];
+        let others = editor.frames.iter();
+        let others = others.filter(|(node, _)| **node != HoloFrameNode::HoloFrame);
+        for (node, frame) in others {
+            assert!(frame.right() < own.left(), "{node:?} is left of it");
+            let starts = |(from, _): &&(Pos2, Pos2)| from.distance(frame.right_center()) < 1.0;
+            let (_, to) = lines.iter().find(starts).expect("it has a line");
+            assert!(to.distance(own.left_center()) < 1.0, "{node:?}");
+        }
+        let frames: Vec<Rect> = editor.frames.values().copied().collect();
+        for (at, frame) in frames.iter().enumerate() {
+            let covers = |other: &Rect| frame.intersects(*other);
+            assert!(!frames[at + 1..].iter().any(covers), "none covers another");
         }
     }
 }

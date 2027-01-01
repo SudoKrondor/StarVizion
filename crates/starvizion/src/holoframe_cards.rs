@@ -66,11 +66,10 @@ pub struct DraggedVizlet {
 
 /// The row with the play button, the name and the menu.
 const HEADER: f32 = 36.0;
-/// The dark part of it, with ON or OFF and the play button, and how wide it is with "ON, hidden".
-const SWITCH: f32 = 78.0;
-const SWITCH_HIDDEN: f32 = 108.0;
-/// The button that hides it and shows it again.
-const HIDE: Vec2 = vec2(48.0, 24.0);
+/// How high the button is that hides it and shows it again, and what it says.
+const HIDE: f32 = 24.0;
+const HIDE_WORD: &str = "Hide";
+const SHOW_WORD: &str = "Show";
 const MENU: f32 = 40.0;
 const NEW_BUTTON: f32 = 40.0;
 const CHIP: f32 = 22.0;
@@ -213,9 +212,9 @@ impl HoloFrameCards {
     ) -> Option<HoloFrameAction> {
         let id = holoframe.id();
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEADER), Sense::hover());
-        let (switches, rest) = rect.split_left_right_at_x(rect.left() + switches_width(state));
+        let (switches, rest) = rect.split_left_right_at_x(rect.left() + switches_width(ui, true));
         let (strip, menu) = rest.split_left_right_at_x(rest.right() - MENU);
-        let mut action = switches_in(ui, switches, id, state);
+        let mut action = switches_in(ui, switches, id, state, true);
         let typed = card::name(ui, strip, (id, &holoframe.name), &mut self.renaming);
         match typed.map(|typed| library.new_name_of_holoframe(holoframe, &typed)) {
             Some(Ok(new)) => action = new.map(|new| HoloFrameAction::Rename(id, new)).or(action),
@@ -275,48 +274,67 @@ impl HoloFrameCards {
     }
 }
 
-/// How wide [`switches_in`] is.
-fn switches_width(state: HoloFrameState) -> f32 {
-    match state {
-        HoloFrameState::Off => SWITCH,
-        HoloFrameState::Shown => SWITCH + INSET + HIDE.x,
-        HoloFrameState::Hidden | HoloFrameState::HiddenByTrigger => SWITCH_HIDDEN + INSET + HIDE.x,
+/// How wide the dark part with the round button is. With a label, it has room for the longest one, so that what is
+/// beside it stays where it is whatever the HoloFrame is.
+fn switch_width(ui: &Ui, with_label: bool) -> f32 {
+    let button = 2.0 * (INSET + RADIUS);
+    if !with_label {
+        return button;
     }
+    let states = [(false, false), (true, false), (true, true)];
+    let words = states.map(|(is_on, is_hidden)| card::state_words(is_on, is_hidden).0);
+    let widths = words.map(|word| card::badge_size(ui, word).x);
+    INSET + widths.into_iter().fold(0.0, f32::max) + button
 }
 
-/// ON or OFF with the round button that turns the HoloFrame on or off, and while it is on the one that hides it or
-/// shows it again.
+/// How large the button that hides and shows is, with either word on it.
+fn hide_size(ui: &Ui) -> Vec2 {
+    let words = [HIDE_WORD, SHOW_WORD].map(|word| card::text_size(ui, word, TextStyle::Button));
+    let text = words.into_iter().fold(Vec2::ZERO, Vec2::max);
+    let with_padding = text + 2.0 * ui.spacing().button_padding;
+    vec2(with_padding.x, with_padding.y.max(HIDE))
+}
+
+/// How wide [`switches_in`] is: the same whether the HoloFrame is off, on or hidden.
+fn switches_width(ui: &Ui, with_label: bool) -> f32 {
+    switch_width(ui, with_label) + INSET + hide_size(ui).x
+}
+
+/// The round button that turns the HoloFrame on or off, and while it is on the one that hides it or shows it again.
 pub fn switches(ui: &mut Ui, id: HoloFrameId, state: HoloFrameState) -> Option<HoloFrameAction> {
-    let size = vec2(switches_width(state), HEADER);
+    let size = vec2(switches_width(ui, false), HEADER);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-    switches_in(ui, rect, id, state)
+    switches_in(ui, rect, id, state, false)
 }
 
+/// The same, after a label with what the HoloFrame is if it is to be `with_label`.
 fn switches_in(
     ui: &mut Ui,
     rect: Rect,
     id: HoloFrameId,
     state: HoloFrameState,
+    with_label: bool,
 ) -> Option<HoloFrameAction> {
     let is_on = state != HoloFrameState::Off;
     let is_hidden = state.is_hidden();
-    let width = if is_hidden { SWITCH_HIDDEN } else { SWITCH };
+    let width = switch_width(ui, with_label);
     let (switch, rest) = rect.split_left_right_at_x(rect.left() + width);
-    if switch_button(ui, switch, id, state) {
+    if switch_button(ui, switch, id, state, with_label) {
         return Some(HoloFrameAction::Switch(id, !is_on));
     }
     if !is_on {
         return None;
     }
     let (word, hint) = if is_hidden {
-        ("Show", "Show its Vizlets again")
+        (SHOW_WORD, "Show its Vizlets again")
     } else {
         (
-            "Hide",
+            HIDE_WORD,
             "Make its Vizlets invisible. They stay on, so OBS and Desktop+ keep their windows.",
         )
     };
-    let place = Rect::from_min_size(rest.min + vec2(INSET, (HEADER - HIDE.y) / 2.0), HIDE);
+    let size = hide_size(ui);
+    let place = Rect::from_min_size(rest.min + vec2(INSET, (HEADER - size.y) / 2.0), size);
     let place = UiBuilder::new().max_rect(place);
     // WHY: an id of its own, so a click does not go to whatever is drawn there next.
     let mut ui = ui.new_child(place.id_salt(("holoframe_hide", id)));
@@ -325,27 +343,36 @@ fn switches_in(
     visuals.widgets.inactive.weak_bg_fill = visuals.extreme_bg_color;
     // WHY: the user cannot show what the trigger hides.
     let can_click = state != HoloFrameState::HiddenByTrigger;
-    let button = ui.add_enabled_ui(can_click, |ui| ui.add_sized(HIDE, egui::Button::new(word)));
+    let button = ui.add_enabled_ui(can_click, |ui| ui.add_sized(size, egui::Button::new(word)));
     let why = "Its trigger hides it now. It is set in the HoloFrame Editor.";
     let button = button.inner.on_hover_text(hint).on_disabled_hover_text(why);
     let clicked = button.clicked();
     clicked.then_some(HoloFrameAction::Hide(id, !is_hidden))
 }
 
-/// ON or OFF, and the round button that turns the HoloFrame on or off. Returns whether it was clicked.
-fn switch_button(ui: &Ui, rect: Rect, id: HoloFrameId, state: HoloFrameState) -> bool {
+/// The round button that turns the HoloFrame on or off, after ON or OFF if it is `with_label`. Returns whether it was
+/// clicked.
+fn switch_button(
+    ui: &Ui,
+    rect: Rect,
+    id: HoloFrameId,
+    state: HoloFrameState,
+    with_label: bool,
+) -> bool {
     // WHY: dark in every theme, as the pictures on the Vizlets' cards are, for the same colours on it.
     ui.painter().rect_filled(rect, 4.0, POSTER.back);
     let is_on = state != HoloFrameState::Off;
-    let (word, colour) = card::state_words(is_on, state.is_hidden());
     let hint = if is_on {
         "Turn off the Vizlets it turned on"
     } else {
         "Turn on all the Vizlets in it"
     };
-    // WHY: a badge goes into the top left corner, and this one is to be level with the button.
-    let level = Rect::from_center_size(rect.center(), vec2(rect.width(), 2.0 * RADIUS));
-    card::paint_badge(ui, level, word, colour, POSTER.badge);
+    if with_label {
+        let (word, colour) = card::state_words(is_on, state.is_hidden());
+        // WHY: a badge goes into the top left corner, and this one is to be level with the button.
+        let level = Rect::from_center_size(rect.center(), vec2(rect.width(), 2.0 * RADIUS));
+        card::paint_badge(ui, level, word, colour, POSTER.badge);
+    }
     let button = card::round_button_rect(rect.translate(vec2(0.0, INSET + RADIUS - HEADER / 2.0)));
     let button = card::button_over(ui, button, Id::unique(("holoframe_play", id)), hint);
     card::paint_play_button(ui, &button, is_on);

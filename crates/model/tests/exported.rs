@@ -10,9 +10,9 @@ use std::path::{Path, PathBuf};
 use common::{StickDot, TempFolder};
 use rusqlite::Connection;
 use starvizion_model::{
-    ArchiveError, DeviceIdentity, DeviceNode, Engram, GraphPosition, HoloFrame, ImportedItem,
-    ItemFiles, Kinesis, Library, Look, NodeKind, Part, PluginState, Preset, Rgba, Saved,
-    SavedCortex, SavedKind, ShowKind, SoundFile, WholeHoloFrame, WholeVizlet, file_name_for,
+    ArchiveError, DeviceIdentity, DeviceNode, Engram, GraphPosition, HoloFrame, HoloFrameNode,
+    ImportedItem, ItemFiles, Kinesis, Library, Look, NodeKind, Part, PluginState, Preset, Rgba,
+    Saved, SavedCortex, SavedKind, ShowKind, SoundFile, WholeHoloFrame, WholeVizlet, file_name_for,
 };
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
@@ -558,7 +558,11 @@ fn a_file_an_older_starvizion_exported_is_imported_with_everything_in_it() {
         assert_eq!(there.sounds(), ["horn.wav"]);
         count += 1;
         if let Saved::HoloFrame(whole) = &imported.saved {
-            assert_same_holoframe(whole, &holoframe());
+            let mut expected = holoframe();
+            // WHY: it was left of its Vizlets, and goes to the right of them (D117).
+            let right = GraphPosition { x: 330.0, y: 0.0 };
+            (expected.holoframe).move_node(&HoloFrameNode::HoloFrame, right);
+            assert_same_holoframe(whole, &expected);
             continue;
         }
         let whole = a_vizlet(&imported.saved);

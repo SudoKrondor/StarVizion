@@ -106,7 +106,8 @@ fn the_holoframe_editor_hides_and_shows_it_too() {
 
     bench.click_at(bench.on_graph("Hide"));
     bench.frame(Vec::new());
-    assert!(bench.is_hidden(stick) && bench.has_text("ON, hidden"));
+    assert!(bench.is_hidden(stick));
+    bench.on_graph("hidden");
     bench.click_at(bench.on_graph("Show"));
     bench.frame(Vec::new());
     assert!(!bench.is_hidden(stick));

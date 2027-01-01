@@ -4199,6 +4199,7 @@ In code: `crates/starvizion/src/axis_receptor.rs` and `crates/starvizion/src/gra
 
 **How the HoloFrame Editor is built** (slice 31b; Krondor approved the picks, 2026-12-31)
 
+- *Changed since (Alan, agreed with Krondor, 2027-01-01, [D117](#d117-the-holoframe-editor-runs-from-left-to-right)):* the HoloFrame's node is on the right, and its Vizlets are on the left with the plugins.
 - **It is a tab in EDITOR with a graph:** the HoloFrame's node on the left, and a plain line from it to each of its Vizlets. The signal goes from a plugin to the HoloFrame, and from there to the Vizlets. The lines have no pieces to pull at: to be on the graph is to be in the HoloFrame, so there is no loose Vizlet there.
 - **The left pane lists the user's Vizlets,** to drag onto the graph or put in with **+**. There is no right pane.
 - **Taking a Vizlet out never deletes it.** The HoloFrame's own node cannot be removed.
@@ -4346,3 +4347,13 @@ There were two gaps, both closed in 31d: names that differ only in capitals coun
 - **It is the same on and off as in the Library** and in the window's own menu, not a setting of the Vizlet: Undo does not cover it, and "Open when StarVizion starts" is apart from it.
 - **The tooltip says what a click will do:** "Turn on (opens the Vizlet's window)" or "Turn off (closes the Vizlet's window)".
 - **The Vizlet node's smallest width is 182,** where it was 170, for six buttons to fit.
+
+## D117. The HoloFrame Editor runs from left to right
+
+*Alan, agreed with Krondor, 2027-01-01. It changes where the nodes are in [D113](#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them).*
+
+- **The HoloFrame is on the right of its graph, and its Vizlets are on the left,** as in a Vizlet's graph, where everything flows from left to right. A line goes from the right side of each Vizlet to the left side of the HoloFrame.
+- **Plugins stay on the left,** in one column with the Vizlets. What is put in without a place goes left of the HoloFrame, under the lowest one there.
+- **The title bar of its node says what the HoloFrame is, in badges:** OFF, or ON, with "hidden" beside it while it is hidden. The buttons are on a line of their own below it, which leaves room for plugins to be attached to the node later.
+- **Nothing moves when it is turned on or off, hidden or shown,** neither on the node nor on the card in LIBRARY. There is always room for the longest label and for the wider of "Show" and "Hide", measured from the text.
+- **HoloFrames there were before are turned round once,** by the script `0045__holoframe_on_the_right`, also those in files. The Vizlets stay where they are. The HoloFrame goes to the right of them, and its plugins go under the lowest. One that was right of its Vizlets is left as it is.

@@ -116,17 +116,37 @@ pub fn state_words(is_on: bool, is_hidden: bool) -> (&'static str, Color32) {
     }
 }
 
+/// Around the word on a badge.
+const BADGE_PADDING: Vec2 = vec2(5.0, 1.0);
+
 /// A word in the top left corner of the picture. Returns where it is.
 pub fn paint_badge(ui: &Ui, poster: Rect, text: &str, colour: Color32, back: Color32) -> Rect {
+    paint_badge_at(ui, poster.min + Vec2::splat(INSET), text, colour, back)
+}
+
+/// A badge with its top left corner at `at`. Returns where it is.
+pub fn paint_badge_at(ui: &Ui, at: Pos2, text: &str, colour: Color32, back: Color32) -> Rect {
     let font = TextStyle::Small.resolve(ui.style());
     let painter = ui.painter();
     let text = painter.layout_no_wrap(text.to_owned(), font, colour);
-    let padding = vec2(5.0, 1.0);
-    let at = poster.min + Vec2::splat(INSET);
-    let behind = Rect::from_min_size(at, text.size() + 2.0 * padding);
+    let behind = Rect::from_min_size(at, text.size() + 2.0 * BADGE_PADDING);
     painter.rect_filled(behind, 3.0, back);
-    painter.galley(at + padding, text, colour);
+    painter.galley(at + BADGE_PADDING, text, colour);
     behind
+}
+
+/// How large the badge with `text` is.
+pub fn badge_size(ui: &Ui, text: &str) -> Vec2 {
+    text_size(ui, text, TextStyle::Small) + 2.0 * BADGE_PADDING
+}
+
+/// How large `text` is on one line.
+pub fn text_size(ui: &Ui, text: &str, style: TextStyle) -> Vec2 {
+    let font = style.resolve(ui.style());
+    let text = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), font, Color32::WHITE);
+    text.size()
 }
 
 /// Where the round button in the bottom right corner of the picture is.
