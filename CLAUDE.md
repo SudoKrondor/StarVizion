@@ -31,5 +31,5 @@ Follow `docs/CODING_STANDARD.md`. The rules below take precedence where they ove
   Elite Intel being installed.
 - **`starvizion-provider-api` is public.** Third-party developers build against it: change it only
   compatibly, and version it.
-- **No sandboxed packaging.** Installers are a setup `.exe`, `.deb` and `.rpm`. Never Flatpak or Snap.
+- **No sandboxed packaging.** A setup `.exe` for one user on Windows, an AppImage on Linux (D114). Never Flatpak or Snap.
 - Record a new architectural decision in `docs/DECISIONS.md`, with who decided it and when.

@@ -54,7 +54,7 @@ and game data in VR, where a keyboard is of little use anyway.
 
 ## D6. Native installers only
 
-*Krondor, 2026-11-17.*
+*Krondor, 2026-11-17. Changed on 2026-12-31 ([D114](#d114-packages-releases-and-updates)): an AppImage on Linux, with `.deb` and `.rpm` perhaps later. No sandbox still stands.*
 
 A setup `.exe` on Windows; `.deb` and `.rpm` on Linux (gamers mostly run Fedora- or Debian-derived distributions).
 No Flatpak, no Snap, no storefront: a sandbox breaks global input hooks, desktop overlays and talking to other
@@ -201,7 +201,8 @@ a gamepad has. A gamepad layout drops or renames them. Raw access also gives the
 sticks apart ([Multi-Device Identity](vizlet-and-node-system.md#multi-device-identity)).
 
 **Follows from it:** on Linux, reading `/dev/input` needs permission. The `.deb` and `.rpm` can ship a udev rule for
-game controllers (D6). Which crates each backend uses is settled in the Input brief.
+game controllers (D6). Which crates each backend uses is settled in the Input brief. *2026-12-31: an AppImage cannot ship
+one; see [D114](#d114-packages-releases-and-updates).*
 
 ## D14. VR overlays go through OpenVR
 
@@ -4249,3 +4250,32 @@ What is on after a restart was also open, and was settled by Krondor on 2026-12-
 
 **What is there already:** the user's Vizlets cannot have the same name, a window's title is its Vizlet's name, and it follows a new name. On Windows, OBS and Desktop+ in SteamVR capture a click-through window (Alan's tests, 2026-12-15, [D47](#d47-vizlet-windows-are-drawn-outside-eframe-on-starvizions-own-event-loop)).
 There were two gaps, both closed in 31d: names that differ only in capitals counted as different, and a Vizlet could be called "StarVizion", the title of the main window.
+
+## D114. Packages, releases and updates
+
+*Krondor, 2026-12-31. It changes the packages of [D6](#d6-native-installers-only). To be built as Refactor slices 51 and 52, before 0.5 goes to the testers ([D84](#d84-everything-is-in-05-and-05-becomes-10)).*
+
+**Packages**
+
+- **Linux: an AppImage,** one file that runs on every distribution, Arch-based ones too. It installs nothing for the whole system and needs no root. It is not a sandbox, so the reason in D6 against Flatpak and Snap does not hold for it. Those two stay ruled out.
+- **`.deb` and `.rpm` perhaps later,** beside the AppImage, if testers ask for them. They cover only Debian- and Fedora-based distributions, install for the whole system, and could not update themselves without root: they would only get the notice, with a link.
+- **Windows: a setup `.exe` for one user,** which does not ask for an administrator. It is not signed with a certificate. SignPath Foundation, which signs open-source projects at no cost, is the way to one, but StarVizion does not qualify until it is better known, and that will take a long time.
+- **What follows from that on Windows:** SmartScreen warns about the setup, and the user has to click More info and then Run anyway. Smart App Control, where it is on, can block it with no way round. The download page explains it, and each release has SHA-256 checksums.
+- **Built on Ubuntu 22.04,** so that the AppImage also starts on older distributions. GitHub takes its 22.04 runner away on 2027-04-17, with planned failures on four days from 2027-03-23 ([its notice](https://github.com/actions/runner-images/issues/14254)), so the build runs in an `ubuntu:22.04` container on a newer runner.
+- **Access to controllers:** systemd's own rules give the user who is logged in access to every device it takes for a joystick (seen on Krondor's computer, `70-uaccess.rules`). One it does not take for a joystick needs a udev rule, which an AppImage cannot install. StarVizion is to say so and show the command.
+
+**Releases**
+
+- **Only a tag `v-X.Y.Z` makes files for users,** such as `v-0.5.1`. Everything else only builds and tests. The tag has to be the version in `Cargo.toml`, or the build stops. Cargo takes no leading zeros, so the last number is not padded as in Elite Intel.
+- **Beta and production are the same files.** A tag's release is published as a **pre-release**, which is the beta. Once Krondor and Alan have installed it, updated to it and found that it works, they take the pre-release mark off and make it the latest. That is production. Nothing is built again, so users get exactly what was checked. One that does not work stays a pre-release, and the next version follows.
+- **One form of tag, not two:** with a beta tag and then a production tag, the second would be a new build that nobody has tried.
+- **Betas are public,** as the repository is. Anyone who opens the Releases page can take one.
+
+**Updates**
+
+- **StarVizion looks for a new version when it starts.** A switch in Settings turns that off. It asks GitHub only for the newest version, and sends nothing about the user.
+- **A notice in the top bar** names the new version, with what is new and an **Update** button. Nothing is ever installed by itself: a restart closes every Vizlet window, and OBS would lose them in the middle of a stream.
+- **Update** downloads the whole file, checks it, puts it in place of the old one and starts StarVizion again. There is no delta: the program is about 10 MB compressed (a release build of 2026-12-25).
+- **Updates are signed with a key of our own,** as FrameShift Command's are, which costs nothing. StarVizion refuses a file that is not signed with it. The private key is a GitHub secret, and Krondor keeps a copy in a safe place: without it, no StarVizion that is installed can update itself again. This is not a certificate, so Windows warns as before.
+- **"Also offer beta versions"** is a switch in Settings. Off, StarVizion offers only production versions, and nothing shows that there are others. On, it offers the newest of both. It is on by default before 1.0, as everything is a beta until then, and off from 1.0.
+- **StarVizion never goes back to an older version.** One that turns the switch off stays on its beta until production has caught up. A new version may convert the database, and an older one cannot open it then; going back means putting the copy made before it back by hand.

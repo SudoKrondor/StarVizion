@@ -5,7 +5,7 @@ Read by the user-level `version-tag-diff` skill.
 ## Version and tags
 
 - The version lives in the root `Cargo.toml` under `[workspace.package] version`; every crate inherits it.
-- Between releases it reads `X.Y.Z-dev` (the version being worked towards). A release is tagged `vX.Y.Z` (tag pattern `v*`).
+- Between releases it reads `X.Y.Z-dev` (the version being worked towards). A release is tagged `v-X.Y.Z` (tag pattern `v-*`, D114).
 
 ## Users
 

@@ -154,13 +154,13 @@ Slices with the same order number can run in separate sessions on the same day.
 | Render and editor | `render.md` | `crates/render`, `crates/starvizion` | `ui-layout.md`, `vizlet-and-node-system.md`, `vr-overlay.md` | Input, Model, StarCalc per slice (toolkit decided: egui/eframe, wgpu, egui-snarl, D21) | paused for the refactor |
 | Plugins | `plugins.md` | `crates/provider-api` | `DECISIONS.md` D8, `plugin-development.md` | Model; starts with the D8 spike | not started |
 | Elite Intel plugin | `elite-intel.md` | `plugins/elite-intel` | `DECISIONS.md` D4, D7 | Plugins, Elite Intel 2.0 instrumentation | not started |
-| Packaging | `packaging.md` | workspace | `DECISIONS.md` D6 | a runnable app | not started |
+| Packaging | none: slices 51 and 52 of `refactor.md` | workspace | `DECISIONS.md` D114, D6 | a runnable app | not started |
 
 When a brief is written, set its status here to "in progress". When its last slice is done, set it to "done".
 
-*For the Packaging brief (code-integrity review, 2026-12-12):* the setup `.exe`, `.deb` and `.rpm` must ship the
+*For the packages (code-integrity review, 2026-12-12; now slice 51 of `refactor.md`):* the setup `.exe` and the AppImage must ship the
 licence notices of third-party components, among them the bundled fonts (SIL Open Font License and the Ubuntu Font
-Licence), `option-ext` and `symphonia` (MPL-2.0) and `aws-lc-sys`. The `.deb` and `.rpm` depend on ALSA's library (`libasound2`, `alsa-lib`). See the README's Licence section.
+Licence), `option-ext` and `symphonia` (MPL-2.0) and `aws-lc-sys`. On Linux StarVizion needs ALSA's library (`libasound2`, `alsa-lib`). See the README's Licence section.
 
 *For the Plugins and Elite Intel plugin briefs (code-integrity review, 2026-12-12):* `crates/provider-api` gets
 `#![forbid(unsafe_code)]`; `plugins/elite-intel/Cargo.toml` drops its unused `starvizion-provider-api` dependency

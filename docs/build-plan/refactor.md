@@ -428,6 +428,7 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 | 14 | 34a Making a Cortex, then 34b The closed box, then 34c Copying a Cortex | 29 Templates | 37a Making backups, then 37b Putting back |
 | 15 | 35 Cortexes in the Library | 48 No NeuroNodes, then 47 A Synapse with a size and place of its own, then 49 A size that is one, then 50 A chat that shows at once, then 30 New from template, then 45 Turned text and 46 Text direction | 32a The Twitch plugin, then 32b Twitch live, then 32c Twitch Chat and Streaming Chat |
 | 16 | 31a HoloFrames: made, filled, on and off, then 31b The HoloFrame Editor, then 31c HoloFrames in the Library, then 31d Hidden while it runs, then 31e Show/hide triggers | 36 Export and import | |
+| 17 | 51 Packages, and a release from a tag, then 52 Updates | | |
 
 **Only when running a row side by side:**
 
@@ -446,6 +447,10 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 
 Hand-off notes, newest first:
 
+- 2026-12-31, docs only: Krondor decided how StarVizion is packaged, released and updated ([D114](../DECISIONS.md#d114-packages-releases-and-updates)), and added slices 51 and 52, in round 17. Both come before the testers get 0.5, as a build that cannot update itself has to be replaced by hand.
+  - `cargo-packager`, the candidate in D6, makes the setup `.exe`, an AppImage and a `.deb`, and has an updater. It does not list `.rpm`. Whether it is used is for the plan of 51, as a new dependency.
+  - **Next is 51.**
+
 - 2026-12-31, slice 31e built, the last of slice 31. Krondor approved the sources and the picks, all in [D113](../DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them) under "How show/hide triggers are built". fmt, clippy and all tests pass, but for those that are ignored, which need a graphics card, the internet or measure. The ones for the graphics card were run and pass.
   - **To check by hand** (Krondor on Linux, Alan on Windows): a Vizlet and a HoloFrame with Show while and Hide while Connected, with the real YouTube or Twitch connected and disconnected, also in OBS; the new rows, the plugin's node and the grey Show in every theme. What 31a to 31d and the fix after them list is still to be checked too.
   - "Done when", by tests: with clicks in the whole app in `app/tests/holoframes/triggers.rs`, where YouTube is never connected; the rules in `vizlet_windows.rs`, with a made-up game that has two states; the quarter of a second in `settled.rs`; the database, the Library and files in `crates/model/tests`. No test opens a real Vizlet window.
@@ -453,7 +458,7 @@ Hand-off notes, newest first:
   - **Templates are number 11,** as what they are made of has a trigger now. None has one set.
   - **For the Elite Dangerous plugin** (Krondor, 2026-12-31; later, not in this brief): it is the real test of this slice. Each state of the game is an on/off item that lasts in its description, and nothing else is needed for it to show and hide. It asks for the journal directory. The logic is in Elite Intel, in Java, where it hides the HUD. Elite Intel itself is another plugin, and needs changes to Elite Intel 2.1, to the protocol for its HUD cards.
   - **If a plugin has many states,** the tick boxes in the Vizlet Window tab wrap beside its name, and its node in the HoloFrame Editor grows tall. To be looked at with that plugin.
-  - **No slice is left in this brief.** What is left for 0.5 is what is marked "to be checked by hand", and Alan's open questions (above). Then it goes to the testers ([D84](../DECISIONS.md#d84-everything-is-in-05-and-05-becomes-10)).
+  - **No slice was left in this brief** (*since then 51 and 52 were added*). What is left for 0.5 besides them is what is marked "to be checked by hand", and Alan's open questions (above). Then it goes to the testers ([D84](../DECISIONS.md#d84-everything-is-in-05-and-05-becomes-10)).
 
 - 2026-12-31, a fix between slices, found by Krondor: Vizlets were slow while StarVizion was minimised. It was there before 31d. The reason, the fix and what was measured are in [D47](../DECISIONS.md#d47-vizlet-windows-are-drawn-outside-eframe-on-starvizions-own-event-loop). It is `Host::update_minimized` in `own_window.rs`. No test covers it, as it needs a real window.
   - **To check by hand** (Alan on Windows): the same with a real stick, and that StarVizion comes back as it was when it is opened again.
@@ -3954,6 +3959,42 @@ What holds for both (in 0.5 since 2026-12-26, D84; round 14 **(ours)**, as it ne
 - The question about a damaged database could offer the newest backup. Today the user starts a new one first.
 
 **Idea of Krondor's, 2026-12-29, not planned yet:** a check of a whole Vizlet, for anything it links to that is gone. Problems says it only for Vizlets that are on or open. Such a check would look at all of them and at the User Library, where putting back or bringing in is most likely to leave a gap.
+
+#### 51. Packages, and a release from a tag: **next**
+
+*Krondor, 2026-12-31 ([D114](../DECISIONS.md#d114-packages-releases-and-updates)).*
+
+**Before:** there are no packages. CI checks, builds and tests, and makes no files.
+**Produces:** a setup `.exe` for one user on Windows and an AppImage on Linux, with StarVizion's icon and name; and a workflow that builds both from a tag `v-X.Y.Z`, signs them with our own key, and publishes them as a pre-release with their SHA-256 checksums.
+**Removes or replaces:** Nothing.
+**Must keep working:** CI as it is for every other push and pull request, without files. The user's data stays where it is, and is left alone by the setup and by uninstalling.
+**Done when:** a tag makes a pre-release with both packages; a tag that is not the version in `Cargo.toml` stops the build; the setup installs, starts and uninstalls on Windows without an administrator (Alan); the AppImage starts on Krondor's computer and on an older and an Arch-based distribution, with a controller and sound; and both have the licence notices of third-party components.
+**Depends on:** no other slice. It needs from Krondor: the signing key as a GitHub secret, with a copy in a safe place, and the tag, as Claude does not push tags.
+
+**For its plan:**
+- The tool and how the key signs, both new dependencies. 52 has to be able to check what 51 signs.
+- The build for Linux in an `ubuntu:22.04` container, as GitHub's runner goes on 2027-04-17.
+- The release is a draft until all its files are there, so that nobody gets half of one **(ours)**.
+- The licence notices that have to come along: [README](README.md), "For the packages".
+- The steps for a user at SmartScreen's warning, for the download page.
+- A controller that StarVizion may not read on Linux: say so, with the command. If that is too much for 51, it is a slice of its own.
+
+#### 52. Updates: **todo**
+
+*Krondor, 2026-12-31 ([D114](../DECISIONS.md#d114-packages-releases-and-updates)).*
+
+**Before:** nothing looks for a new version.
+**Produces:** a look for a new version at start, with a switch in Settings; a notice in the top bar with what is new and an **Update** button, which downloads, checks, replaces and starts again; and the switch "Also offer beta versions".
+**Removes or replaces:** Nothing.
+**Must keep working:** StarVizion without internet, which starts as fast as now and shows no error. Vizlets that are on: nothing closes them before the user clicks Update, and they are on again after it.
+**Done when:** an installed version updates itself to a pre-release on both systems; with the beta switch off, it offers only what is marked as the latest; a file with a wrong signature is refused and the old version stays; a download that stops halfway changes nothing; and an older version is never offered.
+**Depends on:** 51.
+
+**For its plan:**
+- What is saved has to be saved before the restart, and a file in place of the running one works differently on Windows and Linux.
+- An AppImage in a folder the user may not write to: say so, with a link to the download.
+- Where the notice goes and what it says, by D80 and D110.
+- After it, the testers can have 0.5.
 
 ### Stage E. Cortexes
 

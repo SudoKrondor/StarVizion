@@ -135,7 +135,7 @@ Rust, [egui](https://github.com/emilk/egui) through eframe for the interface,
 through XWayland where it is available, because Wayland gives a window no way to stay on top or place itself
 ([D52](docs/DECISIONS.md#d52-on-linux-windows-open-through-xwayland-an-always-on-top-overlay-has-no-window-manager)).
 
-Installers will be a setup `.exe` on Windows, and `.deb` and `.rpm` on Linux.
+There will be a setup `.exe` for Windows and an AppImage for Linux ([D114](docs/DECISIONS.md#d114-packages-releases-and-updates)).
 
 ## Documentation
 
