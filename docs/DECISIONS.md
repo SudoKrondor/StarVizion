@@ -4323,7 +4323,7 @@ There were two gaps, both closed in 31d: names that differ only in capitals coun
 
 *Krondor, 2026-12-31, who approved the sources and the five picks. Built in Refactor slice 54. It changes what Alan sees too.*
 
-- **Small text is 11 points,** where egui has 9. Normal text stays 13.
+- **Small text is 11 points,** where egui has 9. Normal text stays 13. *Since 2027-01-01 they are 13 and 14 ([D122](#d122-text-on-the-nodes-is-larger-and-its-grays-are-lighter)).*
 - **Everything starts at 120%.**
 - **Seven buttons under Theme in Settings,** from 90 to 150% in steps of ten ([D80](#d80-rules-for-the-whole-interface)). The size is saved with the other settings.
 - **Ctrl and + or − go one step, and Ctrl and 0 goes back to 120%,** also over the graph. The graph's own zoom stays on Ctrl and the wheel.
@@ -4409,3 +4409,17 @@ There were two gaps, both closed in 31d: names that differ only in capitals coun
 - **"Synapse properties" is as far under the title bar** as the first line of an Engram.
 
 **Chosen while building:** an Engram too narrow for Edit does not leave it out, as a Synapse does, because nothing else on the graph opens its editor. Its node starts at 330 points, as a Synapse's, where it was 288 ([D82](#d82-every-node-on-the-graph-can-be-resized)). A width with a part of a point is drawn as the next whole one, or egui warns "Unaligned" in a debug build; what is saved stays.
+
+## D122. Text on the nodes is larger, and its grays are lighter
+
+*Alan, 2027-01-01.*
+
+- **Small text is 13 points and all other text 14,** where they were 11 and 13 ([D115](#d115-small-text-is-larger-and-the-whole-application-has-a-text-size)). The text size in Settings enlarges that as before.
+- **Words read clearly in every theme:** at least 4.5 to 1 against what is behind them, also weak ones and the faded ones that follow another value. Dark and Colour-blind friendly have lighter grays for it; Light and High contrast had that already.
+- **What cannot be used stays at half strength,** so it still looks different.
+- **Rows have a little more space** on every node. A box in a row is 20 points high instead of 18, with 4 between rows instead of 3. A Synapse's rows are 36 high, the line of a further Signal 30, and that of Released and Pressed 28.
+- **No node of a saved graph is moved.** Each keeps its top left corner and grows to the right and down, so nodes that were close together can overlap. Moving them would change a layout the user made.
+
+**How it is built:** in the text styles and colours of the main window (`theme.rs`), not on each label, so LIBRARY, Settings and the panels have them too. A Vizlet's window has neither. Nodes start a little wider and stop a little wider: a Synapse and an Engram start at 350 points, a Kinesis at 318. `graph_editor/readable.rs` checks the words as they are drawn. Some nodes of four templates stand lower, so the template set is number 14.
+
+**Left as it is:** egui's red for errors in Dark, which has 4.3 to 1.

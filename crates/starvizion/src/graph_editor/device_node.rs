@@ -27,12 +27,14 @@ use crate::input_sources::paint_status;
 use crate::{pieces, theme};
 
 /// The room the tag and the × take in the title bar beside the device's name.
-pub(super) const BESIDE_TITLE: f32 = 116.0;
+pub(super) const BESIDE_TITLE: f32 = 126.0;
 const SPACING: Vec2 = vec2(6.0, 4.0);
 const BAR: Vec2 = vec2(80.0, 8.0);
 pub(super) const LAMP: f32 = 5.0;
 /// How large the piece that takes many buttons is.
 const PULL_OFF: f32 = 18.0;
+/// How strongly the last values of a device that is gone are drawn: weaker, but still easy to read.
+const GONE: f32 = 0.75;
 /// Said when a device is dropped where only a Signal goes.
 pub(super) const DEVICE_GOES_ON_THE_GRAPH: &str =
     "a device goes on the graph. Then drag one of its Signals here";
@@ -247,7 +249,7 @@ impl Viewer<'_> {
             ui.scope(|ui| {
                 if shown.presence == Presence::Unplugged {
                     // WHY: the last values of a device that is gone, and not its values now.
-                    ui.multiply_opacity(0.5);
+                    ui.multiply_opacity(GONE);
                 }
                 self.value(ui, shown, row);
             });

@@ -28,7 +28,7 @@ use crate::{example_picture, synapse_rows};
 
 /// Which set of templates this is. Raise it with every change to one of them: only then are those in a database
 /// that has an older set replaced.
-pub const NUMBER: u32 = 13;
+pub const NUMBER: u32 = 14;
 
 /// A Vizlet that comes with StarVizion.
 #[derive(Debug, Clone)]
@@ -218,7 +218,7 @@ fn super_chat_on_top(name: &str) -> VizletTemplate {
         0.0,
     );
     let top = making.kinesis(from_the_left("Super Chat Place", -0.94), 640.0);
-    let bottom = making.kinesis(from_the_left("Chat Place", 0.94), 1100.0);
+    let bottom = making.kinesis(from_the_left("Chat Place", 0.94), 1140.0);
     let super_chat = making.synapse(Synapse::new("Show Super Chat"), 0.0);
     making.attach(&[words, top, youtube], super_chat);
     making.formula(
@@ -232,7 +232,7 @@ fn super_chat_on_top(name: &str) -> VizletTemplate {
     making.formula(super_chat, "Colour", "YouTubeSuperchatColour");
     making.formula(super_chat, "FontSize", "24");
     making.formula(super_chat, "LinesGrow", "Down");
-    let chat = making.synapse(Synapse::new("Show Chat"), 1020.0);
+    let chat = making.synapse(Synapse::new("Show Chat"), 1140.0);
     making.attach(&[words, bottom, youtube], chat);
     making.formula(chat, "Canvas", "YouTubeChatHistory");
     making.done(
@@ -268,7 +268,7 @@ fn throttle_gauge(name: &str) -> VizletTemplate {
     let mut making = Making::new(name, (140.0, 300.0));
     let bar = making.engram(i_bar(), 0.0);
     let marker = making.engram(shape("Marker", "Triangle", ORANGE, (18.0, 18.0)), 760.0);
-    let throttle = making.device("Throttle", &["Throttle"], 0, 1130.0);
+    let throttle = making.device("Throttle", &["Throttle"], 0, 1180.0);
     let turn = making.kinesis(driven("Turn I-Bar", &[FIELD_ROTATION]), 0.0);
     let mut moves = driven(
         "Move Marker",
@@ -347,7 +347,7 @@ fn throttle_bar(name: &str) -> VizletTemplate {
     let mut bar = shape("Bar", "Rectangle", ORANGE, (50.0, 150.0));
     bar.set_in_synapse("Height", true);
     let bar = making.engram(bar, 0.0);
-    let throttle = making.device("Throttle", &["Throttle"], 0, 450.0);
+    let throttle = making.device("Throttle", &["Throttle"], 0, 500.0);
     let mut stand = still("Stand on Bottom");
     (stand.position_y, stand.pivot_y) = (1.0, 1.0);
     let stand = making.kinesis(stand, 0.0);
@@ -366,7 +366,7 @@ fn stick_radar(name: &str) -> VizletTemplate {
     let mut making = Making::new(name, (260.0, 260.0));
     let dot = making.engram(shape("Dot", "Circle", ORANGE, (18.0, 18.0)), 0.0);
     let rings = making.engram(grid("Rings", "Polar grid"), 600.0);
-    let stick = making.device("Stick", &["Roll", "Pitch"], 0, 370.0);
+    let stick = making.device("Stick", &["Roll", "Pitch"], 0, 410.0);
     let places = [FIELD_POSITION_X, FIELD_POSITION_Y];
     let moves = making.kinesis(driven("Move Dot", &places), 0.0);
     let synapse = making.synapse(Synapse::new("Follow Stick"), 0.0);
@@ -960,7 +960,7 @@ mod tests {
         });
         assert_eq!(
             (NUMBER, format!("{fingerprint:x}")),
-            (13, "fe4d865a29c450fd".to_owned()),
+            (14, "daca0462ab476ae4".to_owned()),
             "The templates, or what they are made of, changed. Raise NUMBER so they are replaced, and put both here"
         );
     }

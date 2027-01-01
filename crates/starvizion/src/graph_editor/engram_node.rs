@@ -838,7 +838,7 @@ mod tests {
             let mut engram = engram(&bench, node);
             engram.look.outline_color = Some(starvizion_model::Rgba::WHITE);
             bench.library.insert_engram(engram);
-            for (asked, width) in [(None, 330.0), (Some(1.0), 278.0), (Some(500.0), 500.0)] {
+            for (asked, width) in [(None, 350.0), (Some(1.0), 278.0), (Some(500.0), 500.0)] {
                 bench.set_width(node, asked);
                 let inside = bench.inside(node);
                 let name = preset.name();
@@ -896,7 +896,7 @@ mod tests {
         bench.set_width(node, Some(1.0));
         let folded = bench.inside(node);
         // WHY: its name, its kind, Edit, the × and its piece need more than the smallest width.
-        assert!((180.0..265.0).contains(&folded), "{folded}");
+        assert!((180.0..275.0).contains(&folded), "{folded}");
     }
 
     /// Opens or folds a section of `node`, and waits until it is drawn so.
@@ -915,7 +915,7 @@ mod tests {
             let folded = &bench.document.vizlet.graph.node(node).unwrap().folded;
             assert!(folded.contains(&Section::StarCalc));
             toggle(&mut bench, node, Section::StarCalc);
-            for (asked, width) in [(None, 330.0), (Some(1.0), 278.0), (Some(500.0), 500.0)] {
+            for (asked, width) in [(None, 350.0), (Some(1.0), 278.0), (Some(500.0), 500.0)] {
                 bench.set_width(node, asked);
                 let inside = bench.inside(node);
                 let name = preset.name();
@@ -933,7 +933,7 @@ mod tests {
             .unwrap();
         bench.library.insert_engram(flower);
         type_name(&mut bench, node, "Colour");
-        for (asked, width) in [(None, 330.0), (Some(1.0), 278.0)] {
+        for (asked, width) in [(None, 350.0), (Some(1.0), 278.0)] {
             bench.set_width(node, asked);
             assert!((bench.inside(node) - width).abs() < 0.6);
         }

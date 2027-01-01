@@ -11,7 +11,7 @@
 use eframe::egui::emath::GuiRounding;
 use eframe::egui::{CursorIcon, Id, Pos2, Rect, Sense, Ui, Vec2, pos2, vec2};
 use egui_snarl::{NodeId as SnarlId, Snarl};
-use starvizion_model::{GraphSize, Section};
+use starvizion_model::{GLIA_GROUPS, GraphSize, Section};
 
 use super::Viewer;
 use crate::graph_view::{GraphNode, Kind, Source};
@@ -27,12 +27,12 @@ const SMALLEST: Vec2 = vec2(60.0, 30.0);
 /// How wide a node is inside its frame until it is resized; `None` for one that fits its names.
 fn usual_width(kind: Kind) -> Option<f32> {
     match kind {
-        Kind::Synapse => Some(330.0),
-        Kind::Engram => Some(330.0),
-        Kind::Kinesis => Some(290.0),
-        Kind::Glia => Some(288.0),
-        Kind::Device => Some(298.0),
-        Kind::Plugin => Some(300.0),
+        Kind::Synapse => Some(350.0),
+        Kind::Engram => Some(350.0),
+        Kind::Kinesis => Some(318.0),
+        Kind::Glia => Some(296.0),
+        Kind::Device => Some(304.0),
+        Kind::Plugin => Some(310.0),
         Kind::Cortex => Some(340.0),
         Kind::Vizlet => None,
     }
@@ -45,11 +45,11 @@ pub(super) fn smallest_width(kind: Kind, folded: bool) -> f32 {
         Kind::Synapse => 180.0,
         Kind::Engram | Kind::Kinesis | Kind::Glia if folded => 180.0,
         Kind::Engram => 278.0,
-        Kind::Kinesis => 290.0,
-        Kind::Glia => 272.0,
-        Kind::Device => 240.0,
-        Kind::Plugin => 250.0,
-        Kind::Vizlet => 182.0,
+        Kind::Kinesis => 318.0,
+        Kind::Glia => 296.0,
+        Kind::Device => 260.0,
+        Kind::Plugin => 268.0,
+        Kind::Vizlet => 202.0,
         Kind::Cortex => 200.0,
     }
 }
@@ -196,7 +196,13 @@ impl Viewer<'_> {
     fn least_width(&self, shown: &GraphNode) -> f32 {
         let sections = match shown.kind {
             Kind::Engram => &[Section::Draws, Section::Look, Section::StarCalc][..],
-            Kind::Kinesis => &[Section::Transform, Section::Pivot][..],
+            Kind::Kinesis => &[
+                Section::Transform,
+                Section::Pivot,
+                Section::Transitions,
+                Section::Animations,
+            ][..],
+            Kind::Glia => &GLIA_GROUPS.map(|(group, _)| group)[..],
             _ => &[],
         };
         let folded = match shown.source {

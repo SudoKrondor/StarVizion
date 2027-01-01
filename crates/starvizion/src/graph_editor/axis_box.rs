@@ -9,7 +9,7 @@ use crate::axis_receptor::{self, Movement};
 use crate::synapse_rows::{self, NodeOf, PropertyRow};
 
 /// How wide the list is on the row.
-pub(super) const LIST_WIDTH: f32 = 72.0;
+pub(super) const LIST_WIDTH: f32 = 84.0;
 
 impl Viewer<'_> {
     /// Gives the axis at `from`, called `label`, a receptor on the Synapse at `model`: the row of the first movement

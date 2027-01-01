@@ -23,7 +23,7 @@ const GROUPS: [(Section, Tint); 3] = [
     (Section::GliaRows, Tint::Glia),
 ];
 
-const BAR_HEIGHT: f32 = 22.0;
+const BAR_HEIGHT: f32 = 24.0;
 
 /// The words on a bar after its name, a little weaker, on a dark bar in every theme.
 const WEAK: Color32 = Color32::from_gray(0xD0);

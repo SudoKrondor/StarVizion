@@ -451,7 +451,9 @@ mod tests {
         fn fold(&mut self) {
             let vizlet = self.bench.document.vizlet.id();
             let at = self.rect(section_id(vizlet, self.synapse, Section::Copies));
-            self.bench.click_screen(at.expect("it folds").center());
+            // WHY: at its name, as the Engram's wire may run over its middle.
+            let at = at.expect("it folds").left_center() + egui::vec2(40.0, 0.0);
+            self.bench.click_screen(at);
             self.settle();
         }
 

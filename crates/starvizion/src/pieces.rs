@@ -335,7 +335,7 @@ pub fn paint_dragged(context: &egui::Context, at: Pos2, label: &str, nib: Nib) {
     ));
     let galley = painter.layout_no_wrap(
         label.to_owned(),
-        egui::FontId::proportional(13.0),
+        egui::TextStyle::Button.resolve(&context.global_style()),
         Color32::WHITE,
     );
     let height = (galley.size().y + 6.0).max(NIB_SIZE + 6.0);

@@ -42,6 +42,8 @@ pub mod place_buttons;
 pub mod place_synapse;
 pub mod plugin_node;
 pub mod point_handles;
+#[cfg(test)]
+mod readable;
 pub mod remove;
 mod room;
 mod row_groups;
@@ -4027,7 +4029,7 @@ fn tag_text(text: &str, colour: Color32, ui: &Ui) -> LayoutJob {
     let size = egui::TextStyle::Small.resolve(ui.style()).size;
     let format = TextFormat {
         font_id: egui::FontId::proportional(size),
-        color: colour.gamma_multiply(0.85),
+        color: colour,
         extra_letter_spacing: size * 0.14,
         valign: egui::Align::Center,
         ..TextFormat::default()
@@ -6636,7 +6638,8 @@ mod tests {
                 panic!("not an Engram");
             };
             let before = self.document.vizlet.graph.node(node).unwrap().position;
-            let at = self.document.view.to_screen().inverse() * pos2(780.0, 60.0);
+            // WHY: between the Synapse and the Vizlet's node, which would lie over its switches.
+            let at = self.document.view.to_screen().inverse() * pos2(560.0, 60.0);
             self.toggle_draws(node);
             self.move_node(node, GraphPosition { x: at.x, y: at.y });
             let engram = self.library.engram(id).unwrap();
@@ -7070,7 +7073,7 @@ mod tests {
 
         let smallest = bench.frame_rect(source);
         let row = bench.row_rect(x);
-        assert!(row.width() < 265.0, "{row:?}");
+        assert!(row.width() < 285.0, "{row:?}");
         let margin = row.left() - smallest.left();
         assert!(
             (smallest.right() - row.right() - margin).abs() < 12.0,

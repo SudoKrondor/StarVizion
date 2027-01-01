@@ -49,23 +49,23 @@ use crate::{area_rows, glia_rows, kinesis_rows};
 /// The narrowest the draw piece in the title bar gets, its name cut short.
 pub(super) const SMALLEST_PIECE: f32 = 56.0;
 /// How tall a property row is (D48).
-pub(super) const ROW_HEIGHT: f32 = 34.0;
+pub(super) const ROW_HEIGHT: f32 = 36.0;
 /// How tall the line of a second or later Signal on a row is, and how far in its chip starts.
-pub(super) const SIGNAL_HEIGHT: f32 = 28.0;
+pub(super) const SIGNAL_HEIGHT: f32 = 30.0;
 pub(super) const SIGNAL_INDENT: f32 = 30.0;
 /// How tall the line of a button's two values is, under a row's first, and the space between its items.
-const VALUES_HEIGHT: f32 = 26.0;
+const VALUES_HEIGHT: f32 = 28.0;
 const VALUES_SPACING: Vec2 = vec2(4.0, 4.0);
 /// The narrowest a node's rows are with both values on one line.
 const ROOM_FOR_BOTH_VALUES: f32 = 310.0;
 /// How wide a row's name is, and how narrow it gets on a narrow node, as this part of a row.
-const ROW_NAME: f32 = 86.0;
-const SMALLEST_ROW_NAME: f32 = 70.0;
-const ROW_NAME_PART: f32 = 0.27;
+const ROW_NAME: f32 = 108.0;
+const SMALLEST_ROW_NAME: f32 = 76.0;
+const ROW_NAME_PART: f32 = 0.33;
 /// How wide the picker of a list row's value is.
 const PICK_WIDTH: f32 = 64.0;
-/// How strongly a value that follows its node is drawn.
-const FOLLOWING: f32 = 0.55;
+/// How strongly a value that follows its node is drawn: weaker than one that was set, but still easy to read.
+const FOLLOWING: f32 = 0.75;
 /// How much of a row is left of ƒ when it has the box of how far its Signal goes: the box and its unit, the
 /// row's name, and enough of the Signal's.
 const ROOM_FOR_AMOUNT: f32 = number_box::WIDTH + ROW_NAME + 30.0 + SMALLEST_CHIP;
@@ -79,8 +79,8 @@ const SQUARE: f32 = 18.0;
 const NUMBER: Nib = Nib::Value(ValueType::Number);
 /// The space over the Synapse properties box, and in it over its heading, which is then as far under the title bar
 /// as the first line of an Engram.
-const ABOVE_BOX: f32 = 9.0;
-const ABOVE_HEADING: f32 = 6.0;
+const ABOVE_BOX: f32 = 10.0;
+const ABOVE_HEADING: f32 = 6.5;
 /// Space between items in the node.
 const SPACING: Vec2 = vec2(6.0, 4.0);
 /// The ink of a bevelled button, as Mockup E's.

@@ -436,6 +436,14 @@ mod tests {
     #[test]
     fn an_effects_value_can_always_be_changed_and_the_node_keeps_its_length() {
         let mut plugged = Plugged::new();
+        // WHY: folded, or the last effects are below the screen.
+        let graph = &mut plugged.bench.document.vizlet.graph;
+        graph
+            .toggle_section(plugged.first, Section::Transform)
+            .unwrap();
+        for _ in 0..4 {
+            plugged.bench.frame(Vec::new());
+        }
         let before = plugged.height();
         let first = plugged.kinesis(plugged.first);
         for field in ["Typewriter", "FadeIn", "SlideIn", "Shake", "ScrollLong"] {
