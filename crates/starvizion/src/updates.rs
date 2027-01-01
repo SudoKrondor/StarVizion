@@ -220,7 +220,7 @@ impl Worker {
                     let step = match self.installed.put_in_place(self.data_folder.as_deref()) {
                         Ok(next) => {
                             if let Next::EndAndRun(command) = next {
-                                *lock(&self.restart) = Some(command);
+                                *lock(&self.restart) = Some(*command);
                             }
                             Step::InPlace
                         }

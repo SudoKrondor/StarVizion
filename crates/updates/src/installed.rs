@@ -25,7 +25,7 @@ pub enum Installed {
 #[derive(Debug)]
 pub enum Next {
     /// End StarVizion, then run this.
-    EndAndRun(Command),
+    EndAndRun(Box<Command>),
     /// End StarVizion: the setup waits for that, and starts the new one.
     End,
 }
@@ -120,7 +120,7 @@ impl Installed {
                 if let Some(folder) = data_folder {
                     command.arg("--data-folder").arg(folder);
                 }
-                Ok(Next::EndAndRun(command))
+                Ok(Next::EndAndRun(Box::new(command)))
             }
             Installed::Setup { .. } => {
                 Command::new(new)
