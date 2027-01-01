@@ -2469,6 +2469,48 @@ mod tests {
     }
 
     #[test]
+    fn a_node_taken_off_with_its_cross_comes_back_whole_with_one_undo() {
+        let mut bench = Bench::new("remove-cross");
+        an_engram_through_two_synapses(&mut bench);
+        bench.click("Fit all");
+        for _ in 0..4 {
+            bench.frame(Vec::new());
+        }
+        let id = bench.app.windows.switched_on().last().copied().unwrap();
+        let whole = |bench: &Bench| bench.app.library.whole_vizlet(id).unwrap();
+        let before = whole(&bench);
+        let said = "Undo brings it back until StarVizion closes";
+        let nodes = before.vizlet.graph.nodes().iter();
+        for node in nodes.map(|node| node.id) {
+            let source = crate::graph_view::Source::Node(node);
+            let of = egui::Id::unique(("remove", id, source));
+            let cross = bench.context.data(|data| data.get_temp::<egui::Id>(of));
+            let cross = bench.context.read_response(cross.expect("it has a ×"));
+            let cross = cross.expect("it is in view");
+            let to_screen = bench.context.layer_transform_to_global(cross.layer_id);
+
+            bench.click_at(to_screen.unwrap_or_default() * cross.rect.center());
+
+            let after = whole(&bench);
+            assert!(after.vizlet.graph.node(node).is_none());
+            assert!(bench.has_text(said));
+            bench.undo();
+            assert_eq!(whole(&bench), before, "one Undo brings all of it back");
+            assert!(!bench.has_text(said), "it is back");
+            bench.press(Modifiers::COMMAND, Key::Y);
+            assert_eq!(whole(&bench), after);
+            bench.undo();
+            for _ in 0..4 {
+                bench.frame(Vec::new());
+            }
+        }
+        assert!(bench.app.user_library.saved().is_empty());
+        bench.restart();
+        bench.until(|app| app.library.vizlet(id).is_some());
+        assert_eq!(whole(&bench), before);
+    }
+
+    #[test]
     fn the_menu_saves_only_its_own_node_and_says_when_it_cannot() {
         let mut bench = Bench::new("library-menu-one");
         an_engram_through_two_synapses(&mut bench);

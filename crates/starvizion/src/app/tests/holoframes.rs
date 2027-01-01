@@ -105,6 +105,9 @@ impl Bench {
 
     /// Clicks what has the id `id` on the graph.
     fn click_on_graph(&mut self, id: Id) {
+        // WHY: the × of a node is found by an id that leads to its own.
+        let own = self.context.data(|data| data.get_temp::<Id>(id));
+        let id = own.unwrap_or(id);
         let button = self.context.read_response(id).expect("it is in view");
         let to_screen = self.context.layer_transform_to_global(button.layer_id);
         self.click_at(to_screen.unwrap_or_default() * button.rect.center());

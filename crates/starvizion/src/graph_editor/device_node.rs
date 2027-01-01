@@ -19,10 +19,10 @@ use starvizion_model::{
 use super::device_match::Target;
 use super::engram_node::fold_line;
 use super::synapse_node::Side;
-use super::{DraggedPiece, Edits, Viewer};
+use super::{DraggedPiece, Viewer};
 use crate::device_icon::{self, ICONS};
 use crate::devices::{self, Presence};
-use crate::graph_view::{GraphNode, Kind, Piece, PinRole, Source, signal_nib};
+use crate::graph_view::{GraphNode, Piece, PinRole, Source, signal_nib};
 use crate::input_sources::paint_status;
 use crate::{pieces, theme};
 
@@ -325,19 +325,6 @@ impl Viewer<'_> {
                 }
             }
         });
-    }
-
-    /// The × of a device's title bar, which takes the node off this graph with its wires.
-    pub(super) fn remove_device(&mut self, ui: &mut Ui, shown: &GraphNode) {
-        let Source::Node(node) = shown.source else {
-            return;
-        };
-        let button = ui.small_button("×").on_hover_text("Remove from this graph");
-        if shown.kind == Kind::Device && button.clicked() {
-            let result = self.graph.remove_node(node);
-            self.edits.merge(Edits::from_result(result));
-            ui.ctx().request_repaint();
-        }
     }
 
     /// " (6)", and how many are in use while not all of them are shown.

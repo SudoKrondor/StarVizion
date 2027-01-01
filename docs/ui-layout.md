@@ -411,8 +411,10 @@ The text below describes what slice 3 built; where it differs, the list above ho
   For a Cortex see [Cortexes](#cortexes). Nodes keep their settings and the wires between them, and the device Signals that went into them come along, with the device's node if the Vizlet has none
   ([D97](DECISIONS.md#d97-a-node-can-be-duplicated-and-a-signal-dropped-on-another-takes-its-place)). What the first Vizlet showed goes in front in the other, in the order it had. An Engram, a Kinesis, a Glia or a plugin that was not selected stays
   behind, and a line above the graph names it. Not a device or the Vizlet node by itself.
-- **Delete** (or Backspace) removes the selected nodes from this Vizlet's graph, with their wires. The Synapse or
-  Engram stays in the User Library, to be used again. The Vizlet node cannot be deleted.
+- **The ×** on a node's title bar, after its name, its kind and its button, removes that node from this Vizlet's graph, with its wires
+  ([D118](DECISIONS.md#d118-every-node-that-can-be-removed-has-a-cross)). Every node has one, folded or open, and so has a closed Cortex, which goes with all that is in it. The Vizlet node has none.
+- **Delete** (or Backspace) does the same with the selected nodes. The Vizlet node cannot be deleted. Nothing in the User Library changes, but a node that was not
+  saved there is gone once StarVizion closes. Until then [Undo](#undo-and-redo) brings it back, with its settings and wires. A line above the graph says so, except for a device, which has no settings to lose.
   *Alan, 2026-12-06 ([D35](DECISIONS.md#d35-build-picks-inputs-name-themselves-names-are-unique-files-carry-two-versions)):* items are deleted for good only in the Library view, and that is final once StarVizion closes ([Undo](#undo-and-redo) brings a Vizlet back until then); the
   Template Library can never be deleted or changed.
 - **Zoom and place** (*built 2026-12-25, Refactor 26, [D61](DECISIONS.md#d61-the-graph-editor-input-sources-one-toolbar-row-a-folded-right-pane)*)**.** The zoom goes from 20% to 150%. Under the graph
@@ -683,7 +685,7 @@ A HoloFrame has an editor of its own, similar to the Vizlet Editor: a tab in EDI
 - **A node for each of its Vizlets,** left of the HoloFrame's and joined to it by a plain line: the Vizlet's picture and name, and a **×**. A double-click opens that Vizlet's own tab. What is on the graph is in the HoloFrame.
 - **A node for each plugin in it,** left of the HoloFrame's and joined to it by a plain line: the plugin's name, a tick box for each of its lasting states, and a **×**. The ticked states show or hide the HoloFrame's Vizlets ([Showing and Hiding by a State](#showing-and-hiding-by-a-state)). If it has only one state, that is ticked as it is put in.
 - **The left pane, Plugins and Vizlets,** lists the plugins that have a lasting state, and below them all the user's Vizlets by name. Drag one onto the graph, and its node is where it was dropped, or click its **+**, and it goes below the others. One that is in the HoloFrame already has a ✔. There is no right pane.
-- **Taking one out:** the **×** on its node, or a click on the node and then Delete. The Vizlet is not deleted. A plugin's ticked states go with it.
+- **Taking one out:** the **×** on its node, the same as in a Vizlet's graph, or a click on the node and then Delete. The Vizlet is not deleted. A plugin's ticked states go with it, and a line above the graph says that Undo brings them back.
 - **Nodes stay where they are dragged.** Putting in, taking out, renaming and each drag are one Undo each.
 - **The tab** has the HoloFrame's name, which a double-click on it renames too. It closes when the HoloFrame is deleted, and is open again after a restart.
 

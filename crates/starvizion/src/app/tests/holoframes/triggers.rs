@@ -79,8 +79,11 @@ fn a_plugin_is_dropped_where_it_is_let_go_and_taken_out_with_its_cross_or_delete
     bench.click_on_graph(cross);
     assert_eq!(bench.plugins_in(racing), [""; 0]);
     assert!(bench.when(racing).states().is_empty());
+    let said = "YouTube is removed from this graph";
+    assert!(bench.has_text(said), "its ticked state went with it");
 
     bench.undo();
+    assert!(!bench.has_text(said));
     bench.frame(Vec::new());
     bench.click_at(bench.on_graph("YouTube"));
     bench.press(Modifiers::NONE, Key::Delete);

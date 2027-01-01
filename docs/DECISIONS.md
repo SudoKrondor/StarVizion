@@ -4357,3 +4357,14 @@ There were two gaps, both closed in 31d: names that differ only in capitals coun
 - **The title bar of its node says what the HoloFrame is, in badges:** OFF, or ON, with "hidden" beside it while it is hidden. The buttons are on a line of their own below it, which leaves room for plugins to be attached to the node later.
 - **Nothing moves when it is turned on or off, hidden or shown,** neither on the node nor on the card in LIBRARY. There is always room for the longest label and for the wider of "Show" and "Hide", measured from the text.
 - **HoloFrames there were before are turned round once,** by the script `0045__holoframe_on_the_right`, also those in files. The Vizlets stay where they are. The HoloFrame goes to the right of them, and its plugins go under the lowest. One that was right of its Vizlets is left as it is.
+
+## D118. Every node that can be removed has a cross
+
+*Alan, 2027-01-01.*
+
+- **The × that a device's node had is on every node of a Vizlet's graph,** folded or open: Engram, Synapse, Kinesis, Glia, plugin and device, and the box of a closed Cortex. The Vizlets and plugins in a HoloFrame's graph have the same one.
+- **The node a graph belongs to has none:** the Vizlet, the HoloFrame, and the Synapse in its own editor. Nor has an open Cortex, which is a frame and not a node.
+- **It is the last on the title bar** after the name, the kind and a button. The piece stays at the bar's right end, with the × left of it.
+- **It does what Delete does,** to its own node only: the node goes with its wires, a Cortex with all its nodes, and nothing in the User Library changes. Like Delete, it does not ask ([D80](#d80-rules-for-the-whole-interface)).
+- **A line above the graph says that Undo brings it back until StarVizion closes,** after the × and after Delete. A node that was not saved to the Library is nowhere else ([D77](#d77-everything-the-user-makes-is-in-one-database)). It is not said of a device, nor of a Vizlet taken out of a HoloFrame: neither loses settings.
+- **A press on it that is dragged away does nothing.** It neither removes nor moves the node.

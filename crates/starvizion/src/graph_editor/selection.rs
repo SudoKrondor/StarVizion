@@ -241,7 +241,7 @@ fn move_along(graph: &mut Graph, along: &[Source], (source, by): (Source, Vec2))
 }
 
 /// The nodes `sources` are, those of a Cortex among them, each once and without the Vizlet node.
-fn nodes_of(graph: &Graph, sources: &[Source]) -> Vec<NodeId> {
+pub(super) fn nodes_of(graph: &Graph, sources: &[Source]) -> Vec<NodeId> {
     let mut nodes = Vec::new();
     for source in sources {
         let its: &[NodeId] = match source {
@@ -315,6 +315,7 @@ mod tests {
     use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, pos2, vec2};
     use starvizion_model::{GraphPosition, NodeId};
 
+    use super::super::remove;
     use super::super::tests::{Bench, bench_nodes, on_header};
     use crate::graph_view::Source;
 
@@ -329,11 +330,12 @@ mod tests {
         }
 
         fn bar_of(&self, node: NodeId) -> Pos2 {
-            let at = on_header(self.at(node));
-            self.document.view.to_screen() * pos2(at.x + 150.0, at.y)
+            let cross = remove::tests::cross(self, Source::Node(node));
+            // WHY: nothing is drawn between the × and the piece at the end of the bar.
+            cross.expect("it has a ×").right_center() + vec2(6.0, 0.0)
         }
 
-        /// Clicks beside the names of `nodes` with `modifiers` held.
+        /// Clicks beside the × of `nodes` with `modifiers` held.
         fn click_with(&mut self, modifiers: Modifiers, nodes: &[NodeId]) {
             self.hold(modifiers);
             for &node in nodes {

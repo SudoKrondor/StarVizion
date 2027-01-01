@@ -42,6 +42,7 @@ pub mod place_buttons;
 pub mod place_synapse;
 pub mod plugin_node;
 pub mod point_handles;
+pub mod remove;
 mod room;
 mod row_groups;
 mod second_one;
@@ -853,6 +854,7 @@ impl GraphEditor {
             holoframe_editors: &mut self.holoframe_editors,
             holoframe_actions: &mut self.holoframe_actions,
             refused: &mut self.refused,
+            said: &mut self.done,
             picture_of,
             windows,
             off_screen: self.off_screen.as_ref(),
@@ -877,7 +879,7 @@ impl GraphEditor {
     /// the Vizlet if its graph or its window settings changed.
     fn take_edits(&mut self, id: VizletId, edits: Edits, library: &mut Library) -> Vec<Item> {
         if edits.refused.is_some() || edits.hint.is_some() || edits.graph_changed {
-            self.done = None;
+            self.done = edits.removed;
         }
         if let Some(message) = edits.refused {
             tracing::warn!("{message}");
@@ -1351,6 +1353,8 @@ struct Tabs<'a, 'p> {
     holoframe_editors: &'a mut HashMap<HoloFrameId, HoloFrameEditor>,
     holoframe_actions: &'a mut Vec<HoloFrameAction>,
     refused: &'a mut Option<String>,
+    /// What is said above the graph of something that was done.
+    said: &'a mut Option<String>,
     picture_of: &'a mut PictureOf<'p>,
     windows: &'a VizletWindows,
     off_screen: Option<&'a OffScreen>,
@@ -1463,6 +1467,14 @@ impl Tabs<'_, '_> {
         let focus = self.focused == Some(EditorTab::HoloFrame { holoframe: id });
         let with = (&*self.library, self.plugins, self.windows);
         let done = editor.show(ui, holoframe, with, self.picture_of, focus);
+        if !done.actions.is_empty() {
+            *self.said = done.actions.iter().find_map(|action| match action {
+                HoloFrameAction::TakePluginOut(_, plugin) => {
+                    remove::ticked_plugin(holoframe, self.plugins, plugin)
+                }
+                _ => None,
+            });
+        }
         self.holoframe_actions.extend(done.actions);
         if done.refused.is_some() {
             *self.refused = done.refused;
@@ -1809,7 +1821,14 @@ impl Document {
             && ui
                 .input(|input| input.key_pressed(Key::Delete) || input.key_pressed(Key::Backspace));
         if delete {
-            edits.merge(self.delete_selected());
+            edits.merge(self.delete_selected(library));
+        }
+        if let Some(source) = edits.remove.take() {
+            edits.merge(remove::from_graph(
+                &mut self.vizlet.graph,
+                library,
+                &[source],
+            ));
         }
         let asked = (edits.duplicate.take(), takes_keys);
         edits.merge(self.duplicate_asked(ui, library, asked));
@@ -1817,7 +1836,7 @@ impl Document {
         edits.merge(self.copy_asked(ui, library, asked, copied));
         let asked = (edits.paste.take(), takes_keys);
         edits.merge(self.paste_asked(ui, (library, devices.table), asked, copied.as_ref()));
-        // WHY: a device's × takes its node off, and the click on it selects the node.
+        // WHY: the × takes a node off, and the click on it selects the node.
         self.drop_gone_from_selection();
         self.ask_about_second_one(ui, library, &mut edits);
         if edits.graph_changed || !edits.items.is_empty() {
@@ -1941,16 +1960,11 @@ impl Document {
         edits.graph_changed = true;
     }
 
-    /// Removes the selected nodes from this Vizlet, and those of a selected Cortex. The Vizlet node stays: it
-    /// is the window.
-    fn delete_selected(&mut self) -> Edits {
-        let nodes = self.selected_nodes();
+    /// Removes the selected nodes from this Vizlet, and those of a selected Cortex, as their × does.
+    fn delete_selected(&mut self, library: &Library) -> Edits {
+        let selected = self.selected.all();
         self.selected.pick(None);
-        let mut edits = Edits::default();
-        for node in nodes {
-            edits.graph_changed |= self.vizlet.graph.remove_node(node).is_ok();
-        }
-        edits
+        remove::from_graph(&mut self.vizlet.graph, library, &selected)
     }
 
     /// The middle of what the graph area last showed, in graph space.
@@ -2178,6 +2192,10 @@ struct Edits {
     card: Option<(SavedSummary, GraphPosition)>,
     /// What to do next, about an edit that was not refused.
     hint: Option<String>,
+    /// What the × or Delete took off the graph, to be said.
+    removed: Option<String>,
+    /// The × of this node or closed Cortex was clicked.
+    remove: Option<Source>,
     /// Names typed in place, to be given to what they name.
     renamed: Vec<(NameOf, String)>,
     /// Icons picked on the nodes of devices.
@@ -2220,6 +2238,12 @@ impl Edits {
         }
         if other.hint.is_some() {
             self.hint = other.hint;
+        }
+        if other.removed.is_some() {
+            self.removed = other.removed;
+        }
+        if other.remove.is_some() {
+            self.remove = other.remove;
         }
         if other.open_engram.is_some() {
             self.open_engram = other.open_engram;
@@ -3659,11 +3683,10 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
         }
         ui.add_space(KIND_GAP);
         ui.label(kind_tag(kind, ui));
-        if kind == Kind::Device {
-            if let Some(mark) = &shown.mark {
-                device_match::mark(ui, kind, mark);
-            }
-            self.remove_device(ui, shown);
+        if kind == Kind::Device
+            && let Some(mark) = &shown.mark
+        {
+            device_match::mark(ui, kind, mark);
         }
         if let Source::Cortex(id) = source {
             if let Some(mark) = &shown.mark {
@@ -3672,6 +3695,7 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
             self.expand_button(ui, id);
         }
         let button = self.edit_synapse_button(ui, &snarl[node], left);
+        self.remove_button(ui, &snarl[node]);
         let collapsed = self.is_collapsed(&snarl[node]);
         if collapse::header_piece(&snarl[node], collapsed).is_some() {
             self.draw_piece(ui, snarl, node, (left, button));
@@ -7001,11 +7025,11 @@ mod tests {
         let source = Source::Node(synapse);
         let before = bench.frame_rect(source);
 
-        bench.drag(right_edge(before), right_edge(before) - vec2(150.0, 0.0));
+        bench.drag(right_edge(before), right_edge(before) - vec2(110.0, 0.0));
 
         let after = bench.frame_rect(source);
         assert!(
-            (before.width() - after.width() - 150.0).abs() < 2.0,
+            (before.width() - after.width() - 110.0).abs() < 2.0,
             "{before:?} to {after:?}"
         );
     }
@@ -7045,7 +7069,7 @@ mod tests {
 
         let smallest = bench.frame_rect(source);
         let row = bench.row_rect(x);
-        assert!(row.width() < 230.0, "{row:?}");
+        assert!(row.width() < 265.0, "{row:?}");
         let margin = row.left() - smallest.left();
         assert!(
             (smallest.right() - row.right() - margin).abs() < 12.0,
