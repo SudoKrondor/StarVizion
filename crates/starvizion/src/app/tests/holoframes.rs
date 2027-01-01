@@ -5,6 +5,7 @@ use starvizion_model::{GraphPosition, HoloFrame, HoloFrameId, HoloFrameNode};
 use super::*;
 
 mod hidden;
+mod start;
 mod triggers;
 mod whole;
 
@@ -55,12 +56,12 @@ impl Bench {
         self.click_at(button.rect.center());
     }
 
-    fn play(&mut self, id: HoloFrameId) {
-        self.click_id(Id::unique(("holoframe_play", id)));
+    fn click_power(&mut self, id: HoloFrameId) {
+        self.click_id(Id::unique(("holoframe_on_off", id)));
     }
 
-    fn play_vizlet(&mut self, id: VizletId) {
-        self.click_id(Id::unique(("vizlet_play", id)));
+    fn click_power_of_vizlet(&mut self, id: VizletId) {
+        self.click_id(Id::unique(("vizlet_on_off", id)));
     }
 
     fn take_out(&mut self, id: HoloFrameId, vizlet: VizletId) {
@@ -183,17 +184,17 @@ fn a_holoframe_turns_on_its_vizlets_and_off_only_those_it_turned_on() {
         Bench::with_vizlets("holoframe-on", ["Chat", "Stick", "Throttle"]);
     let racing = bench.holoframe_of(&["Chat", "Stick"]);
     let flight = bench.holoframe_of(&["Stick", "Throttle"]);
-    bench.play_vizlet(chat);
+    bench.click_power_of_vizlet(chat);
 
-    bench.play(racing);
+    bench.click_power(racing);
     assert_eq!(bench.on(), [chat, stick]);
-    bench.play(flight);
+    bench.click_power(flight);
     assert_eq!(bench.on(), [chat, stick, throttle]);
     assert!(bench.is_on(racing) && bench.is_on(flight), "both at once");
 
-    bench.play(racing);
+    bench.click_power(racing);
     assert_eq!(bench.on(), [chat, stick, throttle], "Flight has Stick");
-    bench.play(flight);
+    bench.click_power(flight);
     assert_eq!(bench.on(), [chat], "it was on before");
 }
 
@@ -202,13 +203,13 @@ fn a_vizlet_of_a_running_holoframe_can_be_turned_off_and_on_by_hand() {
     let (mut bench, [stick, throttle]) =
         Bench::with_vizlets("holoframe-by-hand", ["Stick", "Throttle"]);
     let racing = bench.holoframe_of(&["Stick", "Throttle"]);
-    bench.play(racing);
+    bench.click_power(racing);
 
-    bench.play_vizlet(stick);
+    bench.click_power_of_vizlet(stick);
     assert_eq!(bench.on(), [throttle]);
     assert!(bench.is_on(racing));
-    bench.play_vizlet(stick);
-    bench.play(racing);
+    bench.click_power_of_vizlet(stick);
+    bench.click_power(racing);
     assert_eq!(bench.on(), [stick], "it is the user's now");
 }
 
@@ -217,7 +218,7 @@ fn a_vizlet_put_in_a_running_holoframe_goes_on_and_one_taken_out_stays_on() {
     let (mut bench, [stick, throttle]) =
         Bench::with_vizlets("holoframe-running", ["Stick", "Throttle"]);
     let racing = bench.holoframe_of(&["Stick"]);
-    bench.play(racing);
+    bench.click_power(racing);
 
     bench.drag("Throttle", bench.place_of("New HoloFrame"));
     assert_eq!(bench.on(), [stick, throttle]);
@@ -225,12 +226,12 @@ fn a_vizlet_put_in_a_running_holoframe_goes_on_and_one_taken_out_stays_on() {
     assert_eq!(bench.on(), [stick, throttle], "or OBS would lose it");
     bench.undo();
     assert_eq!(bench.members(racing), [stick, throttle]);
-    bench.play(racing);
+    bench.click_power(racing);
     assert_eq!(bench.on(), [], "it was the HoloFrame's again");
 
-    bench.play(racing);
+    bench.click_power(racing);
     bench.take_out(racing, stick);
-    bench.play(racing);
+    bench.click_power(racing);
     assert_eq!(bench.on(), [stick], "it is the user's now");
 }
 
@@ -240,7 +241,7 @@ fn a_deleted_vizlet_is_back_in_its_holoframes_with_one_undo() {
         Bench::with_vizlets("holoframe-vizlet-deleted", ["Stick", "Throttle"]);
     let racing = bench.holoframe_of(&["Stick", "Throttle"]);
     let flight = bench.holoframe_of(&["Stick"]);
-    bench.play(racing);
+    bench.click_power(racing);
     let names = "HoloFrames \"New HoloFrame\" and \"New HoloFrame 2\".";
 
     bench.delete_from_menu(stick, names);
@@ -260,7 +261,7 @@ fn a_deleted_vizlet_is_back_in_its_holoframes_with_one_undo() {
     assert_eq!(bench.vizlets(), 1);
 
     // It had been turned on by a HoloFrame that is off when it comes back.
-    bench.play(racing);
+    bench.click_power(racing);
     bench.undo();
     assert_eq!(bench.members(racing), [stick, throttle]);
     assert_eq!(bench.on(), []);
@@ -271,8 +272,8 @@ fn a_vizlet_that_was_off_when_deleted_comes_back_off_into_a_running_holoframe() 
     let (mut bench, [stick, throttle]) =
         Bench::with_vizlets("holoframe-vizlet-off", ["Stick", "Throttle"]);
     let racing = bench.holoframe_of(&["Stick", "Throttle"]);
-    bench.play(racing);
-    bench.play_vizlet(stick);
+    bench.click_power(racing);
+    bench.click_power_of_vizlet(stick);
 
     bench.delete_from_menu(stick, "HoloFrame \"New HoloFrame\".");
     bench.undo();
@@ -284,7 +285,7 @@ fn a_vizlet_that_was_off_when_deleted_comes_back_off_into_a_running_holoframe() 
 fn a_deleted_holoframe_goes_off_and_comes_back_off_and_its_vizlets_stay() {
     let (mut bench, [stick]) = Bench::with_vizlets("holoframe-deleted", ["Stick"]);
     let racing = bench.holoframe_of(&["Stick"]);
-    bench.play(racing);
+    bench.click_power(racing);
     let menu = |bench: &Bench| {
         let mut texts = bench.texts.iter().rev();
         texts.find(|(text, _)| text == "···").unwrap().1
@@ -340,8 +341,8 @@ fn holoframes_are_there_after_a_restart_and_on_if_they_were() {
         Bench::with_vizlets("holoframe-restart", ["Chat", "Stick", "Throttle"]);
     let racing = bench.holoframe_of(&["Throttle", "Chat", "Stick"]);
     let flight = bench.holoframe_of(&["Stick"]);
-    bench.play_vizlet(chat);
-    bench.play(racing);
+    bench.click_power_of_vizlet(chat);
+    bench.click_power(racing);
     let before = bench.on().to_vec();
 
     bench.restart();
@@ -350,7 +351,7 @@ fn holoframes_are_there_after_a_restart_and_on_if_they_were() {
     assert!(bench.is_on(racing) && !bench.is_on(flight));
     assert_eq!(bench.on(), before);
 
-    bench.play(racing);
+    bench.click_power(racing);
     assert_eq!(bench.on(), [chat], "the user had turned it on");
 }
 
@@ -395,43 +396,60 @@ fn a_holoframe_is_turned_on_in_its_editor() {
     let (mut bench, [stick]) = Bench::with_vizlets("holoframe-editor-on", ["Stick"]);
     let racing = bench.holoframe_of(&["Stick"]);
     bench.open("New HoloFrame");
-    let play = Id::unique(("holoframe_play", racing));
-    bench.click_on_graph(play);
+    let power = Id::unique(("holoframe_on_off", racing));
+    bench.click_on_graph(power);
     assert!(bench.is_on(racing));
     assert_eq!(bench.on(), [stick]);
-    bench.click_on_graph(play);
+    bench.click_on_graph(power);
     assert_eq!(bench.on(), []);
 }
 
 /// Where the round button, the button that hides, if it is there, and the name are: on the card, or on the graph.
 fn buttons(bench: &Bench, id: HoloFrameId) -> (Rect, Option<Pos2>, Pos2) {
-    let play = Id::unique(("holoframe_play", id));
-    let play = bench.context.read_response(play).expect("it is in view");
-    let to_screen = bench.context.layer_transform_to_global(play.layer_id);
+    let power = Id::unique(("holoframe_on_off", id));
+    let power = bench.context.read_response(power).expect("it is in view");
+    let to_screen = bench.context.layer_transform_to_global(power.layer_id);
     let mut texts = bench.texts.iter();
     let hide = texts.find(|(text, _)| text == "Hide" || text == "Show");
-    let play = to_screen.unwrap_or_default() * play.rect;
-    (play, hide.map(|it| it.1), bench.on_graph("New HoloFrame"))
+    let power = to_screen.unwrap_or_default() * power.rect;
+    (power, hide.map(|it| it.1), bench.on_graph("New HoloFrame"))
 }
 
-/// Turns it on, hides it, shows it and turns it off, with the mouse where the buttons were at first.
+/// Where the button is that starts it with StarVizion.
+fn place_of_start(bench: &Bench, id: HoloFrameId) -> Rect {
+    let start = Id::unique(("holoframe_start", id));
+    let start = bench.context.read_response(start).expect("it is in view");
+    let to_screen = bench.context.layer_transform_to_global(start.layer_id);
+    to_screen.unwrap_or_default() * start.rect
+}
+
+/// Sets it to start with StarVizion and back, turns it on, hides it, shows it and turns it off, with the mouse where
+/// the buttons were at first.
 fn click_through(bench: &mut Bench, id: HoloFrameId) {
-    let (play, hide, name) = buttons(bench, id);
+    let (power, hide, name) = buttons(bench, id);
     assert_eq!(hide, None, "there is nothing to hide while it is off");
-    bench.click_at(play.center());
+    let start = place_of_start(bench, id);
+    assert!(start.left() > power.right() && start.size() == power.size());
+    for _ in 0..2 {
+        bench.click_at(start.center());
+        assert_eq!(buttons(bench, id), (power, None, name));
+        assert_eq!(place_of_start(bench, id), start);
+    }
+    bench.click_at(power.center());
     let (on, hide, _) = buttons(bench, id);
     let hide = hide.expect("it is on");
-    assert_eq!(on, play);
+    assert_eq!(on, power);
     for is_hidden in [true, false, true, false] {
         bench.click_at(hide);
         assert_eq!(bench.app.windows.holoframe(id).is_hidden(), is_hidden);
         let (now, word, still) = buttons(bench, id);
-        assert_eq!((now, still), (play, name), "hidden: {is_hidden}");
+        assert_eq!((now, still), (power, name), "hidden: {is_hidden}");
+        assert_eq!(place_of_start(bench, id), start, "hidden: {is_hidden}");
         assert!(word.unwrap().distance(hide) < 1.0, "hidden: {is_hidden}");
     }
-    bench.click_at(play.center());
+    bench.click_at(power.center());
     assert!(!bench.is_on(id));
-    assert_eq!(buttons(bench, id), (play, None, name));
+    assert_eq!(buttons(bench, id), (power, None, name));
 }
 
 #[test]

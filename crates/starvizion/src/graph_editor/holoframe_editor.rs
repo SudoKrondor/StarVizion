@@ -1,7 +1,8 @@
 //! The HoloFrame Editor (`docs/ui-layout.md`, The HoloFrame Editor; D113): a tab with a graph of one HoloFrame.
 //! It runs from left to right, as a Vizlet's graph does (D117): a line goes from the right of each Vizlet in it, and of
-//! each plugin whose states show and hide them, to the left of its own node. The left pane (`holoframe_pane.rs`) lists what can be put in. To be on the graph is to be in
-//! the HoloFrame, so nothing is loose there, and the lines have no pieces to pull at.
+//! each plugin whose states show and hide them, to the left of its own node. The left pane (`holoframe_pane.rs`) lists
+//! what can be put in. To be on the graph is to be in the HoloFrame, so nothing is loose there, and the lines have no
+//! pieces to pull at.
 
 use std::collections::HashMap;
 
@@ -336,10 +337,10 @@ impl Viewer<'_, '_> {
         }
     }
 
-    /// The button that turns it on or off, Hide or Show, how many Vizlets are in it, and how its plugins' states show or hide
-    /// them.
+    /// The power button, the button that starts it with StarVizion, Hide or Show, how many Vizlets are in it, and how
+    /// its plugins' states show or hide them.
     fn own_body(&mut self, ui: &mut Ui) {
-        let asked = holoframe_cards::switches(ui, self.holoframe.id(), self.state);
+        let asked = holoframe_cards::switches(ui, self.holoframe, self.state);
         self.done.actions.extend(asked);
         ui.weak(match self.holoframe.vizlets().len() {
             0 => "Drag Vizlets here".to_owned(),

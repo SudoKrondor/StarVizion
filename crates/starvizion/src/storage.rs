@@ -7,8 +7,9 @@ use std::time::Duration;
 
 use eframe::egui;
 use starvizion_model::{
-    Autosave, Database, DatabaseError, Delays, DeviceNaming, Library, SaveStatus, SwitchedOn,
-    TemplateSummary, TurnedOnBy, UserLibrary, VizletId, VizletSummary, remove_unused_sounds,
+    Autosave, Database, DatabaseError, Delays, DeviceNaming, HoloFrame, Library, SaveStatus,
+    SwitchedOn, TemplateSummary, TurnedOnBy, UserLibrary, VizletId, VizletSummary,
+    remove_unused_sounds,
 };
 
 use crate::problems::InGraph;
@@ -53,9 +54,10 @@ pub fn open(
 ) -> Result<Opened, DatabaseError> {
     let mut database = Database::open(path)?;
     let summaries = database.summaries()?;
-    let on = on_at_start(database.switched_on()?, &summaries);
+    let holoframes = database.holoframes()?;
+    let on = on_at_start(database.switched_on()?, &summaries, &holoframes);
     let mut library = Library::of(summaries);
-    for holoframe in database.holoframes()? {
+    for holoframe in holoframes {
         library.insert_holoframe(holoframe);
     }
     let mut problems = HashMap::new();
@@ -137,10 +139,17 @@ fn up_to_date_templates(database: &mut Database) -> Result<Vec<TemplateSummary>,
 }
 
 /// What to switch on at start: what was on at the last quit, then the Vizlets set to open when StarVizion
-/// starts, which are then on for the user and not for a HoloFrame.
-fn on_at_start(mut on: SwitchedOn, vizlets: &[VizletSummary]) -> SwitchedOn {
+/// starts, which are then on for the user and not for a HoloFrame, then the HoloFrames set to (D119).
+fn on_at_start(
+    mut on: SwitchedOn,
+    vizlets: &[VizletSummary],
+    holoframes: &[HoloFrame],
+) -> SwitchedOn {
     for vizlet in vizlets.iter().filter(|vizlet| vizlet.open_at_start) {
         on.turn_on(vizlet.id, TurnedOnBy::User);
+    }
+    for holoframe in holoframes.iter().filter(|it| it.open_at_start) {
+        on.turn_holoframe_on(holoframe);
     }
     on
 }
@@ -196,11 +205,36 @@ mod tests {
         let mut before = SwitchedOn::default();
         before.turn_on(was_on, TurnedOnBy::HoloFrame);
         before.turn_on(both, TurnedOnBy::HoloFrame);
-        let on = on_at_start(before, &vizlets);
+        let on = on_at_start(before, &vizlets, &[]);
 
         assert_eq!(on.vizlets(), [was_on, both, opens]);
         let by = [was_on, both, opens, off].map(|id| on.turned_on_by(id));
         let (user, holoframe) = (Some(TurnedOnBy::User), Some(TurnedOnBy::HoloFrame));
         assert_eq!(by, [holoframe, user, user, None]);
+    }
+
+    #[test]
+    fn a_holoframe_set_to_start_is_on_with_all_its_vizlets_each_once_and_another_is_not() {
+        let vizlet = |open_at_start| VizletSummary {
+            id: VizletId::generate(),
+            name: String::new(),
+            open_at_start,
+        };
+        let vizlets = [vizlet(true), vizlet(false), vizlet(false)];
+        let [both, only_here, elsewhere] = vizlets.each_ref().map(|vizlet| vizlet.id);
+        let mut starts = HoloFrame::new("Starts");
+        starts.put_in(both);
+        starts.put_in(only_here);
+        starts.open_at_start = true;
+        let mut stays_off = HoloFrame::new("Stays off");
+        stays_off.put_in(elsewhere);
+        let (starts_id, off_id) = (starts.id(), stays_off.id());
+
+        let on = on_at_start(SwitchedOn::default(), &vizlets, &[starts, stays_off]);
+
+        assert_eq!(on.vizlets(), [both, only_here]);
+        assert!(on.has_holoframe(starts_id) && !on.has_holoframe(off_id));
+        assert_eq!(on.turned_on_by(both), Some(TurnedOnBy::User));
+        assert_eq!(on.turned_on_by(only_here), Some(TurnedOnBy::HoloFrame));
     }
 }

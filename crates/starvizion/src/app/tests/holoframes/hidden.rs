@@ -25,7 +25,7 @@ fn a_holoframe_that_is_on_is_hidden_and_shown_on_its_card_and_its_vizlets_stay_o
         Bench::with_vizlets("holoframe-hidden", ["Stick", "Throttle"]);
     let racing = bench.holoframe_of(&["Stick", "Throttle"]);
     assert_eq!(bench.count("Hide"), 0, "it is off");
-    bench.play(racing);
+    bench.click_power(racing);
 
     bench.click("Hide");
     bench.frame(Vec::new());
@@ -49,8 +49,8 @@ fn a_vizlet_in_two_running_holoframes_is_hidden_when_both_hide_it() {
     let (mut bench, [chat, stick]) = Bench::with_vizlets("holoframe-both", ["Chat", "Stick"]);
     let racing = bench.holoframe_of(&["Chat", "Stick"]);
     let flight = bench.holoframe_of(&["Stick"]);
-    bench.play(racing);
-    bench.play(flight);
+    bench.click_power(racing);
+    bench.click_power(flight);
     let hide = |bench: &mut Bench, id| {
         let action = HoloFrameAction::Hide(id, true);
         bench.app.holoframe_action(action);
@@ -65,7 +65,7 @@ fn a_vizlet_in_two_running_holoframes_is_hidden_when_both_hide_it() {
     hide(&mut bench, flight);
     assert!(bench.is_hidden(stick));
 
-    bench.play(flight);
+    bench.click_power(flight);
     assert!(!bench.is_on(flight));
     assert!(bench.is_hidden(stick), "Racing alone has it now");
     bench.take_out(racing, stick);
@@ -79,7 +79,7 @@ fn a_vizlet_in_two_running_holoframes_is_hidden_when_both_hide_it() {
 fn hiding_is_no_step_of_undo_and_a_restart_shows_what_was_hidden() {
     let (mut bench, [stick]) = Bench::with_vizlets("holoframe-hidden-restart", ["Stick"]);
     let racing = bench.holoframe_of(&["Stick"]);
-    bench.play(racing);
+    bench.click_power(racing);
     bench.click("Hide");
     bench.undo();
     assert!(
@@ -88,7 +88,7 @@ fn hiding_is_no_step_of_undo_and_a_restart_shows_what_was_hidden() {
     );
     bench.press(Modifiers::COMMAND, Key::Y);
 
-    bench.play(racing);
+    bench.click_power(racing);
     assert!(!bench.is_hidden(stick), "turned on, it is shown");
     bench.click("Hide");
     bench.restart();
@@ -101,7 +101,7 @@ fn hiding_is_no_step_of_undo_and_a_restart_shows_what_was_hidden() {
 fn the_holoframe_editor_hides_and_shows_it_too() {
     let (mut bench, [stick]) = Bench::with_vizlets("holoframe-editor-hide", ["Stick"]);
     let racing = bench.holoframe_of(&["Stick"]);
-    bench.play(racing);
+    bench.click_power(racing);
     bench.open("New HoloFrame");
 
     bench.click_at(bench.on_graph("Hide"));

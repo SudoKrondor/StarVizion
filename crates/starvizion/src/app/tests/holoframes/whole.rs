@@ -307,6 +307,7 @@ fn a_holoframe_with_a_vizlet_that_cannot_be_read_is_not_saved_or_exported_and_sa
 #[test]
 fn a_holoframe_out_of_a_backup_takes_the_vizlets_there_are_and_brings_back_the_others() {
     let (mut bench, racing, [stick, throttle]) = Bench::with_racing("whole-backup");
+    (bench.app).holoframe_action(HoloFrameAction::SetOpenAtStart(racing, true));
     bench.look_into_a_new_backup();
     bench.click("Close");
     bench.rename(stick, "Stick now");
@@ -326,6 +327,8 @@ fn a_holoframe_out_of_a_backup_takes_the_vizlets_there_are_and_brings_back_the_o
     assert_eq!(bench.members(racing), [stick, throttle]);
     assert_eq!(bench.name(stick).as_deref(), Some("Stick now"));
     assert!(!bench.is_on(racing));
+    let back = bench.app.library.holoframe(racing).unwrap();
+    assert!(back.open_at_start, "it still starts with StarVizion");
 
     // It is there now, so there is a copy of it beside it, with the same Vizlets.
     bench

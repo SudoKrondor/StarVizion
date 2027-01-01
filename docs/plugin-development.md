@@ -258,9 +258,9 @@ connect, to try an event or to send a form stays inside StarVizion until the D8 
 
 ### Modes
 
-A plugin announces the modes it can detect and reports the current one, or none when it cannot tell. Mode detection
-is best-effort: when a plugin stops reporting, Vizlets fall back to their manual state
-([Where Modes Come From](ui-layout.md#where-modes-come-from)). StarVizion debounces mode changes itself; a plugin
+A plugin announces the states it can detect and reports which of them are on, or gives no value for one while it cannot
+tell. Detection is best-effort: when a plugin stops reporting, everything that is on is shown
+([Where States Come From](ui-layout.md#where-states-come-from)). StarVizion debounces state changes itself; a plugin
 reports what it sees as soon as it sees it.
 
 **Open:** what happens when two plugins both report a mode (two games running, or two plugins for the same game).

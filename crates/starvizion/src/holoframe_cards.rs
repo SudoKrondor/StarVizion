@@ -13,7 +13,8 @@ use starvizion_model::{
     GraphPosition, HoloFrame, HoloFrameId, HoloFrameNode, Library, PluginState, ShowWhen, VizletId,
 };
 
-use crate::card::{self, GAP, INSET, RADIUS, Renaming};
+use crate::card::{self, GAP, INSET, Renaming};
+use crate::graph_editor::window_controls::{self, ROUND};
 use crate::theme::{self, POSTER};
 use crate::vizlet_windows::{HoloFrameState, VizletWindows};
 
@@ -24,6 +25,8 @@ pub enum HoloFrameAction {
     New(Option<VizletId>),
     /// Turn it on (`true`) or off.
     Switch(HoloFrameId, bool),
+    /// Turn it on whenever StarVizion starts (`true`) or not. Nothing opens or closes now.
+    SetOpenAtStart(HoloFrameId, bool),
     /// Hide it (`true`) or show it, while it is on.
     Hide(HoloFrameId, bool),
     /// Give it this name, already checked and not its name now.
@@ -64,7 +67,7 @@ pub struct DraggedVizlet {
     pub name: String,
 }
 
-/// The row with the play button, the name and the menu.
+/// The row with the buttons, the name and the menu.
 const HEADER: f32 = 36.0;
 /// How high the button is that hides it and shows it again, and what it says.
 const HIDE: f32 = 24.0;
@@ -202,7 +205,7 @@ impl HoloFrameCards {
             .or(opened.then_some(HoloFrameAction::Open(id)))
     }
 
-    /// The play button, the name and the "···" menu.
+    /// The buttons, the name and the "···" menu.
     fn header(
         &mut self,
         ui: &mut Ui,
@@ -214,7 +217,7 @@ impl HoloFrameCards {
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEADER), Sense::hover());
         let (switches, rest) = rect.split_left_right_at_x(rect.left() + switches_width(ui, true));
         let (strip, menu) = rest.split_left_right_at_x(rest.right() - MENU);
-        let mut action = switches_in(ui, switches, id, state, true);
+        let mut action = switches_in(ui, switches, holoframe, state, true);
         let typed = card::name(ui, strip, (id, &holoframe.name), &mut self.renaming);
         match typed.map(|typed| library.new_name_of_holoframe(holoframe, &typed)) {
             Some(Ok(new)) => action = new.map(|new| HoloFrameAction::Rename(id, new)).or(action),
@@ -274,17 +277,17 @@ impl HoloFrameCards {
     }
 }
 
-/// How wide the dark part with the round button is. With a label, it has room for the longest one, so that what is
-/// beside it stays where it is whatever the HoloFrame is.
-fn switch_width(ui: &Ui, with_label: bool) -> f32 {
-    let button = 2.0 * (INSET + RADIUS);
+/// How wide the dark part with the two round buttons is. With a label, it has room for the longest one, so that what
+/// is beside it stays where it is whatever the HoloFrame is.
+fn round_width(ui: &Ui, with_label: bool) -> f32 {
+    let buttons = 2.0 * (INSET + ROUND) + INSET;
     if !with_label {
-        return button;
+        return buttons;
     }
     let states = [(false, false), (true, false), (true, true)];
     let words = states.map(|(is_on, is_hidden)| card::state_words(is_on, is_hidden).0);
     let widths = words.map(|word| card::badge_size(ui, word).x);
-    INSET + widths.into_iter().fold(0.0, f32::max) + button
+    INSET + widths.into_iter().fold(0.0, f32::max) + buttons
 }
 
 /// How large the button that hides and shows is, with either word on it.
@@ -297,30 +300,37 @@ fn hide_size(ui: &Ui) -> Vec2 {
 
 /// How wide [`switches_in`] is: the same whether the HoloFrame is off, on or hidden.
 fn switches_width(ui: &Ui, with_label: bool) -> f32 {
-    switch_width(ui, with_label) + INSET + hide_size(ui).x
+    round_width(ui, with_label) + INSET + hide_size(ui).x
 }
 
-/// The round button that turns the HoloFrame on or off, and while it is on the one that hides it or shows it again.
-pub fn switches(ui: &mut Ui, id: HoloFrameId, state: HoloFrameState) -> Option<HoloFrameAction> {
+/// The round buttons that turn the HoloFrame on or off and start it with StarVizion, and while it is on the one that
+/// hides it or shows it again.
+pub fn switches(
+    ui: &mut Ui,
+    holoframe: &HoloFrame,
+    state: HoloFrameState,
+) -> Option<HoloFrameAction> {
     let size = vec2(switches_width(ui, false), HEADER);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-    switches_in(ui, rect, id, state, false)
+    switches_in(ui, rect, holoframe, state, false)
 }
 
 /// The same, after a label with what the HoloFrame is if it is to be `with_label`.
 fn switches_in(
     ui: &mut Ui,
     rect: Rect,
-    id: HoloFrameId,
+    holoframe: &HoloFrame,
     state: HoloFrameState,
     with_label: bool,
 ) -> Option<HoloFrameAction> {
+    let id = holoframe.id();
     let is_on = state != HoloFrameState::Off;
     let is_hidden = state.is_hidden();
-    let width = switch_width(ui, with_label);
-    let (switch, rest) = rect.split_left_right_at_x(rect.left() + width);
-    if switch_button(ui, switch, id, state, with_label) {
-        return Some(HoloFrameAction::Switch(id, !is_on));
+    let width = round_width(ui, with_label);
+    let (round, rest) = rect.split_left_right_at_x(rect.left() + width);
+    let asked = round_buttons(ui, round, holoframe, state, with_label);
+    if asked.is_some() {
+        return asked;
     }
     if !is_on {
         return None;
@@ -350,33 +360,45 @@ fn switches_in(
     clicked.then_some(HoloFrameAction::Hide(id, !is_hidden))
 }
 
-/// The round button that turns the HoloFrame on or off, after ON or OFF if it is `with_label`. Returns whether it was
-/// clicked.
-fn switch_button(
+/// On/Off and "Start with StarVizion", after ON or OFF if they are `with_label`.
+fn round_buttons(
     ui: &Ui,
     rect: Rect,
-    id: HoloFrameId,
+    holoframe: &HoloFrame,
     state: HoloFrameState,
     with_label: bool,
-) -> bool {
+) -> Option<HoloFrameAction> {
     // WHY: dark in every theme, as the pictures on the Vizlets' cards are, for the same colours on it.
     ui.painter().rect_filled(rect, 4.0, POSTER.back);
-    let is_on = state != HoloFrameState::Off;
-    let hint = if is_on {
-        "Turn off the Vizlets it turned on"
-    } else {
-        "Turn on all the Vizlets in it"
-    };
+    let (id, is_on) = (holoframe.id(), state != HoloFrameState::Off);
     if with_label {
         let (word, colour) = card::state_words(is_on, state.is_hidden());
-        // WHY: a badge goes into the top left corner, and this one is to be level with the button.
-        let level = Rect::from_center_size(rect.center(), vec2(rect.width(), 2.0 * RADIUS));
-        card::paint_badge(ui, level, word, colour, POSTER.badge);
+        let height = card::badge_size(ui, word).y;
+        let at = rect.left_center() + vec2(INSET, -height / 2.0);
+        card::paint_badge_at(ui, at, word, colour, POSTER.badge);
     }
-    let button = card::round_button_rect(rect.translate(vec2(0.0, INSET + RADIUS - HEADER / 2.0)));
-    let button = card::button_over(ui, button, Id::unique(("holoframe_play", id)), hint);
-    card::paint_play_button(ui, &button, is_on);
-    button.clicked()
+    let start = rect.right_center() - vec2(INSET + ROUND / 2.0, 0.0);
+    let start = Rect::from_center_size(start, Vec2::splat(ROUND));
+    let power = start.translate(vec2(-ROUND - INSET, 0.0));
+
+    let hint = if is_on {
+        "Turn off (closes the windows of the Vizlets it turned on)"
+    } else {
+        "Turn on (opens the windows of all its Vizlets)"
+    };
+    let of_power = Id::unique(("holoframe_on_off", id));
+    if window_controls::power_button(ui, power, of_power, is_on, hint).clicked() {
+        return Some(HoloFrameAction::Switch(id, !is_on));
+    }
+    let starts = holoframe.open_at_start;
+    let hint = if starts {
+        "Start this HoloFrame with StarVizion: on"
+    } else {
+        "Start this HoloFrame with StarVizion: off"
+    };
+    let of_start = Id::unique(("holoframe_start", id));
+    let start = window_controls::start_button(ui, start, of_start, starts, hint);
+    (start.clicked()).then_some(HoloFrameAction::SetOpenAtStart(id, !starts))
 }
 
 /// The Vizlets in it, each with a × that takes it out. Returns the one to take out.

@@ -4368,3 +4368,14 @@ There were two gaps, both closed in 31d: names that differ only in capitals coun
 - **It does what Delete does,** to its own node only: the node goes with its wires, a Cortex with all its nodes, and nothing in the User Library changes. Like Delete, it does not ask ([D80](#d80-rules-for-the-whole-interface)).
 - **A line above the graph says that Undo brings it back until StarVizion closes,** after the × and after Delete. A node that was not saved to the Library is nowhere else ([D77](#d77-everything-the-user-makes-is-in-one-database)). It is not said of a device, nor of a Vizlet taken out of a HoloFrame: neither loses settings.
 - **A press on it that is dragged away does nothing.** It neither removes nor moves the node.
+
+## D119. A power button turns on and off, and play means start with StarVizion
+
+*Alan, 2027-01-01.*
+
+- **On and Off have one sign, the power button** of the Vizlet node ([D116](#d116-the-vizlet-node-has-an-onoff-button)): also on a HoloFrame's node, on its card, and on the Vizlets' cards in LIBRARY. Play and stop are gone. What a click does is as it was.
+- **Play means "open when StarVizion starts".** A HoloFrame has that button too, beside the power button on its node and its card. While it is on, StarVizion turns the whole HoloFrame on at every start, as a click on its power button does, and shown unless its show/hide trigger says to hide. A click opens or closes nothing now.
+- **It is a setting of the HoloFrame,** off at first, and for those there were before (script `0046__holoframe_start`). Undo covers it. A copy out of the Library or a file has it off, and one put back from a backup keeps it.
+- **A Vizlet's own setting is never changed.** It opens if its own or its HoloFrame's is on, once. If its own is on, it stays on when the HoloFrame is turned off. *Decided by Alan, 2027-01-01:* a Vizlet turned off by hand while its HoloFrame is set to start with StarVizion comes back on with the rest of the HoloFrame at the next start.
+- **What was on when StarVizion closed still comes back on,** whatever this setting is.
+- **Green is on and white is off,** with a dark sign, for these buttons and all the round ones on the Vizlet node. The green is that of the label ON, the same in every theme. The round buttons on other nodes stay as they were.

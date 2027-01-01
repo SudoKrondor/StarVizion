@@ -4,7 +4,7 @@
 
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, CursorIcon, FontId, Id, Key, Pos2, Rect, Response, Role,
-    Sense, Shape, StrokeKind, TextStyle, TextureHandle, TextureId, Ui, UiBuilder, Vec2, WidgetInfo,
+    Sense, StrokeKind, TextStyle, TextureHandle, TextureId, Ui, UiBuilder, Vec2, WidgetInfo,
     epaint::RectShape, pos2, vec2,
 };
 
@@ -159,26 +159,10 @@ pub fn round_button_rect(poster: Rect) -> Rect {
 pub fn paint_round_button(ui: &Ui, button: &Response) {
     let centre = button.rect.center();
     let painter = ui.painter();
-    painter.circle_filled(centre, RADIUS, POSTER.play);
+    painter.circle_filled(centre, RADIUS, POSTER.use_button);
     if button.hovered() || button.has_focus() {
         let ring = (2.0, theme::palette(ui.ctx()).hot);
         painter.circle_stroke(centre, RADIUS, ring);
-    }
-}
-
-/// The round button that turns something on or off, with a triangle or a square on it.
-pub fn paint_play_button(ui: &Ui, button: &Response, is_on: bool) {
-    paint_round_button(ui, button);
-    let (centre, painter) = (button.rect.center(), ui.painter());
-    if is_on {
-        let stop = Rect::from_center_size(centre, Vec2::splat(9.0));
-        painter.rect_filled(stop, 0.0, POSTER.play_sign);
-    } else {
-        // WHY: a little to the right, where a triangle looks centred.
-        let corners = [vec2(-3.5, -6.0), vec2(6.5, 0.0), vec2(-3.5, 6.0)];
-        let corners = corners.map(|corner| centre + corner).to_vec();
-        let none = egui::Stroke::NONE;
-        painter.add(Shape::convex_polygon(corners, POSTER.play_sign, none));
     }
 }
 

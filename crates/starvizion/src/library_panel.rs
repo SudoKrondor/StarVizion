@@ -565,7 +565,7 @@ fn use_button(ui: &Ui, poster: Rect, id: ItemId, card_hovered: bool) -> bool {
     let button = card::button_over(ui, rect, id, "Use a copy");
     if card_hovered || button.has_focus() {
         card::paint_round_button(ui, &button);
-        let (centre, sign) = (rect.center(), Stroke::new(2.0, POSTER.play_sign));
+        let (centre, sign) = (rect.center(), Stroke::new(2.0, POSTER.use_sign));
         for arm in [vec2(6.0, 0.0), vec2(0.0, 6.0)] {
             ui.painter()
                 .line_segment([centre - arm, centre + arm], sign);

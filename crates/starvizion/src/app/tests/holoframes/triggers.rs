@@ -34,7 +34,7 @@ fn connected(kind: ShowKind) -> ShowWhen {
 fn a_plugin_put_in_the_holoframe_editor_hides_its_vizlets_and_the_user_cannot_show_them() {
     let (mut bench, [stick]) = Bench::with_vizlets("trigger-holoframe", ["Stick"]);
     let racing = bench.holoframe_of(&["Stick"]);
-    bench.play(racing);
+    bench.click_power(racing);
     bench.open("New HoloFrame");
     assert!(!bench.has_text("Hide while"), "there is no plugin in it");
 
@@ -95,7 +95,7 @@ fn a_plugin_is_dropped_where_it_is_let_go_and_taken_out_with_its_cross_or_delete
 fn a_trigger_is_there_after_a_restart_and_hides_from_the_start() {
     let (mut bench, [stick]) = Bench::with_vizlets("trigger-restart", ["Stick"]);
     let racing = bench.holoframe_of(&["Stick"]);
-    bench.play(racing);
+    bench.click_power(racing);
     bench.open("New HoloFrame");
     bench.click_at(bench.plus_of("YouTube"));
     let places = bench.places(racing);

@@ -18,6 +18,9 @@ impl StarVizionApp {
         match action {
             HoloFrameAction::New(vizlet) => self.create_holoframe(vizlet),
             HoloFrameAction::Switch(id, on) => self.switch_holoframe(id, on),
+            HoloFrameAction::SetOpenAtStart(id, opens) => {
+                self.edit_holoframe(id, |it| it.open_at_start = opens);
+            }
             HoloFrameAction::Hide(id, hide) => self.windows.hide_holoframe(id, hide),
             HoloFrameAction::Rename(id, name) => self.edit_holoframe(id, |it| it.name = name),
             HoloFrameAction::Delete(id) => {
