@@ -90,6 +90,8 @@ mod theme;
 mod twitch_chat;
 mod ui_layout;
 mod unplugged;
+mod update_notice;
+mod updates;
 mod visible;
 mod vizlet_picture;
 mod vizlet_windows;
@@ -105,11 +107,12 @@ use app::StarVizionApp;
 use folders::Folders;
 use off_screen::OffScreenLink;
 use output_log::OutputLog;
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 use tracing_subscriber::filter::LevelFilter;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 use ui_layout::LayoutFile;
+use updates::{RestartLink, Updates};
 
 use egui_winit::winit::event_loop::{EventLoop, EventLoopBuilder};
 use own_window::{Host, MainWindowLink, MonitorsLink, OwnWindowsLink};
@@ -135,7 +138,7 @@ fn main() -> eframe::Result {
         Err(message) => return notice::show(message),
     };
     // WHY: held until StarVizion ends, so a second one is refused.
-    let _lock = match folders.lock() {
+    let lock = match folders.lock() {
         Ok(Some(lock)) => lock,
         Ok(None) => return notice::show("StarVizion is already running.".to_owned()),
         Err(message) => return notice::show(message),
@@ -175,6 +178,8 @@ fn main() -> eframe::Result {
     let app_main_window = Arc::clone(&main_window);
     let off_screen = OffScreenLink::default();
     let app_off_screen = Arc::clone(&off_screen);
+    let restart = RestartLink::default();
+    let app_restart = Arc::clone(&restart);
     let eframe = eframe::create_native(
         "StarVizion",
         options,
@@ -187,7 +192,9 @@ fn main() -> eframe::Result {
                 .unwrap_or_default();
             app_main_window.get_or_init(|| window.clone());
             let context = &creation.egui_ctx;
-            let app = StarVizionApp::new(context, output_log, folders, layout, links, window);
+            let updates = Updates::start(context, &folders, app_restart);
+            let app =
+                StarVizionApp::new(context, output_log, folders, layout, links, window, updates);
             Ok(Box::new(app))
         }),
         &event_loop,
@@ -199,7 +206,20 @@ fn main() -> eframe::Result {
         main_window,
         off_screen,
     ))?;
+    // WHY: everything is saved by now, and the new version is refused while this one has the data folder.
+    drop(lock);
+    start_new_version(&restart);
     Ok(())
+}
+
+/// Starts the version that an update put in place of this one, if there was an update.
+fn start_new_version(restart: &RestartLink) {
+    let new = (restart.lock().unwrap_or_else(PoisonError::into_inner)).take();
+    if let Some(mut new) = new
+        && let Err(error) = new.spawn()
+    {
+        tracing::error!("StarVizion was updated, but could not be started again: {error}");
+    }
 }
 
 /// On Linux, every window opens through X11 when an X11 display answers: XWayland on a Wayland

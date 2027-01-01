@@ -4292,3 +4292,18 @@ There were two gaps, both closed in 31d: names that differ only in capitals coun
 - **Linux:** the AppImage has no libraries in it. ALSA's has to be the system's own, as it finds PipeWire or PulseAudio through the system's settings. It is built with libudev's headers, or SDL would find controllers in another way than in our own builds. It is about 16 MB, and needs glibc 2.35, which Ubuntu 22.04, Debian 12 and Fedora 36 have.
 - **Licence notices:** `cargo-about` writes them from `Cargo.lock`, and a licence that is not on the list in `packaging/about.toml` stops the release. SDL, each of egui's fonts and the start of the AppImage are added by `packaging/notices.sh`, as it does not find those.
 - **A controller StarVizion may not read on Linux** is a slice of its own, 53.
+
+**How updates are built** (*2026-12-31, Refactor slice 52, Krondor approving the sources, the two crates and the eight picks*)
+
+- **A crate of its own, `crates/updates`,** looks, downloads, checks and replaces. `minisign-verify` checks the signature, and `semver` says which version is newer.
+- **The notice** is on the left of the top bar: "StarVizion 0.5.1 is here", **What is new**, and **Update and restart**, so that the button says what it does. What is new folds out under the top bar and moves the rest down, as it may not open over the window ([D80](#d80-rules-for-the-whole-interface)). It is the text of the release above "## Install it on Windows".
+- **Update is grey while something is not saved,** with the reason on hover. If saving fails during the download, StarVizion waits with the restart until it works.
+- **While it downloads** the notice shows how far it is. If anything fails, it says why and that nothing was changed, and offers **Try again** and the download page.
+- **A failed look is silent,** but for a line in the Output Log. It looks again at the next start, and at once when a switch is changed.
+- **Betas are only saved as on or off once the user clicks that switch.** All settings are saved together, so the "on" of 0.5 would otherwise still be there in 1.0.
+- **Only an AppImage or an installed StarVizion looks.** One that was built and started by hand does not, and its Settings have no Updates. An AppImage made with `build-appimage.sh` does look. That it is StarVizion's own AppImage is checked by where the program runs from, as a program started from another AppImage, such as an editor, has that one's variables.
+- **A signature counts only with its comment:** it has to name the version offered and the file, so an older file cannot be given out as a new one.
+- **Linux:** the new file is downloaded beside the AppImage, under a hidden name, and takes its place by being renamed, with its name and permissions. StarVizion ends, lets go of its data folder and starts the new one. In a folder it may not write to it says so, with the download page in place of Update. The old AppImage stays open until the new one is closed, which holds about 16 MB of disk **(ours)**.
+- **Windows:** the setup is downloaded into `updates` in the data folder and started with `/SILENT /WAITFOR=` and StarVizion's process number. It shows its progress, waits up to a minute for StarVizion to end, installs, and starts the new one. The next start removes it. If the setup itself fails, it says so, and StarVizion has to be opened by hand.
+- **A data folder named at the start** is kept.
+- **GitHub gets no more than any page does:** the address of the computer and the name "StarVizion", not even the version.

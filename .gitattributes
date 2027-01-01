@@ -1,0 +1,2 @@
+# They are signed: with other line ends the signatures are wrong.
+/crates/updates/tests/files/* -text

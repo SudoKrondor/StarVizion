@@ -26,6 +26,10 @@ install it is on the page of each release.
 - **Linux:** `StarVizion-x86_64.AppImage`. It is one file for every distribution from 2022 or later. Make it executable
   and open it.
 
+StarVizion looks for a new version when it starts, and shows it in the top bar. **Update and restart** downloads it, checks
+its signature and puts it in place of the old one. In Settings you can turn that off, or choose whether betas are offered
+too. Version 0.5.0 cannot do this yet, so install the one after it by hand.
+
 ## What it does
 
 | | |
@@ -93,6 +97,7 @@ Dangerous. It will ship with StarVizion and stay idle until Elite Intel runs. Ne
 | `crates/streaming` | What the streaming plugins share: how events are kept, timed and described; and the chats of both as one |
 | `crates/twitch` | Twitch: chat, cheers, subscriptions, follows and raids ([D111](docs/DECISIONS.md#d111-twitch-signed-in-with-five-kinds-of-event)) |
 | `crates/youtube` | YouTube live chat ([D31](docs/DECISIONS.md#d31-youtube-live-chat-is-built-in-like-controller-input)) |
+| `crates/updates` | Looks for a new version, downloads and checks it, and puts it in place ([D114](docs/DECISIONS.md#d114-packages-releases-and-updates)) |
 | `crates/provider-api` | The API for plugins, a draft |
 | `plugins/elite-intel` | The Elite Intel plugin, a placeholder so far |
 | `packaging` | What makes the setup for Windows and the AppImage ([Making a release](#making-a-release)) |
@@ -146,11 +151,12 @@ Only a tag makes files for users ([D114](docs/DECISIONS.md#d114-packages-release
 builds and tests.
 
 1. Set `version` in `Cargo.toml`, and write what is new in `packaging/release-notes.md`, whose first line names the same
-   version. Commit and push both.
+   version. Everything above "## Install it on Windows" is also shown in StarVizion, under **What is new**. Commit and push
+   both.
 2. Make and push the tag, such as `v-0.5.0`. [`release.yml`](.github/workflows/release.yml) runs all checks, builds the
    setup and the AppImage, signs them and publishes them as a pre-release. If a step fails, nothing is published.
-3. Install it and try it. If it works, edit the release on GitHub: take **Set as a pre-release** off and tick **Set as the
-   latest release**.
+3. Install it and try it, and also update to it from the version before. If it works, edit the release on GitHub: take
+   **Set as a pre-release** off and tick **Set as the latest release**.
 
 The files are signed with [minisign](https://jedisct1.github.io/minisign/). The public key is
 `packaging/update-key.pub`; the private one is the secret `UPDATE_KEY` of the GitHub environment `release`.

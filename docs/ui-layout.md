@@ -138,7 +138,7 @@ editors have the same [StarCalc area](starcalc-expression-engine.md#starcalc-in-
   that is not 0 is shown. A bend is a number and no formula. The pane has a group BENDS AND BREAKS for a Path.
 
 **Settings.** The gear opens a dialog with the theme first (dark, light, colour-blind friendly, high contrast), the
-switch for the moving dashes, the overall volume of sounds, from 0 to 100%, and Backups ([below](#global-settings)).
+switch for the moving dashes, the overall volume of sounds, from 0 to 100%, Updates and Backups ([below](#global-settings)).
 
 **Rules for every screen** ([D80](DECISIONS.md#d80-rules-for-the-whole-interface)): choices are visible buttons, there are no explanatory notes, nothing opens over
 the window except Settings, the colour picker, the second Kinesis or Glia question and the delete question, and every
@@ -159,6 +159,7 @@ The main window has two views, switched at the top left: **Library** (the landin
 ## Top Bar
 
 - **No menus and no Save button.** Every change is saved the moment it is made: Vizlets, Synapses, Engrams, HoloFrames and window positions ([Vizlet Persistence](holoframes-and-persistence.md#vizlet-persistence)). The top bar shows "All changes saved", "Saving…" while a change waits to be written, or "Not saved" with the reason on hover when a write failed ([how files are written](holoframes-and-persistence.md#vizlet-persistence), *2026-12-05*).
+- **A new version** (*Refactor slice 52, 2026-12-31, [D114](DECISIONS.md#d114-packages-releases-and-updates)*), right of EDITOR and only when there is one: "StarVizion 0.5.1 is here", **What is new**, which folds out under the top bar, and **Update and restart**. While it downloads there is the percentage in place of the button, and if it failed, **Try again**.
 - **Undo / Redo** (Ctrl+Z / Ctrl+Y), history kept for the session: [below](#undo-and-redo).
 - **Mute** (*Refactor slice 44b, [D105](DECISIONS.md#d105-a-sound-is-an-engram-and-its-file-is-starvizions-own-copy)*), left of the gear: 🔊, or 🔇 and lit while every sound is muted, Listen included. It is remembered after a restart.
 - **Settings gear:** the [global settings](#global-settings) below.
@@ -749,6 +750,8 @@ Colours are stored as `#RRGGBBAA` (D29); the picker hides that.
 ## Global Settings
 
 *Built 2026-12-25: for 0.5 the dialog holds the theme and the switch for the moving dashes, kept in `settings.json` (slice 26a, [D62](DECISIONS.md#d62-settings-and-themes)), which also keeps the colour picker's palette (slice 7c), the overall volume and mute (slice 44b), and how many backups are kept (slice 37a). The two storage folders go with the files (slice 3, [D77](DECISIONS.md#d77-everything-the-user-makes-is-in-one-database)). The rest is not part of 0.5.*
+
+**Updates** (*Refactor slice 52, 2026-12-31, [D114](DECISIONS.md#d114-packages-releases-and-updates)*), above Backups: the version you have, **Look for a new version at start**, and **Also offer beta versions**, which is grey while the first is off. A change counts at once. A StarVizion that was built by hand has no such section.
 
 **Backups** (*Refactor slice 37a, 2026-12-29, [D78](DECISIONS.md#d78-after-05-export-import-and-backups); the picks are ours, so Alan can change them*). A section of the dialog, not a window of its own, by [D80](DECISIONS.md#d80-rules-for-the-whole-interface):
 

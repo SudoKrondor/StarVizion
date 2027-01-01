@@ -1,6 +1,7 @@
 //! The Settings dialog, opened with the gear (D62), and what it sets: the theme and the moving
 //! dashes, and how loud sounds are, with the mute of the top bar (D105). Kept in `settings.json`, outside the database (D77), with the colour picker's palette
 //! (Refactor 7c).
+//! Whether StarVizion looks for new versions is set here too (D114).
 //! It also shows the backups there are, makes one, and shows what is in one to put it back (D78, `backup_page.rs`).
 
 use eframe::egui::{self, Color32, Id, Ui, vec2};
@@ -12,6 +13,7 @@ use crate::backups::{BackupMaker, State};
 use crate::folders::Folders;
 use crate::settings_file::{self, LatestSave};
 use crate::theme::Theme;
+use crate::updates::Look;
 
 const FILE: &str = "settings.json";
 const WIDTH: f32 = 280.0;
@@ -33,6 +35,34 @@ pub struct AppSettings {
     pub backups_kept: usize,
     /// The colours saved in the colour picker, in the order they were added.
     pub palette: Vec<Rgba>,
+    /// It looks for a new version at the start.
+    pub look_for_updates: bool,
+    /// Whether betas are offered too; `None` until the user has said so.
+    ///
+    /// WHY: not simply on or off. All the settings are saved together, so what 0.5 starts with would still hold in 1.0,
+    /// which is to start with the other (D114).
+    pub beta_versions: Option<bool>,
+}
+
+impl AppSettings {
+    /// Whether betas are offered, in the StarVizion that runs.
+    fn offers_betas(&self) -> bool {
+        self.offers_betas_in(starvizion_updates::this_version().major)
+    }
+
+    /// On at first before 1.0, as everything is a beta until then, and off from 1.0.
+    fn offers_betas_in(&self, major: u64) -> bool {
+        self.beta_versions.unwrap_or(major == 0)
+    }
+
+    /// Which new versions the user wants to hear of.
+    pub fn look(&self) -> Look {
+        match (self.look_for_updates, self.offers_betas()) {
+            (false, _) => Look::No,
+            (true, false) => Look::Latest,
+            (true, true) => Look::Betas,
+        }
+    }
 }
 
 impl Default for AppSettings {
@@ -44,6 +74,8 @@ impl Default for AppSettings {
             is_muted: false,
             backups_kept: 7,
             palette: Vec::new(),
+            look_for_updates: true,
+            beta_versions: None,
         }
     }
 }
@@ -110,12 +142,14 @@ impl SettingsDialog {
     }
 
     /// Shows the dialog while it is open: the settings, or the backup the user looks into. A change applies at once
-    /// and is saved. Returns what the app has to do.
+    /// and is saved. Returns what the app has to do. What is about new versions is left out of a StarVizion that
+    /// cannot look for them (`can_look`).
     pub fn show(
         &mut self,
         context: &egui::Context,
         backups: &BackupMaker,
         now: Now<'_>,
+        can_look: bool,
     ) -> Option<SettingsAction> {
         if !self.is_open {
             return None;
@@ -132,6 +166,9 @@ impl SettingsDialog {
                     self.page(ui, &state, (backups, now))
                 } else {
                     contents(ui, &mut self.settings);
+                    if can_look {
+                        updates_section(ui, &mut self.settings);
+                    }
                     backups_section(ui, &mut self.settings, &state, (backups, now))
                 };
                 ui.add_space(8.0);
@@ -208,6 +245,28 @@ fn contents(ui: &mut Ui, settings: &mut AppSettings) {
     );
     if slider.changed() {
         settings.volume = percent / 100.0;
+    }
+}
+
+/// The version that runs, and which new ones the user hears of.
+fn updates_section(ui: &mut Ui, settings: &mut AppSettings) {
+    ui.add_space(8.0);
+    ui.strong("Updates");
+    ui.label(format!(
+        "You have StarVizion {}",
+        starvizion_updates::this_version()
+    ));
+    let look = &mut settings.look_for_updates;
+    ui.checkbox(look, "Look for a new version at start")
+        .on_hover_text("Asks GitHub for the newest version. Nothing is installed by itself");
+    let mut betas = settings.offers_betas();
+    let switch = egui::Checkbox::new(&mut betas, "Also offer beta versions");
+    let switch = ui.add_enabled(settings.look_for_updates, switch);
+    if switch
+        .on_hover_text("Versions that are still being tried out")
+        .changed()
+    {
+        settings.beta_versions = Some(betas);
     }
 }
 
@@ -312,11 +371,30 @@ mod tests {
             is_muted: true,
             backups_kept: 30,
             palette: vec![Rgba::opaque(0x33, 0x66, 0x99)],
+            look_for_updates: false,
+            beta_versions: Some(false),
         };
         dialog.save.save(chosen.clone());
         drop(dialog);
 
         assert_eq!(SettingsDialog::load(&folders).settings(), &chosen);
+    }
+
+    #[test]
+    fn betas_are_offered_before_1_0_and_not_after_unless_the_user_said_so() {
+        let mut settings = AppSettings::default();
+        assert!(settings.offers_betas_in(0));
+        // WHY: as 0.5 saves it with any other setting.
+        let saved = serde_json::to_string(&settings).unwrap();
+        let in_1_0: AppSettings = serde_json::from_str(&saved).unwrap();
+        assert!(!in_1_0.offers_betas_in(1));
+        settings.beta_versions = Some(true);
+        assert!(settings.offers_betas_in(1));
+        assert_eq!(settings.look(), Look::Betas);
+        settings.beta_versions = Some(false);
+        assert_eq!(settings.look(), Look::Latest);
+        settings.look_for_updates = false;
+        assert_eq!(settings.look(), Look::No);
     }
 
     #[test]

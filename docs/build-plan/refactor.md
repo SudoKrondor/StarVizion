@@ -386,6 +386,10 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `packaging/release-notes.md` | What is new, and how to install: the text of the release. Its first line names the version | 51 |
 | `crates/starvizion/build.rs` | The icon, name and version in the program file on Windows | 51 |
 | `crates/starvizion/src/window_icon.rs`, `assets/icon` | The icons of StarVizion and of a Vizlet's window (Krondor) | 51 |
+| `crates/updates` | `Source`: finds the newest version, downloads it and checks its signature. `Installed`: the AppImage or the setup, and how a new one takes its place | 52 |
+| `crates/starvizion/src/updates.rs` | `Updates`: the thread that does it, the steps of an update, and `RestartLink`, which `main` starts at the end | 52 |
+| `crates/starvizion/src/update_notice.rs` | The notice in the top bar, and what is new under it. The tests in the whole app are in `app/tests/updates.rs` | 52 |
+| `crates/starvizion/src/settings_dialog.rs` | Updates: `look_for_updates` and `beta_versions` | 52 |
 
 ## Open questions
 
@@ -452,6 +456,16 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-31, slice 52 built. Krondor approved the sources, the new crate `crates/updates`, `minisign-verify` and `semver`, and the eight picks, all in [D114](../DECISIONS.md#d114-packages-releases-and-updates) under "How updates are built". fmt, clippy and all tests pass, but for those that are ignored.
+  - **Tried here, on Linux:** an AppImage of this code with the version 0.4.9, in an Arch container with a virtual screen, updated itself from GitHub to the published 0.5.0. The file was then exactly the published one, the Vizlet that was on was on again, and the named data folder was kept. Also while minimised, and in a folder it may not write to.
+  - **Tried here, for Windows:** the setup's script, compiled with Inno Setup 6 and run under Wine with a small program in place of StarVizion: it waits for the old one, installs, and starts the new one with its data folder. `release.yml` now tries the same with the real StarVizion on every tag. **Not tried:** StarVizion's own side of it on Windows, which was not even compiled here; CI does that with the next push.
+  - **"Must keep working":** without internet it starts as before, as looking is on a thread of its own (a test has no connection, and only a line is logged). Nothing closes a Vizlet before the click (`app/tests/updates.rs`).
+  - **0.5.0 cannot update itself,** as it was published before this slice. Its testers install 0.5.1 by hand, and the first real update is from 0.5.1 to 0.5.2.
+  - **To check by hand:** from 0.5.1 to 0.5.2 with the button, on Windows without an administrator (Alan) and on Linux (Krondor), with a Vizlet on and in OBS; the notice in every theme; and, once a release is the latest, that the beta switch off offers only that one.
+  - **For the next release** (Krondor): what stands above "## Install it on Windows" in `packaging/release-notes.md` is what users read in StarVizion. Headings, points, bold, code and links are shown without their marks; a table or a picture would not be.
+  - **Found, not changed:** clippy warns that the dependencies on the Elite Intel plugin and, in it, on `starvizion-provider-api` are not used. That was there before.
+  - **Next is 53.**
 
 - 2026-12-31, slice 51 built. Krondor approved the sources and the five picks, all in [D114](../DECISIONS.md#d114-packages-releases-and-updates) under "How the packages are made", and made the icons. fmt, clippy and all tests pass, but for those that are ignored.
   - **Tried here:** the AppImage, built in an `ubuntu:22.04` container as the workflow does, starts in containers of Ubuntu 22.04 and Arch with a virtual screen; signing and checking with a throwaway key; the workflows with `actionlint`. **Not tried:** anything on Windows, and the workflow itself. They run for the first time with the first tag.
@@ -3987,7 +4001,7 @@ What holds for both (in 0.5 since 2026-12-26, D84; round 14 **(ours)**, as it ne
 
 **Settled** (Krondor, 2026-12-31): how it is built, in [D114](../DECISIONS.md#d114-packages-releases-and-updates) under "How the packages are made". A controller StarVizion may not read on Linux is slice 53.
 
-#### 52. Updates: **next**
+#### 52. Updates: **built** 2026-12-31, to be checked with 0.5.1 and 0.5.2
 
 *Krondor, 2026-12-31 ([D114](../DECISIONS.md#d114-packages-releases-and-updates)).*
 
@@ -4004,7 +4018,9 @@ What holds for both (in 0.5 since 2026-12-26, D84; round 14 **(ours)**, as it ne
 - Where the notice goes and what it says, by D80 and D110.
 - After it, the testers can have 0.5.
 
-#### 53. A controller StarVizion may not read, on Linux: **todo**
+**Settled** (Krondor, 2026-12-31): how it is built, in [D114](../DECISIONS.md#d114-packages-releases-and-updates) under "How updates are built".
+
+#### 53. A controller StarVizion may not read, on Linux: **next**
 
 *Krondor, 2026-12-31: split off 51 ([D114](../DECISIONS.md#d114-packages-releases-and-updates)).*
 

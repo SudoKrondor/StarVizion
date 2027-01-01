@@ -21,6 +21,7 @@ starvizion-provider-api = { path = "crates/provider-api" }
 starvizion-plugin-elite-intel = { path = "plugins/elite-intel" }
 starvizion-streaming = { path = "crates/streaming" }
 starvizion-twitch = { path = "crates/twitch" }
+starvizion-updates = { path = "crates/updates" }
 starvizion-youtube = { path = "crates/youtube" }
 
 # WHY: sdl3-sys, not the `sdl3` wrapper: the wrapper only runs on the main thread and does not expose a joystick's
@@ -126,6 +127,10 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls", "j
 # and reqwest have. `futures-util` reads its messages; tokio-tungstenite already builds it.
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "rustls-tls-native-roots"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+# WHY: an update is taken only with a signature of our own key (D114). It only checks, and has no dependencies.
+minisign-verify = "0.3.2"
+# WHY: which of two versions is the newer one, also for `0.5.1-dev`, which comes before 0.5.1.
+semver = "1.0"
 # WHY: opens Twitch's page to sign in on, in the user's own browser (D111). `hardened` so it opens web addresses only.
 webbrowser = { version = "1.2", features = ["hardened"] }
 # WHY: build-time only: generates the chat client from crates/youtube/proto, with a vendored protoc so no protobuf

@@ -67,6 +67,8 @@ use crate::streams::Streams;
 use crate::synapse_step::Readings;
 use crate::ui_layout::{Layout as UiLayout, LayoutFile, MainWindow, Placement};
 use crate::unplugged::{self, UnpluggedDevice};
+use crate::update_notice::UpdateNotice;
+use crate::updates::Updates;
 use crate::vizlet_windows::{VizletWindows, WindowAction};
 use user_library::ForSaved;
 use whole_holoframes::ForWhole;
@@ -147,6 +149,7 @@ pub struct StarVizionApp {
     /// Where the window layout is saved (D46).
     layout_file: LayoutFile,
     settings: SettingsDialog,
+    update_notice: UpdateNotice,
     /// The main window's place and size when not maximised; kept while it is maximised, so it
     /// opens there again when un-maximised after a restart.
     main_window: Option<MainWindow>,
@@ -200,6 +203,7 @@ impl StarVizionApp {
         (layout_file, layout): (LayoutFile, UiLayout),
         (own_windows, monitors, off_screen): Links,
         main_window: MainWindowLink,
+        updates: Updates,
     ) -> StarVizionApp {
         let repaint = context.clone();
         let input = InputThread::start(move || repaint.request_repaint()).map_err(|error| {
@@ -212,6 +216,7 @@ impl StarVizionApp {
         let links = (own_windows, monitors, off_screen);
         StarVizionApp {
             main_window_link: main_window,
+            update_notice: UpdateNotice::new(updates),
             ..StarVizionApp::with_input(context, input, output_log, folders, layout, links)
         }
     }
@@ -299,6 +304,7 @@ impl StarVizionApp {
             drawer_height: layout.placement.drawer_height,
             layout_file,
             settings,
+            update_notice: UpdateNotice::new(Updates::none()),
             monitors: Some(monitors),
             main_window_link: MainWindowLink::new(),
             library_revision: 0,
@@ -1290,6 +1296,18 @@ impl StarVizionApp {
         self.layout_file.save_if_changed(placement, tabs);
     }
 
+    /// Looks for a new version as the user wants it, and ends StarVizion once one has to take its place. Ending saves
+    /// what waits, and the Vizlets that are on now are on again in the new one.
+    fn update_itself(&mut self, context: &egui::Context) {
+        let look = self.settings.settings().look();
+        if self
+            .update_notice
+            .follow(look, unsaved(&self.autosave).is_none())
+        {
+            context.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Close);
+        }
+    }
+
     /// Moves the main window onto a monitor if it opened where none is: its saved place was on
     /// a monitor since unplugged, or on a dock since left (D46). Checked once, on the first frame
     /// that knows where the window is.
@@ -1394,6 +1412,7 @@ impl eframe::App for StarVizionApp {
         self.keep_loaded();
         self.keep_sounds();
         self.save_shown_and_names();
+        self.update_itself(context);
         // WHY: egui runs the pass again when a layout asks for it; ticking the clock twice in one
         // frame would let the second run hide a `rising()` the first one saw.
         self.run_vizlets(context, context.current_pass_index() == 0);
@@ -1410,9 +1429,19 @@ impl eframe::App for StarVizionApp {
         let clicked = egui::Panel::top("top_bar")
             .show(ui, |ui| {
                 let is_muted = self.settings.settings().is_muted;
-                top_bar(ui, &mut self.shell, &self.autosave, &self.history, is_muted)
+                let notice = &mut self.update_notice;
+                let history = &self.history;
+                top_bar(
+                    ui,
+                    &mut self.shell,
+                    &self.autosave,
+                    history,
+                    is_muted,
+                    notice,
+                )
             })
             .inner;
+        self.update_notice.what_is_new(ui);
         match clicked {
             Some(TopBarAction::Settings) => {
                 self.settings.open();
@@ -1471,7 +1500,8 @@ impl eframe::App for StarVizionApp {
                 can_save: self.autosave.is_ok(),
                 has_something: self.has_something_of_the_users(),
             };
-            let asked = self.settings.show(ui.ctx(), &self.backups, now);
+            let can_look = self.update_notice.can_look();
+            let asked = (self.settings).show(ui.ctx(), &self.backups, now, can_look);
             if let (Some(asked), Ok(autosave)) = (asked, &self.autosave) {
                 match asked {
                     SettingsAction::BackUp => self.backups.make_own(autosave.save_now()),
@@ -1544,7 +1574,7 @@ enum TopBarAction {
     Go(Way),
 }
 
-/// View switch on the left; save state, Undo/Redo, mute and settings on the right. No menus, no Save
+/// View switch and a new version on the left; save state, Undo/Redo, mute and settings on the right. No menus, no Save
 /// button: everything is saved as it changes (D24). The arrows are lit while there is something to
 /// undo or redo, saved or not.
 fn top_bar(
@@ -1553,11 +1583,13 @@ fn top_bar(
     autosave: &Result<Autosave, DatabaseError>,
     history: &History,
     is_muted: bool,
+    update_notice: &mut UpdateNotice,
 ) -> Option<TopBarAction> {
     let mut clicked = None;
     ui.horizontal(|ui| {
         ui.selectable_value(&mut shell.view, View::Library, "LIBRARY");
         ui.selectable_value(&mut shell.view, View::Editor, "EDITOR");
+        update_notice.in_top_bar(ui, unsaved(autosave).as_deref());
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if ui.button("⚙").on_hover_text("Settings").clicked() {
                 clicked = Some(TopBarAction::Settings);
@@ -1589,6 +1621,15 @@ fn top_bar(
         });
     });
     clicked
+}
+
+/// Why something the user made is not saved; `None` while all of it is, or is about to be.
+fn unsaved(autosave: &Result<Autosave, DatabaseError>) -> Option<String> {
+    match autosave.as_ref().map(Autosave::status) {
+        Ok(SaveStatus::Saved | SaveStatus::Saving) => None,
+        Ok(SaveStatus::Failed(failures)) => Some(failures.join("\n")),
+        Err(error) => Some(error.to_string()),
+    }
 }
 
 fn save_status(ui: &mut Ui, autosave: &Result<Autosave, DatabaseError>) {
@@ -1711,6 +1752,7 @@ fn level_colour(ui: &Ui, level: Level) -> Color32 {
 #[cfg(test)]
 mod tests {
     mod holoframes;
+    mod updates;
 
     use eframe::App as _;
     use eframe::egui::{Event, Id, PointerButton, Pos2, RawInput, Rect, Shape, pos2, vec2};
@@ -1739,6 +1781,8 @@ mod tests {
         time: f64,
         /// The texts on screen after the last frame, and where each is.
         texts: Vec<(String, Pos2)>,
+        /// The app asked for its window to be closed, in the last frame.
+        closes: bool,
     }
 
     fn folders(data: PathBuf) -> Folders {
@@ -1764,6 +1808,7 @@ mod tests {
                 folder,
                 time: 0.0,
                 texts: Vec::new(),
+                closes: false,
             };
             bench.frame(Vec::new());
             bench
@@ -1803,6 +1848,8 @@ mod tests {
                 app.ui(ui, &mut frame);
             });
             output.textures_delta.clear();
+            let root = &output.viewport_output[&ViewportId::ROOT];
+            self.closes = root.commands.contains(&ViewportCommand::Close);
             let texts = output.shapes.iter().filter_map(|clipped| {
                 let Shape::Text(text) = &clipped.shape else {
                     return None;

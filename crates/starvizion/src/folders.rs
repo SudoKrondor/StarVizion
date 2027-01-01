@@ -18,6 +18,8 @@ const ARGUMENT: &str = "--data-folder";
 pub struct Folders {
     data: PathBuf,
     settings: PathBuf,
+    /// The folder named at the start, if one was.
+    named: Option<PathBuf>,
 }
 
 /// Held for as long as this StarVizion runs. The operating system lets go of it when the program
@@ -41,6 +43,7 @@ impl Folders {
             return Ok(Folders {
                 data: base.data_dir().join("StarVizion"),
                 settings: base.config_dir().join("StarVizion"),
+                named: None,
             });
         };
         if argument != ARGUMENT {
@@ -54,8 +57,16 @@ impl Folders {
             .ok_or_else(|| format!("{ARGUMENT} needs a folder after it."))?;
         Ok(Folders {
             data: PathBuf::from(&folder),
-            settings: PathBuf::from(folder),
+            settings: PathBuf::from(&folder),
+            named: Some(PathBuf::from(folder)),
         })
+    }
+
+    /// The folder named at the start, for a StarVizion that is to take the place of this one.
+    pub fn named(&self) -> Option<PathBuf> {
+        let named = self.named.as_ref()?;
+        // WHY: on Windows the setup starts the new one, from another folder than this one was started in.
+        Some(std::path::absolute(named).unwrap_or_else(|_| named.clone()))
     }
 
     pub fn database(&self) -> PathBuf {
@@ -75,6 +86,11 @@ impl Folders {
     /// Where a file is packed to be exported, and unpacked when it is imported (D78).
     pub fn exchange(&self) -> PathBuf {
         self.data.join("exchange")
+    }
+
+    /// Where the setup of a new version is downloaded to on Windows (D114).
+    pub fn updates(&self) -> PathBuf {
+        self.data.join("updates")
     }
 
     /// Where the settings file `name` lives.
@@ -121,9 +137,17 @@ mod tests {
         assert!(folders.sounds().starts_with("dev"));
         assert!(folders.backups().starts_with("dev"));
         assert!(folders.settings_file("ui-layout.json").starts_with("dev"));
+        assert!(folders.updates().starts_with("dev"));
         assert_ne!(from(&[]).unwrap(), folders);
         assert!(from(&[ARGUMENT]).is_err());
         assert!(from(&["--help"]).is_err());
+    }
+
+    #[test]
+    fn a_new_version_is_started_with_the_folder_named() {
+        assert_eq!(from(&[]).unwrap().named(), None);
+        let named = from(&[ARGUMENT, "dev"]).unwrap().named().unwrap();
+        assert!(named.is_absolute() && named.ends_with("dev"));
     }
 
     #[test]

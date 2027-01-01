@@ -118,7 +118,7 @@ jobs:
         run: |
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DVersion=${{ needs.prepare.outputs.version }}" packaging\starvizion.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
-      - name: Install and uninstall it, with the user's data left alone
+      - name: Install, update and uninstall it, with the user's data left alone
         run: |
           $data = "$env:APPDATA\StarVizion\kept.txt"
           New-Item -ItemType File -Force $data | Out-Null
@@ -128,6 +128,19 @@ jobs:
           foreach ($file in 'starvizion.exe', 'LICENSE.txt', 'THIRD-PARTY-LICENCES.txt') {
             if (-not (Test-Path "$folder\$file")) { throw "$file was not installed" }
           }
+          # As StarVizion updates itself: the setup waits until the program that started it has ended, and starts the new
+          # one with its data folder, where it makes its lock file before it opens a window.
+          $old = Start-Process pwsh '-Command Start-Sleep 5' -PassThru
+          $named = "$env:RUNNER_TEMP\update data"
+          $setup = Start-Process dist\StarVizion-Setup.exe "/SILENT /SUPPRESSMSGBOXES /WAITFOR=$($old.Id) `"/DATAFOLDER=$named`"" -PassThru
+          # WHY: not -Wait, which would also wait for the StarVizion it starts. The handle is for the exit code.
+          $null = $setup.Handle
+          if (-not $setup.WaitForExit(120000)) { throw "the setup for an update did not end" }
+          if ($setup.ExitCode -ne 0) { throw "the setup for an update ended with $($setup.ExitCode)" }
+          if (-not $old.HasExited) { throw "the setup did not wait for the old StarVizion" }
+          for ($i = 0; -not (Test-Path "$named\starvizion.lock") -and $i -lt 30; $i++) { Start-Sleep 1 }
+          if (-not (Test-Path "$named\starvizion.lock")) { throw "the new StarVizion was not started with its data folder" }
+          Get-Process starvizion -ErrorAction SilentlyContinue | Stop-Process -Force -PassThru | Wait-Process
           Start-Process "$folder\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES' -Wait
           # WHY: the uninstaller goes on in a copy of itself, so that it can remove its own file.
           for ($i = 0; (Test-Path "$folder\starvizion.exe") -and $i -lt 30; $i++) { Start-Sleep 1 }
