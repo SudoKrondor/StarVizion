@@ -1289,6 +1289,50 @@ fn a_window_of_layout_28_has_no_outline_and_one_switched_on_is_saved() {
     assert_eq!(read(&path, &whole), whole);
 }
 
+/// Layout 44: a HoloFrame was left of its Vizlets in its editor.
+#[test]
+fn a_holoframe_of_layout_44_goes_right_of_its_vizlets_and_one_that_was_there_stays() {
+    let folder = TempFolder::new();
+    let path = folder.database();
+    let whole = everything();
+    let other = whole.copy("Another");
+    let [first, second] = [&whole, &other].map(|whole| whole.vizlet.id());
+    save(&path, &[&whole, &other]);
+    let at = |x, y| GraphPosition { x, y };
+    let plugin = |id: &str| HoloFrameNode::Plugin(id.to_owned());
+
+    let mut backwards = HoloFrame::new("Backwards");
+    backwards.put_in_at(first, at(280.0, 0.0));
+    backwards.put_in_at(second, at(430.0, 250.0));
+    backwards.put_plugin_in("game", Some(at(-280.0, 0.0)));
+    backwards.put_plugin_in("twitch", Some(at(-280.0, 200.0)));
+    let mut right = HoloFrame::new("Right");
+    right.put_in_at(first, at(-300.0, 20.0));
+    right.put_plugin_in("game", Some(at(-600.0, 0.0)));
+    let mut empty = HoloFrame::new("The empty one");
+    empty.put_plugin_in("game", Some(at(-280.0, 0.0)));
+    for holoframe in [&backwards, &right, &empty] {
+        change(&path, |autosave| {
+            autosave.holoframe_changed(holoframe.clone());
+        });
+    }
+    let connection = Connection::open(&path).unwrap();
+    connection
+        .execute_batch("DELETE FROM upgrades WHERE name = '0045__holoframe_on_the_right'")
+        .unwrap();
+    drop(connection);
+
+    backwards.move_node(&HoloFrameNode::HoloFrame, at(710.0, 0.0));
+    backwards.move_node(&plugin("game"), at(430.0, 450.0));
+    backwards.move_node(&plugin("twitch"), at(430.0, 650.0));
+    let database = Database::open(&path).unwrap();
+    let there = database.holoframes().unwrap();
+    for holoframe in [&backwards, &right, &empty] {
+        let read = there.iter().find(|read| read.id() == holoframe.id());
+        assert_eq!(read, Some(holoframe));
+    }
+}
+
 /// Layout 43: there were no show/hide triggers, only game modes, which nothing set. Files exported then have them.
 #[test]
 fn what_is_from_layout_43_is_always_shown_until_it_gets_a_trigger() {

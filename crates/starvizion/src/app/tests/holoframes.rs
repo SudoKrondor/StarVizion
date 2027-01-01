@@ -92,6 +92,17 @@ impl Bench {
         nearest.expect("one can be put in")
     }
 
+    fn rename_holoframe(&mut self, id: HoloFrameId, name: &str) {
+        let rename = HoloFrameAction::Rename(id, name.to_owned());
+        self.app.holoframe_action(rename);
+        self.frame(Vec::new());
+    }
+
+    /// How wide the HoloFrame's own node is in its editor.
+    fn node_width(&self, id: HoloFrameId) -> f32 {
+        self.app.graph_editor.holoframe_node_width(id)
+    }
+
     /// Clicks what has the id `id` on the graph.
     fn click_on_graph(&mut self, id: Id) {
         let button = self.context.read_response(id).expect("it is in view");
@@ -387,6 +398,88 @@ fn a_holoframe_is_turned_on_in_its_editor() {
     assert_eq!(bench.on(), [stick]);
     bench.click_on_graph(play);
     assert_eq!(bench.on(), []);
+}
+
+/// Where the round button, the button that hides, if it is there, and the name are: on the card, or on the graph.
+fn buttons(bench: &Bench, id: HoloFrameId) -> (Rect, Option<Pos2>, Pos2) {
+    let play = Id::unique(("holoframe_play", id));
+    let play = bench.context.read_response(play).expect("it is in view");
+    let to_screen = bench.context.layer_transform_to_global(play.layer_id);
+    let mut texts = bench.texts.iter();
+    let hide = texts.find(|(text, _)| text == "Hide" || text == "Show");
+    let play = to_screen.unwrap_or_default() * play.rect;
+    (play, hide.map(|it| it.1), bench.on_graph("New HoloFrame"))
+}
+
+/// Turns it on, hides it, shows it and turns it off, with the mouse where the buttons were at first.
+fn click_through(bench: &mut Bench, id: HoloFrameId) {
+    let (play, hide, name) = buttons(bench, id);
+    assert_eq!(hide, None, "there is nothing to hide while it is off");
+    bench.click_at(play.center());
+    let (on, hide, _) = buttons(bench, id);
+    let hide = hide.expect("it is on");
+    assert_eq!(on, play);
+    for is_hidden in [true, false, true, false] {
+        bench.click_at(hide);
+        assert_eq!(bench.app.windows.holoframe(id).is_hidden(), is_hidden);
+        let (now, word, still) = buttons(bench, id);
+        assert_eq!((now, still), (play, name), "hidden: {is_hidden}");
+        assert!(word.unwrap().distance(hide) < 1.0, "hidden: {is_hidden}");
+    }
+    bench.click_at(play.center());
+    assert!(!bench.is_on(id));
+    assert_eq!(buttons(bench, id), (play, None, name));
+}
+
+#[test]
+fn the_buttons_and_the_name_stay_where_they_are_at_every_text_size() {
+    let (mut bench, [_]) = Bench::with_vizlets("holoframe-still", ["Stick"]);
+    let racing = bench.holoframe_of(&["Stick"]);
+    for _ in 0..3 {
+        click_through(&mut bench, racing);
+        bench.press(Modifiers::COMMAND, Key::Minus);
+        // WHY: the columns take a few frames to fit another text size.
+        for _ in 0..4 {
+            bench.frame(Vec::new());
+        }
+    }
+    bench.open("New HoloFrame");
+    for _ in 0..4 {
+        click_through(&mut bench, racing);
+        bench.press(Modifiers::COMMAND, Key::Plus);
+        for _ in 0..4 {
+            bench.frame(Vec::new());
+        }
+    }
+}
+
+#[test]
+fn the_node_says_what_the_holoframe_is_in_badges_and_keeps_its_width() {
+    let (mut bench, [_]) = Bench::with_vizlets("holoframe-badges", ["Stick"]);
+    let racing = bench.holoframe_of(&["Stick"]);
+    bench.rename_holoframe(racing, "A name that is much too long for the title bar");
+    bench.open("A name that is much too long for the title bar");
+    let badges = |bench: &Bench| {
+        let words = bench.texts.iter().map(|(text, _)| text.as_str());
+        let words = words.filter(|text| ["ON", "OFF", "hidden"].contains(text));
+        words.map(str::to_owned).collect::<Vec<_>>()
+    };
+    assert_eq!(badges(&bench), ["OFF"]);
+    let width = bench.node_width(racing);
+    bench
+        .app
+        .holoframe_action(HoloFrameAction::Switch(racing, true));
+    bench.frame(Vec::new());
+    bench.frame(Vec::new());
+    assert_eq!(badges(&bench), ["ON"]);
+    assert_eq!(bench.node_width(racing), width);
+    bench
+        .app
+        .holoframe_action(HoloFrameAction::Hide(racing, true));
+    bench.frame(Vec::new());
+    bench.frame(Vec::new());
+    assert_eq!(badges(&bench), ["ON", "hidden"]);
+    assert_eq!(bench.node_width(racing), width);
 }
 
 #[test]

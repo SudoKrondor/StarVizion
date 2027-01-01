@@ -467,6 +467,12 @@ impl GraphEditor {
         self.holoframe_editors.remove(&id);
     }
 
+    /// How wide the own node of an open HoloFrame was last drawn.
+    #[cfg(test)]
+    pub fn holoframe_node_width(&self, id: HoloFrameId) -> f32 {
+        self.holoframe_editors[&id].own_width()
+    }
+
     /// What the user asked for about HoloFrames since the last call.
     pub fn take_holoframe_actions(&mut self) -> Vec<HoloFrameAction> {
         std::mem::take(&mut self.holoframe_actions)
