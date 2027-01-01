@@ -51,6 +51,10 @@ x11rb.workspace = true
 # WHY: where the taskbar is not (D90, main_screen.rs).
 windows-sys.workspace = true
 
+[build-dependencies]
+# WHY: the icon in the program file on Windows (build.rs).
+winresource.workspace = true
+
 [dev-dependencies]
 # WHY: a test looks into the backup the app made.
 zip.workspace = true

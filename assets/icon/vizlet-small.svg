@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<!-- The icon of a Vizlet's window for 24 and 32 px. -->
+<defs><radialGradient id="d"><stop offset="0" stop-color="#06233F"/><stop offset=".8" stop-color="#020509"/></radialGradient></defs>
+<rect x="0" y="0" width="512" height="512" rx="104" fill="url(#d)"/>
+<path d="M40 256Q256 0 472 256Q256 512 40 256Z" fill="none" stroke="#00E5FF" stroke-width="48" stroke-linejoin="round"/>
+<path d="M256 132Q284.52 227.48 380 256Q284.52 284.52 256 380Q227.48 284.52 132 256Q227.48 227.48 256 132Z" fill="#FF4FD8" />
+</svg>

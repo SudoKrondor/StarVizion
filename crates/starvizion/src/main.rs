@@ -95,6 +95,7 @@ mod vizlet_picture;
 mod vizlet_windows;
 mod when_met;
 mod when_pressed;
+mod window_icon;
 mod window_panel;
 mod youtube_chat;
 
@@ -121,6 +122,10 @@ const RENDERER: eframe::Renderer = eframe::Renderer::Glow;
 #[cfg(not(windows))]
 const RENDERER: eframe::Renderer = eframe::Renderer::Wgpu;
 
+/// What Linux knows StarVizion's windows by. It is the name of `packaging/starvizion.desktop`, so the taskbar shows them
+/// as that program.
+const APP_ID: &str = "starvizion";
+
 fn main() -> eframe::Result {
     let output_log = OutputLog::default();
     install_logging(&output_log);
@@ -138,6 +143,8 @@ fn main() -> eframe::Result {
     let (layout_file, layout) = LayoutFile::load(&folders);
     let mut viewport = eframe::egui::ViewportBuilder::default()
         .with_title("StarVizion")
+        .with_icon(window_icon::application())
+        .with_app_id(APP_ID)
         .with_inner_size([1400.0, 860.0])
         .with_min_inner_size([960.0, 600.0])
         // WHY: eframe gives every window a transparent surface only if the main window has

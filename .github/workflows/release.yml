@@ -1,0 +1,191 @@
+# A tag `v-X.Y.Z` makes a release for users (D114): a setup for Windows and an AppImage for Linux, signed with
+# StarVizion's own key and published as a pre-release. Krondor makes it the latest release by hand, once it is found to
+# work; nothing is built again. If any step fails, nothing is published, and the tag can be made again.
+name: Release
+
+on:
+  push:
+    tags: ["v-*"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+# WHY: no caches in this file, unlike in ci.yml: what users get is built from nothing but this tag.
+jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable --no-self-update
+      - id: version
+        name: The tag has to be the version in Cargo.toml, with its release notes and the public key there
+        run: |
+          version=$(cargo metadata --locked --no-deps --format-version 1 |
+            jq --raw-output '.packages[] | select(.name == "starvizion") | .version')
+          if [ "$GITHUB_REF_NAME" != "v-$version" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, and Cargo.toml says $version."
+            exit 1
+          fi
+          if [ "$(head -n 1 packaging/release-notes.md)" != "# StarVizion $version" ]; then
+            echo "::error::packaging/release-notes.md has to start with '# StarVizion $version'."
+            exit 1
+          fi
+          if [ ! -s packaging/update-key.pub ]; then
+            echo "::error::packaging/update-key.pub, the public key, is missing."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Licence notices
+        run: |
+          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/cargo-about.tar.gz" \
+            https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/cargo-about-0.9.3-x86_64-unknown-linux-musl.tar.gz
+          echo "3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4  $RUNNER_TEMP/cargo-about.tar.gz" |
+            sha256sum --check
+          tar --extract --gzip --file "$RUNNER_TEMP/cargo-about.tar.gz" --directory "$RUNNER_TEMP" --strip-components 1
+          PATH="$RUNNER_TEMP:$PATH" packaging/notices.sh THIRD-PARTY-LICENCES.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: notices
+          path: THIRD-PARTY-LICENCES.txt
+          if-no-files-found: error
+
+  linux:
+    needs: prepare
+    runs-on: ubuntu-latest
+    # WHY: a program runs on distributions as old as the one it was built on, and GitHub takes its own 22.04 away in 2027.
+    container: ubuntu:22.04
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # WHY: libudev's headers, or SDL is built without it, and finds controllers in another way than in our own builds.
+      - run: |
+          apt-get update
+          apt-get install --yes --no-install-recommends \
+            build-essential ca-certificates cmake curl file git libasound2-dev libudev-dev pkg-config
+      - uses: actions/checkout@v4
+      - run: |
+          curl --fail --silent --show-error --location https://sh.rustup.rs |
+            sh -s -- -y --profile minimal --default-toolchain stable
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - run: cargo build --release --locked --package starvizion
+      - uses: actions/download-artifact@v8
+        with:
+          name: notices
+      - run: |
+          packaging/appimage.sh target/release/starvizion THIRD-PARTY-LICENCES.txt StarVizion-x86_64.AppImage
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: StarVizion-x86_64.AppImage
+          if-no-files-found: error
+
+  windows:
+    needs: prepare
+    runs-on: windows-latest
+    env:
+      # WHY: without it the program needs Microsoft's VCRUNTIME140.dll, which a new Windows does not have.
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - run: rustup update stable --no-self-update
+      # WHY: with the target named, the setting above is for the program only, not for what builds it.
+      - run: cargo build --release --locked --package starvizion --target x86_64-pc-windows-msvc
+      - uses: actions/download-artifact@v8
+        with:
+          name: notices
+          path: dist
+      - run: Copy-Item target/x86_64-pc-windows-msvc/release/starvizion.exe dist/
+      - name: The program must not need Microsoft's runtime
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $dumpbin = Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -Last 1
+          $needed = & $dumpbin /nologo /dependents dist\starvizion.exe
+          if ($LASTEXITCODE -ne 0) { throw "dumpbin failed" }
+          $needed
+          if ($needed -match '(VCRUNTIME|MSVCP)\d+') { throw "starvizion.exe needs Microsoft's runtime" }
+      - name: Make the setup
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DVersion=${{ needs.prepare.outputs.version }}" packaging\starvizion.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
+      - name: Install and uninstall it, with the user's data left alone
+        run: |
+          $data = "$env:APPDATA\StarVizion\kept.txt"
+          New-Item -ItemType File -Force $data | Out-Null
+          $setup = Start-Process dist\StarVizion-Setup.exe '/VERYSILENT /SUPPRESSMSGBOXES /CURRENTUSER' -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "the setup ended with $($setup.ExitCode)" }
+          $folder = "$env:LOCALAPPDATA\Programs\StarVizion"
+          foreach ($file in 'starvizion.exe', 'LICENSE.txt', 'THIRD-PARTY-LICENCES.txt') {
+            if (-not (Test-Path "$folder\$file")) { throw "$file was not installed" }
+          }
+          Start-Process "$folder\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES' -Wait
+          # WHY: the uninstaller goes on in a copy of itself, so that it can remove its own file.
+          for ($i = 0; (Test-Path "$folder\starvizion.exe") -and $i -lt 30; $i++) { Start-Sleep 1 }
+          if (Test-Path "$folder\starvizion.exe") { throw "starvizion.exe is still there" }
+          if (-not (Test-Path $data)) { throw "uninstalling removed the user's data" }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: dist/StarVizion-Setup.exe
+          if-no-files-found: error
+
+  publish:
+    needs: [checks, prepare, linux, windows]
+    runs-on: ubuntu-latest
+    # WHY: the private key is a secret of this environment, which only `v-*` tags may use. This job builds nothing, so no
+    # dependency's code ever runs beside the key.
+    environment: release
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux
+          path: dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows
+          path: dist
+      - run: sudo apt-get update && sudo apt-get install --yes minisign
+      - name: Sign
+        env:
+          UPDATE_KEY: ${{ secrets.UPDATE_KEY }}
+        run: |
+          if [ -z "$UPDATE_KEY" ]; then
+            echo "::error::The secret UPDATE_KEY is missing in the environment 'release'."
+            exit 1
+          fi
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/update.key"' EXIT
+          printf '%s\n' "$UPDATE_KEY" > "$RUNNER_TEMP/update.key"
+          # WHY: the version is in the signed comment, so an update can refuse an older file that is given out as a new one.
+          for file in StarVizion-Setup.exe StarVizion-x86_64.AppImage; do
+            minisign -S -s "$RUNNER_TEMP/update.key" -m "dist/$file" -t "StarVizion $VERSION $file"
+            minisign -V -p packaging/update-key.pub -m "dist/$file"
+          done
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum StarVizion-Setup.exe StarVizion-x86_64.AppImage | tee SHA256SUMS.txt
+      - name: Publish as a pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # WHY: the release page has a title of its own, so the first line of the notes is left out.
+          tail -n +2 packaging/release-notes.md > "$RUNNER_TEMP/notes.md"
+          # WHY: a draft first, so nobody gets a release that has only some of its files.
+          gh release create "$GITHUB_REF_NAME" --verify-tag --draft --prerelease \
+            --title "StarVizion $VERSION" --notes-file "$RUNNER_TEMP/notes.md" dist/*
+          gh release edit "$GITHUB_REF_NAME" --draft=false

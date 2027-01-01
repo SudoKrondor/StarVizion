@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<!-- StarVizion's icon for 48 px and up. -->
+<defs><radialGradient id="d"><stop offset="0" stop-color="#06233F"/><stop offset=".8" stop-color="#020509"/></radialGradient><filter id="g" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="11" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+<circle cx="256" cy="256" r="226" fill="url(#d)"/>
+<g stroke="#00E5FF" stroke-opacity=".38" stroke-width="7" fill="none">
+<circle cx="256" cy="256" r="108"/>
+<path d="M256 92V420M92 256H420"/>
+</g>
+<path d="M278.1 46.2A211.0 211.0 0 1 0 465.8 233.9" fill="none" stroke="#00E5FF" stroke-width="30" stroke-linecap="round" filter="url(#g)"/>
+<path d="M226 286L334 178" stroke="#00E5FF" stroke-width="28" stroke-linecap="round"/>
+<circle cx="226" cy="286" r="34" fill="#00E5FF"/>
+<path d="M364 8Q387.8 124.2 504 148Q387.8 171.8 364 288Q340.2 171.8 224 148Q340.2 124.2 364 8Z" fill="#FF4FD8" filter="url(#g)"/>
+<path d="M364 92Q373.52 138.48 420 148Q373.52 157.52 364 204Q354.48 157.52 308 148Q354.48 138.48 364 92Z" fill="#E6F7FF" />
+</svg>

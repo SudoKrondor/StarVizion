@@ -132,6 +132,9 @@ webbrowser = { version = "1.2", features = ["hardened"] }
 # compiler has to be installed.
 tonic-prost-build = { version = "0.14", default-features = false }
 protoc-bin-vendored = "3"
+# WHY: build-time only: puts the icon and the version into StarVizion's program file on Windows (D114). Without `toml`,
+# which reads settings from Cargo.toml that StarVizion does not have there.
+winresource = { version = "0.1.34", default-features = false }
 
 [profile.release]
 lto = "thin"

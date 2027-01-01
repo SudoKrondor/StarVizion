@@ -515,7 +515,11 @@ impl OwnWindow {
     ) -> Result<OwnWindow, String> {
         let egui = egui::Context::default();
         crate::theme::shared_look(&egui);
-        let mut builder = wanted.builder.clone();
+        // WHY: here and not in `wanted`, which is made and compared anew all the time.
+        let mut builder = wanted
+            .builder
+            .clone()
+            .with_icon(crate::window_icon::vizlet());
         if let Some(at) = at {
             builder = builder.with_position(at);
         }

@@ -11,6 +11,8 @@ pub fn show(message: String) -> eframe::Result {
     tracing::error!("{message}");
     let viewport = egui::ViewportBuilder::default()
         .with_title("StarVizion")
+        .with_icon(crate::window_icon::application())
+        .with_app_id(crate::APP_ID)
         .with_inner_size([420.0, 130.0])
         .with_resizable(false);
     let options = eframe::NativeOptions {

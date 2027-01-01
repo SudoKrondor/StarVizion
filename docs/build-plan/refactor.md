@@ -380,6 +380,12 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/plugins.rs` | `states`, `Plugins::is_on`: which items of a plugin are lasting states, and whether one is on | 31e |
 | `crates/starvizion/src/show_when_rows.rs`, `window_panel.rs` | The buttons and tick boxes of a trigger; "When to show" | 31e |
 | `crates/starvizion/src/graph_editor/holoframe_pane.rs`, `holoframe_editor.rs` | The left pane with plugins and Vizlets; a plugin's node. The tests are in `app/tests/holoframes/triggers.rs` | 31e |
+| `.github/workflows/release.yml`, `ci.yml` | A tag `v-X.Y.Z` makes a signed pre-release with both packages; CI runs for branches, and for a tag as part of the release | 51 |
+| `packaging/appimage.sh`, `starvizion.desktop`, `starvizion.iss` | The AppImage, and the setup for one user on Windows | 51 |
+| `packaging/notices.sh`, `about.toml`, `about.hbs`, `appimage-runtime-licences.txt` | The licence notices in both packages, and the licences StarVizion may contain | 51 |
+| `packaging/release-notes.md` | What is new, and how to install: the text of the release. Its first line names the version | 51 |
+| `crates/starvizion/build.rs` | The icon, name and version in the program file on Windows | 51 |
+| `crates/starvizion/src/window_icon.rs`, `assets/icon` | The icons of StarVizion and of a Vizlet's window (Krondor) | 51 |
 
 ## Open questions
 
@@ -428,7 +434,7 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 | 14 | 34a Making a Cortex, then 34b The closed box, then 34c Copying a Cortex | 29 Templates | 37a Making backups, then 37b Putting back |
 | 15 | 35 Cortexes in the Library | 48 No NeuroNodes, then 47 A Synapse with a size and place of its own, then 49 A size that is one, then 50 A chat that shows at once, then 30 New from template, then 45 Turned text and 46 Text direction | 32a The Twitch plugin, then 32b Twitch live, then 32c Twitch Chat and Streaming Chat |
 | 16 | 31a HoloFrames: made, filled, on and off, then 31b The HoloFrame Editor, then 31c HoloFrames in the Library, then 31d Hidden while it runs, then 31e Show/hide triggers | 36 Export and import | |
-| 17 | 51 Packages, and a release from a tag, then 52 Updates | | |
+| 17 | 51 Packages, and a release from a tag, then 52 Updates, then 53 A controller StarVizion may not read | | |
 
 **Only when running a row side by side:**
 
@@ -446,6 +452,14 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-31, slice 51 built. Krondor approved the sources and the five picks, all in [D114](../DECISIONS.md#d114-packages-releases-and-updates) under "How the packages are made", and made the icons. fmt, clippy and all tests pass, but for those that are ignored.
+  - **Tried here:** the AppImage, built in an `ubuntu:22.04` container as the workflow does, starts in containers of Ubuntu 22.04 and Arch with a virtual screen; signing and checking with a throwaway key; the workflows with `actionlint`. **Not tried:** anything on Windows, and the workflow itself. They run for the first time with the first tag.
+  - **Before the first tag** (Krondor): the signing key, its public half as `packaging/update-key.pub`, and the GitHub environment `release` for `v-*` tags with the secret `UPDATE_KEY`. Without them nothing is published. How a release is made is in the [README](../../README.md#making-a-release).
+  - **To check by hand:** the setup on Windows, without an administrator, also over a StarVizion that is running, and uninstalling it (Alan); the AppImage with a controller and sound on an older and on an Arch-based distribution (on Krondor's computer both work, 2026-12-31); the icons in the taskbar, the title bar and OBS on both systems.
+  - **On Linux a Vizlet's window is named after the file that was started.** So the AppImage starts the program through a small script, `AppRun`, or OBS would list each Vizlet as "AppRun". 52 has to start StarVizion again through the AppImage, whose path is in the variable `APPIMAGE`.
+  - **For 52:** the signed comment is `StarVizion VERSION FILE`, for example `StarVizion 0.5.1 StarVizion-Setup.exe`. What is new is the text of the release, and how to install follows it under "## Install it on Windows". The setup takes `/SILENT`, and does not start StarVizion after it then.
+  - **Next is 52.** 53, a controller StarVizion may not read on Linux, was split off.
 
 - 2026-12-31, docs only: Krondor decided how StarVizion is packaged, released and updated ([D114](../DECISIONS.md#d114-packages-releases-and-updates)), and added slices 51 and 52, in round 17. Both come before the testers get 0.5, as a build that cannot update itself has to be replaced by hand.
   - `cargo-packager`, the candidate in D6, makes the setup `.exe`, an AppImage and a `.deb`, and has an updater. It does not list `.rpm`. Whether it is used is for the plan of 51, as a new dependency.
@@ -3960,7 +3974,7 @@ What holds for both (in 0.5 since 2026-12-26, D84; round 14 **(ours)**, as it ne
 
 **Idea of Krondor's, 2026-12-29, not planned yet:** a check of a whole Vizlet, for anything it links to that is gone. Problems says it only for Vizlets that are on or open. Such a check would look at all of them and at the User Library, where putting back or bringing in is most likely to leave a gap.
 
-#### 51. Packages, and a release from a tag: **next**
+#### 51. Packages, and a release from a tag: **built** 2026-12-31, to be checked with the first tag
 
 *Krondor, 2026-12-31 ([D114](../DECISIONS.md#d114-packages-releases-and-updates)).*
 
@@ -3971,15 +3985,9 @@ What holds for both (in 0.5 since 2026-12-26, D84; round 14 **(ours)**, as it ne
 **Done when:** a tag makes a pre-release with both packages; a tag that is not the version in `Cargo.toml` stops the build; the setup installs, starts and uninstalls on Windows without an administrator (Alan); the AppImage starts on Krondor's computer and on an older and an Arch-based distribution, with a controller and sound; and both have the licence notices of third-party components.
 **Depends on:** no other slice. It needs from Krondor: the signing key as a GitHub secret, with a copy in a safe place, and the tag, as Claude does not push tags.
 
-**For its plan:**
-- The tool and how the key signs, both new dependencies. 52 has to be able to check what 51 signs.
-- The build for Linux in an `ubuntu:22.04` container, as GitHub's runner goes on 2027-04-17.
-- The release is a draft until all its files are there, so that nobody gets half of one **(ours)**.
-- The licence notices that have to come along: [README](README.md), "For the packages".
-- The steps for a user at SmartScreen's warning, for the download page.
-- A controller that StarVizion may not read on Linux: say so, with the command. If that is too much for 51, it is a slice of its own.
+**Settled** (Krondor, 2026-12-31): how it is built, in [D114](../DECISIONS.md#d114-packages-releases-and-updates) under "How the packages are made". A controller StarVizion may not read on Linux is slice 53.
 
-#### 52. Updates: **todo**
+#### 52. Updates: **next**
 
 *Krondor, 2026-12-31 ([D114](../DECISIONS.md#d114-packages-releases-and-updates)).*
 
@@ -3995,6 +4003,21 @@ What holds for both (in 0.5 since 2026-12-26, D84; round 14 **(ours)**, as it ne
 - An AppImage in a folder the user may not write to: say so, with a link to the download.
 - Where the notice goes and what it says, by D80 and D110.
 - After it, the testers can have 0.5.
+
+#### 53. A controller StarVizion may not read, on Linux: **todo**
+
+*Krondor, 2026-12-31: split off 51 ([D114](../DECISIONS.md#d114-packages-releases-and-updates)).*
+
+**Before:** a controller that systemd does not take for a joystick may not be read by the user. SDL leaves it out without a word, so StarVizion shows nothing.
+**Produces:** StarVizion says that it found a controller it may not read, which one, and shows the command that adds a udev rule for it.
+**Removes or replaces:** Nothing.
+**Must keep working:** every controller that is read now; Windows, which has no such thing.
+**Done when:** a device that may not be read is named, with a command that works when it is copied; a mouse or a keyboard that may not be read, which is usual, is not.
+**Depends on:** 51.
+
+**For its plan:**
+- How to tell a controller from any other input device without opening it: what the kernel says about it in `/sys/class/input`.
+- Where it is said, by D80 and D110. Under Input sources is where a user looks for a missing controller.
 
 ### Stage E. Cortexes
 

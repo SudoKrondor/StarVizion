@@ -1,6 +1,9 @@
 # Cargo build output
 /target/
 
+# Packages (packaging/)
+/dist/
+
 # IDEs
 /.idea/
 /.vscode/

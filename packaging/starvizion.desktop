@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=StarVizion
+Comment=Live controller input and game data as animated windows
+Exec=starvizion
+Icon=starvizion
+Terminal=false
+Categories=AudioVideo;Video;
+Keywords=overlay;stream;OBS;joystick;HOTAS;
+StartupWMClass=starvizion

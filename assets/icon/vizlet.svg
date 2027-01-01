@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<!-- The icon of a Vizlet's window for 48 px and up. -->
+<defs><radialGradient id="d"><stop offset="0" stop-color="#06233F"/><stop offset=".8" stop-color="#020509"/></radialGradient><filter id="g" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="11" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+<rect x="16" y="16" width="480" height="480" rx="104" fill="url(#d)"/>
+<path d="M44 256Q256 30 468 256Q256 482 44 256Z" fill="none" stroke="#00E5FF" stroke-width="32" stroke-linejoin="round" filter="url(#g)"/>
+<circle cx="256" cy="256" r="100" fill="none" stroke="#00E5FF" stroke-opacity=".45" stroke-width="8" stroke-dasharray="36 16.36"/>
+<path d="M256 144Q275.04 236.96 368 256Q275.04 275.04 256 368Q236.96 275.04 144 256Q236.96 236.96 256 144Z" fill="#FF4FD8" filter="url(#g)"/>
+<path d="M256 210Q263.82 248.18 302 256Q263.82 263.82 256 302Q248.18 263.82 210 256Q248.18 248.18 256 210Z" fill="#E6F7FF" />
+</svg>

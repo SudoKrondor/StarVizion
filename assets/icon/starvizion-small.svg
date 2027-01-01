@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<!-- StarVizion's icon for 24 and 32 px. -->
+<defs><radialGradient id="d"><stop offset="0" stop-color="#06233F"/><stop offset=".8" stop-color="#020509"/></radialGradient></defs>
+<circle cx="256" cy="256" r="246" fill="url(#d)"/>
+<path d="M240.5 34.5A222.0 222.0 0 1 0 477.5 271.5" fill="none" stroke="#00E5FF" stroke-width="48" stroke-linecap="round"/>
+<path d="M206 306L332 180" stroke="#00E5FF" stroke-width="46" stroke-linecap="round"/>
+<path d="M362 4Q392.66 119.34 508 150Q392.66 180.66 362 296Q331.34 180.66 216 150Q331.34 119.34 362 4Z" fill="#FF4FD8" />
+</svg>

@@ -59,7 +59,8 @@ and game data in VR, where a keyboard is of little use anyway.
 A setup `.exe` on Windows; `.deb` and `.rpm` on Linux (gamers mostly run Fedora- or Debian-derived distributions).
 No Flatpak, no Snap, no storefront: a sandbox breaks global input hooks, desktop overlays and talking to other
 local apps such as Elite Intel. Leading candidate tool: `cargo-packager` (NSIS on Windows), built per OS in GitHub
-Actions.
+Actions. *2026-12-31: `cargo-packager` is not used, see [How the packages are made](#d114-packages-releases-and-updates) in
+D114.*
 
 ## D7. Game-agnostic: anything game-specific comes from a provider
 
@@ -4279,3 +4280,15 @@ There were two gaps, both closed in 31d: names that differ only in capitals coun
 - **Updates are signed with a key of our own,** as FrameShift Command's are, which costs nothing. StarVizion refuses a file that is not signed with it. The private key is a GitHub secret, and Krondor keeps a copy in a safe place: without it, no StarVizion that is installed can update itself again. This is not a certificate, so Windows warns as before.
 - **"Also offer beta versions"** is a switch in Settings. Off, StarVizion offers only production versions, and nothing shows that there are others. On, it offers the newest of both. It is on by default before 1.0, as everything is a beta until then, and off from 1.0.
 - **StarVizion never goes back to an older version.** One that turns the switch off stays on its beta until production has caught up. A new version may convert the database, and an older one cannot open it then; going back means putting the copy made before it back by hand.
+
+**How the packages are made** (*2026-12-31, Refactor slice 51, Krondor approving the sources and the five picks*)
+
+- **Not `cargo-packager`,** the candidate in D6. Its last release was in November 2025, its AppImage step downloads tools without checking them, and its updater brings a second `reqwest`. StarVizion is one program, an icon and the licence notices, so `appimagetool` and Inno Setup are enough. `appimagetool` and the start of the AppImage (the "runtime") are pinned by checksum. Inno Setup is the one on GitHub's Windows runner.
+- **No version in the file names:** `StarVizion-Setup.exe` and `StarVizion-x86_64.AppImage`. An AppImage that replaces itself keeps a name that is right, and a link can always lead to the latest one.
+- **What is new is in `packaging/release-notes.md`,** in the repository. The release stops if its first line does not name the version. 52 can show the text from the release.
+- **Signed with minisign.** The signed comment names the version and the file, so 52 can refuse an older file that is given out as a new one. The key has no password, as GitHub would have to hold that too. It is a secret of a GitHub environment that only `v-*` tags may use, and the job that signs builds nothing, so no dependency's code runs beside it. What was signed is checked with the public key in the repository before it is published.
+- **All checks of CI run first,** and nothing is published if one fails. The release is a draft until all its files are there.
+- **Windows:** the C runtime is built into the program, or it would need Microsoft's `VCRUNTIME140.dll`, which a new Windows does not have. The workflow checks that, and installs and uninstalls the setup, with a file in the user's data that has to stay.
+- **Linux:** the AppImage has no libraries in it. ALSA's has to be the system's own, as it finds PipeWire or PulseAudio through the system's settings. It is built with libudev's headers, or SDL would find controllers in another way than in our own builds. It is about 16 MB, and needs glibc 2.35, which Ubuntu 22.04, Debian 12 and Fedora 36 have.
+- **Licence notices:** `cargo-about` writes them from `Cargo.lock`, and a licence that is not on the list in `packaging/about.toml` stops the release. SDL, each of egui's fonts and the start of the AppImage are added by `packaging/notices.sh`, as it does not find those.
+- **A controller StarVizion may not read on Linux** is a slice of its own, 53.
