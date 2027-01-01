@@ -48,6 +48,7 @@ use crate::fonts::SystemFonts;
 use crate::graph_editor::{GraphEditor, Templates};
 use crate::history::{Doing, Gestures, History, Way};
 use crate::input_sources::{self, InputSourcesState};
+use crate::install_count::InstallCount;
 use crate::library_panel::LibraryPanel;
 use crate::library_view::{LibraryAction, LibraryView};
 use crate::multiplier;
@@ -58,7 +59,7 @@ use crate::per_second::PerSecond;
 use crate::plugins::{self, Plugins};
 use crate::problems::{self, InGraph};
 use crate::runtime::{Problem, Runtime};
-use crate::settings_dialog::{SettingsAction, SettingsDialog};
+use crate::settings_dialog::{Offered, SettingsAction, SettingsDialog};
 use crate::shell::{Drawer, RightTab, Shell, View};
 use crate::signal_table::SignalTable;
 use crate::sounds::{self, Sounds};
@@ -150,6 +151,7 @@ pub struct StarVizionApp {
     layout_file: LayoutFile,
     settings: SettingsDialog,
     update_notice: UpdateNotice,
+    install_count: InstallCount,
     /// The main window's place and size when not maximised; kept while it is maximised, so it
     /// opens there again when un-maximised after a restart.
     main_window: Option<MainWindow>,
@@ -216,11 +218,13 @@ impl StarVizionApp {
             tracing::error!(%error, "controller input is off");
             error.to_string()
         });
+        let install_count = InstallCount::start(&folders);
         let layout = (layout_file, layout);
         let links = (own_windows, monitors, off_screen);
         StarVizionApp {
             main_window_link: main_window,
             update_notice: UpdateNotice::new(updates),
+            install_count,
             ..StarVizionApp::with_input(context, input, output_log, folders, layout, links)
         }
     }
@@ -312,6 +316,7 @@ impl StarVizionApp {
             layout_file,
             settings,
             update_notice: UpdateNotice::new(Updates::none()),
+            install_count: InstallCount::none(),
             monitors: Some(monitors),
             main_window_link: MainWindowLink::new(),
             library_revision: 0,
@@ -1447,6 +1452,7 @@ impl eframe::App for StarVizionApp {
         self.keep_sounds();
         self.save_shown_and_names();
         self.update_itself(context);
+        (self.install_count).follow(self.settings.settings().count_installation);
         // WHY: egui runs the pass again when a layout asks for it; ticking the clock twice in one
         // frame would let the second run hide a `rising()` the first one saw.
         self.run_vizlets(context, context.current_pass_index() == 0);
@@ -1535,8 +1541,11 @@ impl eframe::App for StarVizionApp {
                 can_save: self.autosave.is_ok(),
                 has_something: self.has_something_of_the_users(),
             };
-            let can_look = self.update_notice.can_look();
-            let asked = (self.settings).show(ui.ctx(), &self.backups, now, can_look);
+            let offered = Offered {
+                updates: self.update_notice.can_look(),
+                count: self.install_count.can_count(),
+            };
+            let asked = (self.settings).show(ui.ctx(), &self.backups, now, offered);
             if let (Some(asked), Ok(autosave)) = (asked, &self.autosave) {
                 match asked {
                     SettingsAction::BackUp => self.backups.make_own(autosave.save_now()),
@@ -1787,6 +1796,7 @@ fn level_colour(ui: &Ui, level: Level) -> Color32 {
 #[cfg(test)]
 mod tests {
     mod holoframes;
+    mod install_count;
     mod text_size;
     mod updates;
 

@@ -4368,3 +4368,23 @@ There were two gaps, both closed in 31d: names that differ only in capitals coun
 - **It does what Delete does,** to its own node only: the node goes with its wires, a Cortex with all its nodes, and nothing in the User Library changes. Like Delete, it does not ask ([D80](#d80-rules-for-the-whole-interface)).
 - **A line above the graph says that Undo brings it back until StarVizion closes,** after the × and after Delete. A node that was not saved to the Library is nowhere else ([D77](#d77-everything-the-user-makes-is-in-one-database)). It is not said of a device, nor of a Vizlet taken out of a HoloFrame: neither loses settings.
 - **A press on it that is dragged away does nothing.** It neither removes nor moves the node.
+
+## D119. StarVizion counts its installations
+
+*Krondor, 2027-01-01. The switch, the separate count and the picks under "How it is built" are ours, for him to change.*
+
+- **Once a day StarVizion sends its version, and whether it runs on Windows or Linux.** Nothing else about the computer, the user or what they make. It shows how many use it, and which versions are still around.
+- **It uses what Elite Intel has:** the same Firebase project, the same nightly job (`elite-intel-nightly`) and the same unlisted page, where StarVizion has a tab of its own.
+- **The two are never added up.** Who has both would be counted twice.
+- **It is on at first, and a switch in Settings turns it off:** "Count this installation". Elite Intel has no such switch. Settings already has one for looking for updates, which sends less.
+- **The website says so,** in "What leaves your computer" and in the privacy policy, before the first version that counts is out. 0.5.0 does not count.
+
+**How it is built**
+
+- **A random id tells one installation from another.** It is an anonymous Firebase account, and the record is `starvizion-installs/{id}`, with `appVersion`, `os` and the server's time. The rules of the database let an account write only its own record, in that form, and read nothing. As with any request, Google sees the address of the computer.
+- **The key in the program is no secret.** It names the project, and is in every copy of Elite Intel too.
+- **The id is in `install-count.json`,** beside the settings and outside the database, so it is in no backup. One put back on another computer does not make one installation of two.
+- **It is saved before it is used.** If it cannot be, StarVizion is not counted, or every start would be a new installation.
+- **Counted are only an AppImage and an installed StarVizion,** as with updates ([D114](#d114-packages-releases-and-updates)), and none with a data folder named at the start: that is a second one beside the daily one, or the one the release workflow starts to try the setup.
+- **A crate of its own, `crates/install-count`,** makes the requests, and a thread of its own calls it. Without internet only the Output Log says so, and it tries again in an hour.
+- **Switching it off stops it, and removes nothing.** That installation counts as gone after 30 days.

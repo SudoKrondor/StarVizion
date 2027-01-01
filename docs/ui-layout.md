@@ -759,6 +759,8 @@ Colours are stored as `#RRGGBBAA` (D29); the picker hides that.
 
 **Updates** (*Refactor slice 52, 2026-12-31, [D114](DECISIONS.md#d114-packages-releases-and-updates)*), above Backups: the version you have, **Look for a new version at start**, and **Also offer beta versions**, which is grey while the first is off. A change counts at once. A StarVizion that was built by hand has no such section.
 
+**Statistics** (*2027-01-01, [D119](DECISIONS.md#d119-starvizion-counts-its-installations)*), between Updates and Backups: **Count this installation**, on at first. Resting the pointer on it says what is sent. A StarVizion that was built by hand, or was started with a data folder of its own, has no such section.
+
 **Backups** (*Refactor slice 37a, 2026-12-29, [D78](DECISIONS.md#d78-after-05-export-import-and-backups); the picks are ours, so Alan can change them*). A section of the dialog, not a window of its own, by [D80](DECISIONS.md#d80-rules-for-the-whole-interface):
 
 - **Automatic:** how many of the backups StarVizion makes by itself are kept, 1 to 99, 7 at first.

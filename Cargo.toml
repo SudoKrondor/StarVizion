@@ -15,6 +15,7 @@ publish = false
 starvizion-model = { path = "crates/model" }
 starvizion-starcalc = { path = "crates/starcalc" }
 starvizion-input = { path = "crates/input" }
+starvizion-install-count = { path = "crates/install-count" }
 starvizion-render = { path = "crates/render" }
 starvizion-sound = { path = "crates/sound" }
 starvizion-provider-api = { path = "crates/provider-api" }

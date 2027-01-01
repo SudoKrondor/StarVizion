@@ -44,6 +44,7 @@ mod graph_view;
 mod history;
 mod holoframe_cards;
 mod input_sources;
+mod install_count;
 mod kinesis_rows;
 mod library_panel;
 mod library_view;
