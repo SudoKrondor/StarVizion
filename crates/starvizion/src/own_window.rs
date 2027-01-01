@@ -1,5 +1,5 @@
 //! The Vizlet windows (D47). StarVizion owns the one winit event loop and runs eframe inside it
-//! ([`Host`]); eframe draws only the main window and gets every event for it. Each shown Vizlet
+//! ([`Host`]); eframe draws only the main window and gets every event for it. Each Vizlet that is on
 //! has a window of its own here ([`OwnWindow`]) with its own OpenGL context and egui context,
 //! drawn with egui's glow painter on StarVizion's own timer. It never waits for
 //! `RedrawRequested` / `WM_PAINT`: Windows holds that back from a click-through
@@ -43,7 +43,7 @@ use glutin_winit::{ApiPreference, DisplayBuilder, GlWindow as _};
 use raw_window_handle::HasWindowHandle as _;
 use starvizion_model::{VizletId, WindowSettings};
 
-use crate::gpu_effects::{self, Effects};
+use crate::gpu_effects::{self, Effects, Fading};
 use crate::off_screen::OffScreenLink;
 use crate::screen_pointer::ScreenPointer;
 use crate::vizlet_windows::{self, Shared};
@@ -52,7 +52,7 @@ use crate::vizlet_windows::{self, Shared};
 /// nothing at all.
 const MIN_FRAME_TIME: Duration = Duration::from_micros(8_333);
 
-/// What a shown Vizlet's window should look like, published by `VizletWindows` on every update
+/// What the window of a Vizlet that is on should look like, published by `VizletWindows` on every update
 /// and read by the [`Host`] between events.
 pub struct Wanted {
     pub builder: ViewportBuilder,
@@ -425,6 +425,7 @@ pub struct Gl {
     context: Option<NotCurrentContext>,
     painter: egui_glow::Painter,
     effects: Effects,
+    fading: Fading,
 }
 
 /// Takes away what Windows draws around a frameless window: egui-winit asks for the drop shadow on
@@ -662,9 +663,8 @@ impl OwnWindow {
         let mut raw = self.input.take_egui_input(&self.window);
         raw.viewports = std::iter::once((ViewportId::ROOT, self.info.clone())).collect();
         let shared = Arc::clone(&self.shared);
-        let output = self
-            .egui
-            .run_ui(raw, |ui| vizlet_windows::draw(ui, &shared));
+        let mut left = 1.0;
+        let output = (self.egui).run_ui(raw, |ui| left = vizlet_windows::draw(ui, &shared));
         self.info.events.clear();
         self.input
             .handle_platform_output(&self.window, output.platform_output);
@@ -690,10 +690,10 @@ impl OwnWindow {
         let primitives = self.egui.tessellate(output.shapes, output.pixels_per_point);
         let size = self.window.inner_size();
         self.gl.paint(
-            [size.width, size.height],
-            output.pixels_per_point,
+            ([size.width, size.height], output.pixels_per_point),
             &primitives,
             output.textures_delta,
+            left,
         )?;
         Ok(started.elapsed())
     }
@@ -765,6 +765,7 @@ impl Gl {
             context,
             painter,
             effects: Effects::NotNeeded,
+            fading: Fading::NotNeeded,
         })
     }
 
@@ -773,14 +774,15 @@ impl Gl {
         self.context.is_none()
     }
 
-    /// Makes the context current, paints a transparent frame with egui's shapes, swaps, and
-    /// makes the context not current again, so eframe finds no context of ours current.
+    /// Makes the context current, paints a transparent frame with egui's shapes, leaves `left` of
+    /// it, 0 to 1, swaps, and makes the context not current again, so eframe finds no context of
+    /// ours current.
     fn paint(
         &mut self,
-        size: [u32; 2],
-        pixels_per_point: f32,
+        (size, pixels_per_point): ([u32; 2], f32),
         primitives: &[egui::ClippedPrimitive],
         mut textures: egui::TexturesDelta,
+        left: f32,
     ) -> Result<(), String> {
         let context = self.context.take().ok_or("no OpenGL context")?;
         let current = context
@@ -812,6 +814,11 @@ impl Gl {
                 }
             }
         }
+        if left < 1.0
+            && let Err(error) = self.fading.leave(self.painter.gl(), size, left)
+        {
+            tracing::warn!(%error, "a Vizlet window cannot fade");
+        }
         let swapped = self.surface.swap_buffers(&current);
         self.context = Some(not_current(current)?);
         swapped.map_err(|error| format!("the frame could not be shown: {error}"))
@@ -842,6 +849,7 @@ impl Drop for Gl {
             && let Ok(current) = context.make_current(&self.surface)
         {
             self.effects.free();
+            self.fading.free(self.painter.gl());
             self.painter.destroy();
             let _ = current.make_not_current();
         }
@@ -971,6 +979,7 @@ mod tests {
             capture_background: starvizion_model::CaptureBackground::Transparent,
             open_at_start: false,
             outline: false,
+            transition: starvizion_model::Transition::default(),
         };
         assert!(!game_covers(&window));
 

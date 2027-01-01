@@ -25,7 +25,7 @@ pub enum LibraryAction {
     /// Open the Vizlet in the Editor.
     Open(VizletId),
     /// Switch its window on (`true`) or off.
-    Show(VizletId, bool),
+    Switch(VizletId, bool),
     /// Make another one like it.
     Duplicate(VizletId),
     /// Delete it; the user has confirmed.
@@ -67,6 +67,8 @@ struct Card<'a> {
     id: VizletId,
     name: &'a str,
     on: bool,
+    /// It is on and hidden.
+    hidden: bool,
     selected: bool,
     picture: Option<TextureHandle>,
 }
@@ -146,7 +148,7 @@ impl LibraryView {
         let frame = egui::Frame::side_top_panel(ui.style());
         let holoframes = egui::CentralPanel::default().frame(frame).show(ui, |ui| {
             heading(ui, "HoloFrames");
-            self.holoframes.show(ui, library, windows.on())
+            self.holoframes.show(ui, library, windows)
         });
         if let Some(dragged) = egui::DragAndDrop::payload::<DraggedVizlet>(ui.ctx()) {
             card::paint_dragged(ui.ctx(), &dragged.name);
@@ -204,7 +206,8 @@ impl LibraryView {
                             let card = Card {
                                 id,
                                 name,
-                                on: windows.is_shown(id),
+                                on: windows.is_on(id),
+                                hidden: windows.is_hidden(id),
                                 selected: self.selected == Some(id),
                                 picture: picture_of(Shown::Item(id.into())),
                             };
@@ -226,11 +229,7 @@ impl LibraryView {
         let poster = Rect::from_min_size(rect.min, Vec2::splat(CARD));
         let picture = std::slice::from_ref(&card.picture);
         card::paint(ui, rect, poster, picture, card.selected);
-        let (word, colour) = if card.on {
-            ("ON", POSTER.on)
-        } else {
-            ("OFF", POSTER.off)
-        };
+        let (word, colour) = card::state_words(card.on, card.hidden);
         card::paint_badge(ui, poster, word, colour, POSTER.badge);
         let mut action = self.name(ui, library, card, rect.with_min_y(poster.bottom()));
         if response.drag_started() {
@@ -250,7 +249,7 @@ impl LibraryView {
             self.selected = (!card.selected).then_some(card.id);
         }
         if play_button(ui, poster, card).clicked() {
-            action = Some(LibraryAction::Show(card.id, !card.on));
+            action = Some(LibraryAction::Switch(card.id, !card.on));
         }
         self.menu(ui, poster, card).or(action)
     }
@@ -531,13 +530,19 @@ mod tests {
     fn a_vizlet_is_switched_on_and_off() {
         let (mut bench, ids) = Bench::new(&["Throttle"]);
         assert!(bench.place_of("OFF").is_some());
-        assert_eq!(bench.play(ids[0]), Some(LibraryAction::Show(ids[0], true)));
+        assert_eq!(
+            bench.play(ids[0]),
+            Some(LibraryAction::Switch(ids[0], true))
+        );
 
-        bench.windows.set_shown(ids[0], true);
+        bench.windows.switch(ids[0], true);
         bench.settle();
 
         assert!(bench.place_of("ON").is_some());
-        assert_eq!(bench.play(ids[0]), Some(LibraryAction::Show(ids[0], false)));
+        assert_eq!(
+            bench.play(ids[0]),
+            Some(LibraryAction::Switch(ids[0], false))
+        );
     }
 
     #[test]

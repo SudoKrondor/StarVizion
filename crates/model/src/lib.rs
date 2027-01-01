@@ -107,6 +107,7 @@ pub use kinesis::{
 };
 pub use library::{Item, Library, VizletSummary, WholeVizlet};
 pub use name::{NameError, checked_name, free_name};
+pub(crate) use name::{checked_title, numbered};
 pub use naming::{DeviceIcon, DeviceNaming, SignalNaming};
 pub use plugin_node::{PluginNode, TriggerId};
 pub use point::{Coordinate, Join, Point, Renumbered, path_point, point_of_coordinate};
@@ -129,6 +130,6 @@ pub use user_library::{
     TemplateSummary, UserLibrary,
 };
 pub use vizlet::{
-    CaptureBackground, GameModeId, ModeVisibility, Vizlet, WindowPosition, WindowSettings,
-    WindowSize, WindowSizeError,
+    CaptureBackground, GameModeId, ModeVisibility, Transition, TransitionKind, Vizlet,
+    WindowPosition, WindowSettings, WindowSize, WindowSizeError,
 };

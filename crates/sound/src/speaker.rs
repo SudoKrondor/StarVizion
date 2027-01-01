@@ -21,6 +21,8 @@ const LOOK: Duration = Duration::from_millis(30);
 /// How long the device stays open after the last sound.
 // WHY: closing and opening it between sounds that follow each other can be heard as a pop.
 const KEPT_OPEN: Duration = Duration::from_secs(5);
+/// How often a sound's level is asked for while it plays. No step from one to the next can be heard.
+const LEVEL_EVERY: Duration = Duration::from_millis(5);
 /// Silence before the first sound on a device just opened, against the same pop.
 const LEAD_IN: Duration = Duration::from_millis(20);
 
@@ -43,10 +45,10 @@ struct State {
     over: OnceLock<Result<(), String>>,
 }
 
-#[derive(Debug)]
 struct Order {
     sound: Sound,
     volume: f32,
+    level: Box<dyn Fn() -> f32 + Send>,
     state: Arc<State>,
 }
 
@@ -89,12 +91,26 @@ impl Speaker {
     /// Plays `sound` once, from its beginning, beside whatever else plays. A `volume` of 1 is as loud
     /// as the file, 0 is silent, and nothing is louder than 1.
     pub fn play(&self, sound: &Sound, volume: f32) -> Playback {
+        self.play_at(sound, volume, || 1.0)
+    }
+
+    /// As [`Speaker::play`], at `level` of the volume, 0 to 1, which is asked for again and again while the sound
+    /// plays: it can fade out and in, and goes on unheard at 0.
+    ///
+    /// `level` is called on the thread that fills the output, so it must be quick.
+    pub fn play_at(
+        &self,
+        sound: &Sound,
+        volume: f32,
+        level: impl Fn() -> f32 + Send + 'static,
+    ) -> Playback {
         let state = Arc::new(State::default());
         // WHY: a formula can give a volume that is not a number.
         let volume = if volume.is_nan() { 0.0 } else { volume };
         let order = Order {
             sound: sound.clone(),
             volume: volume.clamp(0.0, 1.0),
+            level: Box::new(level),
             state: Arc::clone(&state),
         };
         if self.orders.send(order).is_err() {
@@ -188,6 +204,10 @@ fn start(
     order: Order,
 ) -> Result<Playing, String> {
     let samples = (order.sound.samples()).ok_or("the file could not be decoded again")?;
+    let level = order.level;
+    let samples = samples
+        .amplify(level())
+        .periodic_access(LEVEL_EVERY, move |samples| samples.set_factor(level()));
     let is_open = device.is_some();
     let device = match device {
         Some(device) => device,
@@ -326,6 +346,35 @@ mod tests {
         assert_eq!((whole.failure(), half.failure()), (None, None));
         assert_eq!(bench.over.load(Ordering::Relaxed), 2);
         assert_eq!(bench.outputs(), 1, "it stays open between the two");
+    }
+
+    #[test]
+    fn a_level_turned_down_and_up_while_a_sound_plays_is_heard_at_once_and_does_not_hold_it_up() {
+        let bench = Bench::default();
+        let speaker = bench.speaker();
+        let level = Arc::new(Mutex::new(0.0));
+        let now = Arc::clone(&level);
+        let playback = speaker.play_at(&beep(), 1.0, move || *now.lock().unwrap());
+        bench.hear_until(|| bench.outputs() == 1);
+        let hear = |at: f32, samples: usize| {
+            *level.lock().unwrap() = at;
+            let mut opened = bench.opened.lock().unwrap();
+            let source = &mut opened.last_mut().unwrap().0;
+            // WHY: 5 ms at the 8 kHz of the bench, until the level is asked for again.
+            source.by_ref().take(80).for_each(drop);
+            source
+                .take(samples)
+                .fold(0.0_f32, |most, one| most.max(one.abs()))
+        };
+
+        assert_eq!(hear(0.0, 400), 0.0);
+        let loud = hear(1.0, 400);
+        assert!(loud > 0.05, "{loud}");
+        let half = hear(0.5, 400);
+        assert!((half * 2.0 - loud).abs() < 0.02, "{half} is half {loud}");
+        assert_eq!(hear(0.0, 400), 0.0);
+        assert_eq!(bench.hear_until(|| playback.is_over()), 0.0);
+        assert_eq!(playback.failure(), None);
     }
 
     #[test]

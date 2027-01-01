@@ -3799,6 +3799,7 @@ in the contract so far. It is an open question in [plugin-development.md](plugin
 - **Its Volume** is the one its Synapse gives it at that moment, times the overall volume.
 - **Hidden layers:** an Audio plays if its Synapse goes to no NeuroNode, so a sound alone needs none. If every NeuroNode it goes to is hidden, or is not on the Vizlet, it is silent.
 - **Mute** is 🔊 in the top bar. It covers Listen too, stops what plays, and is remembered after a restart. An event missed while muted is not played later.
+- *Added 2026-12-31 (Krondor, Refactor slice 31d, [D113](#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them)):* the sounds of a hidden Vizlet are not heard. They fade with its picture.
 - **The overall volume** is in Settings, from 0 to 100%, and 100% at first. It counts from the next sound on. Both are in `settings.json`, not in the database.
 - **Every Showing is such an event,** a chat line too. In a fast chat the sound keeps starting again.
 - **Only WHEN PRESSED** plays sounds, not a trigger on a single row.
@@ -4110,13 +4111,13 @@ In code: `crates/starvizion/src/axis_receptor.rs` and `crates/starvizion/src/gra
 
 ## D113. A HoloFrame turns its Vizlets on and off, and shows and hides them
 
-*Krondor and Alan, 2026-12-31 ([the main points of their discussion](decisions/HoloFrames-2026-12-31.md)). HoloFrames are Refactor slice 31, in four parts. Three are built (2026-12-31): 31a, making, filling, turning on and off, and deleting them, 31b, the HoloFrame Editor, and 31c, HoloFrames in the Library. The words and the rules for triggers were made exact by Krondor the same day, at the start of 31b.*
+*Krondor and Alan, 2026-12-31 ([the main points of their discussion](decisions/HoloFrames-2026-12-31.md)). HoloFrames are Refactor slice 31, in five parts. Four are built (2026-12-31): 31a, making, filling, turning on and off, and deleting them, 31b, the HoloFrame Editor, 31c, HoloFrames in the Library, and 31d, hiding a Vizlet that is ON, by hand. The fifth, 31e, is the show/hide triggers. The words and the rules for triggers were made exact by Krondor the same day, at the start of 31b.*
 
 **The words, which are never mixed up** (Krondor, 2026-12-31)
 
 - **OFF:** the window does not exist. OBS and Desktop+ lose it, and do not pick it up again when it comes back. Only the user turns something ON or OFF, a Vizlet or a HoloFrame.
 - **ON, shown:** the window exists, and they capture the drawing.
-- **ON, hidden:** the window exists, in the same place and with the same size, but completely transparent, and the mouse goes through it. They still capture it, as an empty panel. A trigger only ever shows or hides. It never turns anything ON or OFF.
+- **ON, hidden:** the window exists, in the same place and with the same size, but completely transparent, and the mouse goes through it. They still capture it, as an empty panel. A trigger only ever shows or hides. It never turns anything ON or OFF. The user can also hide and show a HoloFrame by hand (31d).
 
 **Two types of trigger** (Krondor, 2026-12-31; the two names are ours)
 
@@ -4125,11 +4126,11 @@ In code: `crates/starvizion/src/axis_receptor.rs` and `crates/starvizion/src/gra
 | **What it is** | A moment: a raid, a Super Chat, bits | A state that lasts: on the Star Map, in the SRV |
 | **What it does** | Plays an animation once, and not again until the next event | Shows or hides the whole Vizlet, with its fade or motion |
 | **Where it is set** | Inside the Vizlet, on its Synapses | On the Vizlet itself, or on a HoloFrame |
-| **Built** | Slice 43 ([D104](#d104-triggers-sound-and-a-plugin-that-reacts-to-an-event)) | Not yet: slice 31d |
+| **Built** | Slice 43 ([D104](#d104-triggers-sound-and-a-plugin-that-reacts-to-an-event)) | Not yet: slice 31e |
 
 - **A HoloFrame takes only show/hide triggers,** and never touches the event triggers in its Vizlets.
 - **Both have to agree.** A Vizlet with a show/hide trigger of its own that is also in HoloFrames is shown when its own says "show" and at least one HoloFrame that is ON says "show". A HoloFrame without a trigger always says "show", and one that is OFF has no say. A Vizlet without a trigger of its own always says "show".
-- **An event while the Vizlet is hidden plays unseen,** and is not played again when the Vizlet is shown. A Vizlet for raids is ON and shown all the time, and draws nothing between raids.
+- **An event while the Vizlet is hidden plays unseen and unheard,** and is not played again when the Vizlet is shown. A Vizlet for raids is ON and shown all the time, and draws nothing between raids.
 - **Showing and hiding, and their animation, are the Vizlet's own settings,** not those of its Synapses, as a Vizlet can have any number of Synapses. A Vizlet's own show/hide trigger can come from any plugin in it, not only from a game.
 
 **Decided: HoloFrames**
@@ -4205,15 +4206,24 @@ In code: `crates/starvizion/src/axis_receptor.rs` and `crates/starvizion/src/gra
 - **One out of a backup** takes the Vizlets the user still has, as they are now, and only the missing ones come back from the backup. If the HoloFrame itself is still there, the user gets a second one with a number, with the same Vizlets in it.
 - **If one of its Vizlets cannot be read at all,** saving or exporting is refused, and the message names that Vizlet.
 
-**Open, with our pick, for slice 31d**
+**How showing and hiding is built** (slice 31d; Krondor decided the sounds and approved the other picks, 2026-12-31)
 
-1. *Settled: what the HoloFrame Editor looks like, as above.*
-2. *Settled: a Vizlet with a show/hide trigger of its own, in a HoloFrame with one. Both have to agree, as above. Our pick was that the HoloFrame's rule wins.*
-3. **Sounds of a hidden Vizlet.** *Pick: they play, as it is running.*
-4. **Which motions there are, and how long they take.** *Pick: fade, and sliding out to one of the four sides, with one time for both ways.*
-5. **Hiding a HoloFrame by hand.** *Pick: a Show/Hide button of its own beside ON and OFF, so that OBS does not lose the windows.*
+- **A hidden Vizlet is silent** (Krondor: "fade visual -> fade sound"). Its sounds fade out and in with its picture, over the same time, also when it slides. With None they are cut at once. Our pick was that they play.
+    - A sound that plays when the Vizlet is hidden goes on unheard. If the Vizlet is shown again before the sound ends, the rest fades in, as its picture does **(ours)**.
+    - An event while it is hidden plays unheard **(ours)**. Listen in the editor is not affected.
+- **How it goes:** None, Fade, or Slide to the left, right, top or bottom, with one time for both ways, 0.1 to 5 seconds. A new Vizlet fades in 0.3 seconds, and so do those there were before.
+- **Everything in the window goes together,** the solid background and the outline too. A fade is even: a drawing does not show through one that lies over it. Turned round halfway, it goes on from where it is.
+- **A HoloFrame that is ON has a Hide button,** or Show, apart from ON and OFF: on its card and on its node in the HoloFrame Editor. It is not saved: a HoloFrame that is turned ON is shown, also after a restart. Undo does not cover it.
+- **A Vizlet is hidden when every HoloFrame that is ON and has it is hidden,** also one the user turned on. One in no HoloFrame that is ON is shown.
+- **The cards say "ON, hidden",** a Vizlet's and a HoloFrame's.
+- **The settings are in the Vizlet Window tab,** with **Try**, which hides the Vizlet and shows it again. For a hidden one it is the other way round **(ours)**. It is grey while the Vizlet is OFF.
+- **Turning ON and OFF is not animated:** the window opens or closes at once. One that is turned on while its HoloFrame is hidden is hidden from the start.
+- **A hidden window draws nothing** until it is shown again. The Vizlet itself goes on running, so it shows what is true then.
+- **Names of Vizlets,** as each is the title of a window: "Throttle" and "throttle" are the same name, and "StarVizion" is refused. A new, copied or imported Vizlet gets a number. Two that differ only in capitals already stay as they are until one is renamed. Nothing else that has a name has these rules.
+
+**The five points that were open are settled:** what the HoloFrame Editor looks like and which trigger wins, in 31b; sounds, motions, and hiding by hand, in 31d.
 
 What is on after a restart was also open, and was settled by Krondor on 2026-12-31 as we had picked: see "How the first part is built".
 
 **What is there already:** the user's Vizlets cannot have the same name, a window's title is its Vizlet's name, and it follows a new name. On Windows, OBS and Desktop+ in SteamVR capture a click-through window (Alan's tests, 2026-12-15, [D47](#d47-vizlet-windows-are-drawn-outside-eframe-on-starvizions-own-event-loop)).
-Two gaps: names that differ only in capitals count as different, and a Vizlet can be called "StarVizion", the title of the main window.
+There were two gaps, both closed in 31d: names that differ only in capitals counted as different, and a Vizlet could be called "StarVizion", the title of the main window.

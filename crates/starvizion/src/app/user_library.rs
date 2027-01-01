@@ -349,7 +349,7 @@ impl StarVizionApp {
         self.library_view.select(new);
         if matches!(place, Place::Tab) {
             self.open_in_editor(new);
-            self.windows.set_shown(new, true);
+            self.windows.switch(new, true);
         }
     }
 

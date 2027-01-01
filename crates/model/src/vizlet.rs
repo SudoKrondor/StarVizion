@@ -3,6 +3,7 @@
 //! Vizlet Window Panel and Mode-Based Visibility).
 
 use std::fmt;
+use std::ops::RangeInclusive;
 
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -45,6 +46,45 @@ pub struct WindowSettings {
     pub open_at_start: bool,
     /// A thin line around the window's edge, over everything in it (D90).
     pub outline: bool,
+    pub transition: Transition,
+}
+
+/// How the Vizlet goes when it is hidden, and comes back when it is shown again (D113). Its sounds fade over the
+/// same time.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Transition {
+    pub kind: TransitionKind,
+    /// How long it takes each way, within [`Transition::SECONDS`]. Nothing with [`TransitionKind::None`], which
+    /// keeps it for the next kind that is chosen.
+    pub seconds: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TransitionKind {
+    /// It is gone at once.
+    None,
+    Fade,
+    /// It slides out at the left side of its window, and comes in there again.
+    Left,
+    Right,
+    Top,
+    Bottom,
+}
+
+impl Transition {
+    /// How long one can take.
+    pub const SECONDS: RangeInclusive<f64> = 0.1..=5.0;
+}
+
+/// A new Vizlet's: a short fade.
+impl Default for Transition {
+    fn default() -> Transition {
+        Transition {
+            kind: TransitionKind::Fade,
+            seconds: 0.3,
+        }
+    }
 }
 
 /// A window's size. Set in the editor only: Vizlet windows have no resize handles.
@@ -188,6 +228,7 @@ mod tests {
             capture_background: CaptureBackground::Solid(Rgba::BLACK),
             open_at_start: false,
             outline: false,
+            transition: Transition::default(),
         }
     }
 

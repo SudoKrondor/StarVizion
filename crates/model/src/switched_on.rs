@@ -4,6 +4,9 @@
 //! A Vizlet is on because the user turned it on, or because a HoloFrame did. A HoloFrame turned off
 //! turns off only what HoloFrames turned on, and only if no other HoloFrame that is on has it. A Vizlet
 //! taken out of a HoloFrame stays on: OBS and Desktop+ lose a window that closes, and do not find it again.
+//!
+//! On is not shown: a Vizlet that is on can be hidden, which leaves its window where it is, completely transparent.
+//! [`SwitchedOn::hidden`] says which are.
 
 use std::collections::{HashMap, HashSet};
 
@@ -114,6 +117,27 @@ impl SwitchedOn {
     pub fn turn_off_what_nothing_keeps_on(&mut self, library: &Library) {
         let kept = self.kept_on(library);
         self.vizlets.retain(|vizlet| kept.contains(vizlet));
+    }
+
+    /// The Vizlets that are on and hidden while the HoloFrames `hiding` say "hide": those that every HoloFrame that
+    /// is on and has them hides, whoever turned them on. One that is in none is shown.
+    pub fn hidden(&self, library: &Library, hiding: &HashSet<HoloFrameId>) -> HashSet<VizletId> {
+        let (mut hidden, mut shown) = (HashSet::new(), HashSet::new());
+        for id in self.holoframes() {
+            let says = if hiding.contains(&id) {
+                &mut hidden
+            } else {
+                &mut shown
+            };
+            says.extend(
+                library
+                    .holoframe(id)
+                    .into_iter()
+                    .flat_map(HoloFrame::vizlets),
+            );
+        }
+        hidden.retain(|vizlet| self.vizlets.contains(vizlet) && !shown.contains(vizlet));
+        hidden
     }
 
     /// The Vizlets that are the user's, or in a HoloFrame that is on.
@@ -258,5 +282,35 @@ mod tests {
         bench.library.insert_holoframe(bench.racing.clone());
         bench.off(bench.racing.id());
         assert_eq!(bench.on.vizlets(), [second]);
+    }
+
+    #[test]
+    fn a_vizlet_is_hidden_only_while_every_holoframe_that_is_on_and_has_it_hides_it() {
+        let mut bench = Bench::new();
+        let [first, second, third] = bench.vizlets;
+        let (racing, flight) = (bench.racing.id(), bench.flight.id());
+        bench.on.turn_on(first, TurnedOnBy::User);
+        bench.on.turn_holoframe_on(&bench.racing);
+        let hidden = |bench: &Bench, hiding: &[HoloFrameId]| {
+            let hiding = hiding.iter().copied().collect();
+            let hidden = bench.on.hidden(&bench.library, &hiding);
+            bench.vizlets.map(|vizlet| hidden.contains(&vizlet))
+        };
+
+        assert_eq!(hidden(&bench, &[]), [false; 3]);
+        assert_eq!(hidden(&bench, &[flight]), [false; 3], "Flight is off");
+        let by_racing = hidden(&bench, &[racing]);
+        assert_eq!(by_racing, [true, true, false], "the user's too");
+
+        bench.on.turn_holoframe_on(&bench.flight);
+        assert_eq!(hidden(&bench, &[racing]), [true, false, false]);
+        assert_eq!(hidden(&bench, &[racing, flight]), [true; 3]);
+
+        bench.on.turn_off(third);
+        let without_third = hidden(&bench, &[racing, flight]);
+        assert_eq!(without_third, [true, true, false], "it is off");
+        bench.take_out_of_racing(first);
+        assert_eq!(hidden(&bench, &[racing, flight]), [false, true, false]);
+        assert!(bench.on.vizlets().contains(&second));
     }
 }

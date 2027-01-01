@@ -1,4 +1,4 @@
-//! Live evaluation: runs the graph of every shown Vizlet, from Signals through Synapses to the
+//! Live evaluation: runs the graph of every Vizlet that is on, from Signals through Synapses to the
 //! Engrams on its layers, and keeps what its window draws (`docs/signals-and-synapses.md`, When
 //! things run; D22).
 //!
@@ -46,7 +46,7 @@ pub enum Draws {
     Cortex(CortexId),
 }
 
-/// Something in a shown Vizlet that needs fixing.
+/// Something in a Vizlet that is on that needs fixing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Problem {
     pub vizlet: String,
@@ -57,7 +57,7 @@ pub struct Problem {
     pub place: Option<InGraph>,
 }
 
-/// One shown Vizlet, ready to run.
+/// One Vizlet that is on, ready to run.
 #[derive(Debug)]
 struct Program {
     built_from: Sources,
@@ -239,7 +239,7 @@ impl Runtime {
         due
     }
 
-    /// Whether a shown Vizlet needs evaluating every frame: a Synapse ticks, or reads a plugin's
+    /// Whether a Vizlet that is on needs evaluating every frame: a Synapse ticks, or reads a plugin's
     /// item that is changing with time (an age counting, a Showing still on), or a Kinesis's effect
     /// is still bringing a drawing in or moving it.
     pub fn ticks(&self, plugins: Plugins) -> bool {
@@ -280,7 +280,7 @@ impl Runtime {
         self.programs.get(&id).is_some_and(|program| program.hidden)
     }
 
-    /// What a shown Vizlet's window draws, as of the last update.
+    /// What the window of a Vizlet that is on draws, as of the last update.
     pub fn picture(&self, id: VizletId) -> Option<&Picture> {
         self.programs.get(&id)?.picture.as_ref()
     }
@@ -313,7 +313,7 @@ impl Runtime {
         self.step(id, node)?.copy_line(line)
     }
 
-    /// The Engrams a shown Vizlet draws, back to front, as of the last update.
+    /// The Engrams a Vizlet that is on draws, back to front, as of the last update.
     pub fn drawn(&self, id: VizletId) -> impl Iterator<Item = &DrawnEngram> {
         let program = self.programs.get(&id).into_iter();
         program.flat_map(|program| {
@@ -342,7 +342,7 @@ impl Runtime {
         Some(&program.steps[program.step_of(node)?])
     }
 
-    /// What needs fixing in the shown Vizlets, by Vizlet name.
+    /// What needs fixing in the Vizlets that are on, by Vizlet name.
     pub fn problems(&self, library: &Library) -> Vec<Problem> {
         let mut programs: Vec<(&str, VizletId, &Program)> = self
             .programs
@@ -764,6 +764,7 @@ mod tests {
                 capture_background: CaptureBackground::Transparent,
                 open_at_start: false,
                 outline: false,
+                transition: starvizion_model::Transition::default(),
             };
             let mut signals = SignalTable::default();
             signals.apply(InputEvent::DeviceAdded(DeviceInfo {

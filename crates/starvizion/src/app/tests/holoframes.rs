@@ -4,6 +4,7 @@ use starvizion_model::{GraphPosition, HoloFrame, HoloFrameId, HoloFrameNode};
 
 use super::*;
 
+mod hidden;
 mod whole;
 
 const NEW: &str = "+ New HoloFrame (or drop a Vizlet here)";
@@ -106,7 +107,7 @@ impl Bench {
     }
 
     fn on(&self) -> &[VizletId] {
-        self.app.windows.shown()
+        self.app.windows.switched_on()
     }
 
     /// Deletes a Vizlet with its "···" menu, whose question is to name `holoframes`.

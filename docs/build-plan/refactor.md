@@ -368,6 +368,12 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/model/src/backup/opened.rs` | `OpenedBackup::take_holoframe`, `TakenHoloFrame`: one HoloFrame out of a backup, with the Vizlets that are gone | 31c |
 | `crates/starvizion/src/app/whole_holoframes.rs` | `with_whole_holoframe`: saving and exporting once all its Vizlets are loaded; using, importing and putting back a HoloFrame. Its tests are in `app/tests/holoframes/whole.rs` | 31c |
 | `crates/starvizion/src/new_vizlet_place.rs`, `card.rs`, `templates.rs` | `place_together`: where the windows of a group open; up to four pictures on a card; `HOLOFRAMES`: the two templates | 31c |
+| `crates/model/src/switched_on.rs`, `vizlet.rs`, `name.rs` | `SwitchedOn::hidden`: which Vizlets are hidden while HoloFrames say "hide"; `Transition`: None, Fade or Slide, and its seconds; `checked_title`: the rules for a Vizlet's name | 31d |
+| `crates/model/src/database/upgrades/0043__transition.sql` | `windows.transition` and `transition_seconds` | 31d |
+| `crates/starvizion/src/visible.rs`, `vizlet_windows.rs` | `Visible`: how visible a Vizlet is at a moment, from which its window and its sounds each work out their part; `HoloFrameState`, `hide_holoframe`, `try_transition`; the slide, and a window that lets the mouse through while it is hidden | 31d |
+| `crates/starvizion/src/gpu_effects.rs` | `Fading`: leaves only a part of all that was drawn into a window | 31d |
+| `crates/sound/src/speaker.rs`, `crates/starvizion/src/sounds.rs` | `Speaker::play_at`: a sound whose level is asked for while it plays; `Sounds::follow` | 31d |
+| `crates/starvizion/src/window_panel.rs`, `holoframe_cards.rs` | "Showing and hiding" with Try; Hide and Show, and "ON, hidden". The tests are in `app/tests/holoframes/hidden.rs` | 31d |
 
 ## Open questions
 
@@ -415,7 +421,7 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 | 13a | 38 Duplicate a node, then 39a Released and Pressed, then 39b When pressed, then 40a One look for many buttons, then 40b Each button its own place and shape, then 41 One drop zone, and Copies that fold, then 17d Gradient over the Vizlet, then 42a Save to Library in the node's menu, then 43a Triggers, then 43b A trigger only for some Super Chats, then 44a The Audio Engram, then 44b An event plays it, then 42b Copy to another Vizlet | | |
 | 14 | 34a Making a Cortex, then 34b The closed box, then 34c Copying a Cortex | 29 Templates | 37a Making backups, then 37b Putting back |
 | 15 | 35 Cortexes in the Library | 48 No NeuroNodes, then 47 A Synapse with a size and place of its own, then 49 A size that is one, then 50 A chat that shows at once, then 30 New from template, then 45 Turned text and 46 Text direction | 32a The Twitch plugin, then 32b Twitch live, then 32c Twitch Chat and Streaming Chat |
-| 16 | 31a HoloFrames: made, filled, on and off, then 31b The HoloFrame Editor, then 31c HoloFrames in the Library, then 31d Shown and hidden | 36 Export and import | |
+| 16 | 31a HoloFrames: made, filled, on and off, then 31b The HoloFrame Editor, then 31c HoloFrames in the Library, then 31d Hidden while it runs, then 31e Show/hide triggers | 36 Export and import | |
 
 **Only when running a row side by side:**
 
@@ -433,6 +439,15 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-31, slice 31d split into 31d and 31e (Krondor), and 31d built. Krondor decided that a hidden Vizlet is silent, and approved the sources and the other eight picks, all in [D113](../DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them) under "How showing and hiding is built". fmt, clippy and all tests pass, but for those that are ignored, which need a graphics card, the internet or measure. The ones for the graphics card were run and pass.
+  - **To check by hand** (Krondor on Linux, Alan on Windows): **a hidden Vizlet in OBS and Desktop+,** which has to stay there as an empty panel and come back, with a transparent and with a solid background; that a click goes through it to the game while it is hidden, and not once it is shown; each transition, also with glows and blurs and on a slow computer; a long sound that fades out and in; the button and the new rows in every theme. What 31a to 31c list is still to be checked too.
+  - "Done when", by tests with clicks in the whole app: `app/tests/holoframes/hidden.rs`. The rule is tested in `switched_on.rs`, what a window gets and draws in `vizlet_windows.rs`, the sound in `speaker.rs` and `sounds.rs`, and the fade on the graphics card in `gpu_effects.rs`. No test opens a real Vizlet window.
+  - **An older build cannot open this database** (layout 43). `tests/files` is as it was: files of layout 42 still import.
+  - **Templates are number 10,** as their Vizlets have a transition now.
+  - **Renamed:** what was called "shown" in `vizlet_windows.rs` and meant ON is now `is_on`, `switched_on` and `switch`.
+  - **For 31e:** `VizletWindows::hiding` has the HoloFrames the user hides; those that a trigger hides go into the same set given to `SwitchedOn::hidden`. A Vizlet's own trigger comes on top, in `show_and_hide`. What the Hide button does to a HoloFrame that has a trigger is to be settled. YouTube and Twitch have `connected`, an on/off item that lasts, to try a trigger with. A trigger has to be saved with the HoloFrame and the Vizlet, also in the Library, in a file and in a backup. `ModeVisibility` knows only game modes, as does "Mode-Based Visibility" in `ui-layout.md`, while D113 allows any plugin.
+  - **Next is 31e.**
 
 - 2026-12-31, slice 31c built. Krondor approved the sources and eight picks, all in [D113](../DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them) under "How HoloFrames in the Library are built". fmt, clippy and all tests pass, but for those that are ignored, which need a graphics card, the internet or measure.
   - **To check by hand** (Krondor on Linux, Alan on Windows): the new cards in every theme; a HoloFrame exported on one computer and imported on the other; where the windows of the two templates open, also on a small screen. What 31a and 31b list is still to be checked too.
@@ -3759,11 +3774,11 @@ How it works is under "How an event plays it" in [D105](../DECISIONS.md#d105-a-s
 **Done when:** picking a template opens the user's own copy in the editor.
 **Depends on:** 29.
 
-#### 31. HoloFrames: split into 31a to 31d (in 0.5 since 2026-12-26, D84; talked through 2026-12-31, D113)
+#### 31. HoloFrames: split into 31a to 31e (in 0.5 since 2026-12-26, D84; talked through 2026-12-31, D113)
 
 *Krondor and Alan had the talk this slice waited for ([D113](../DECISIONS.md#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them), [its main points](../decisions/HoloFrames-2026-12-31.md)). OFF means there is no window. Shown and hidden are about a Vizlet that is ON.*
 
-*Split by Krondor, 2026-12-31, as too big for one session. "Must keep working" holds for all four parts.*
+*Split by Krondor, 2026-12-31, as too big for one session. "Must keep working" holds for all parts. 31d was split again the same day, into 31d and 31e.*
 
 **Before 31a:** not built (Model 3). The HoloFrames column was there and empty. A Vizlet is ON or OFF only; "When to show" is saved with a Vizlet, but nothing reads it.
 **Produces:**
@@ -3781,8 +3796,8 @@ How it works is under "How an event plays it" in [D105](../DECISIONS.md#d105-a-s
 
 **For the plan of this slice:**
 - **Settle first** the open points in D113 that belong to the part, each with our pick.
-- **No plugin sends a state yet,** so 31d needs a way to try it, such as a Try button **(ours)**. `starvizion-provider-api` is public and is changed only by adding to it.
-- **Window titles:** names that differ only in capitals count as different (`checked_name` in `crates/model/src/name.rs`), and a Vizlet can be called "StarVizion" as the main window is.
+- **No plugin sends a state yet,** so 31e needs a way to try it: YouTube's and Twitch's Connected is such a state **(ours)**. `starvizion-provider-api` is public and is changed only by adding to it.
+- **Window titles:** names that differ only in capitals count as different (`checked_name` in `crates/model/src/name.rs`), and a Vizlet can be called "StarVizion" as the main window is. *Done in 31d.*
 - **Export** needed a file with several Vizlets. *Done in 31c.*
 - **To check by hand:** a hidden Vizlet in OBS and Desktop+ on Windows (Alan), and in OBS on Linux (Krondor).
 
@@ -3794,7 +3809,7 @@ How it works is under "How an event plays it" in [D105](../DECISIONS.md#d105-a-s
 
 ##### 31b. The HoloFrame Editor: **built** 2026-12-31, to be checked by hand
 
-**Produces:** an editor for a HoloFrame, with its Vizlets in it, and "Member of" with the list of HoloFrames in the Vizlet Window tab. No plugin has a game state yet, so there is no trigger to set until 31d.
+**Produces:** an editor for a HoloFrame, with its Vizlets in it, and "Member of" with the list of HoloFrames in the Vizlet Window tab. No plugin has a game state yet, so there is no trigger to set until 31e.
 **Done when:** a double-click on a HoloFrame's card opens its editor, a Vizlet put in or taken out there is so on the card too, and the same in the Vizlet Window tab; each is one Undo.
 **Depends on:** 31a.
 
@@ -3804,12 +3819,18 @@ How it works is under "How an event plays it" in [D105](../DECISIONS.md#d105-a-s
 **Done when:** a template makes the HoloFrame and its Vizlets, and an exported one is the same on another computer.
 **Depends on:** 31a, 29, 36.
 
-##### 31d. Shown and hidden: **next**
+##### 31d. Hidden while it runs: **built** 2026-12-31, to be checked by hand
 
-**Produces:** a Vizlet that is hidden while it runs, its fade or motion, a state from a plugin with a way to try it, and window titles that cannot be the same.
-**Settle first:** points 3 to 5 in D113.
-**Done when:** as in 31, for a state that shows and hides.
+**Produces:** a HoloFrame that is ON can be hidden and shown by hand; a Vizlet that is hidden keeps its window, which is completely transparent and lets the mouse through; its fade or slide, with Try; its sounds fade with it; and window titles that cannot be the same.
+**Done when:** as in 31, for hiding by hand.
 **Depends on:** 31b.
+
+##### 31e. Show/hide triggers: **next**
+
+**Produces:** a lasting state from a plugin that shows and hides: a Vizlet, set under "When to show" in the Vizlet Window tab, or a HoloFrame, set in the HoloFrame Editor, where the plugin's node goes left of the HoloFrame's. It is saved with them, also in the Library, in files and in backups.
+**Settle first:** what the Hide button does to a HoloFrame that has a trigger; how long a state has to last before it counts, so that nothing flickers.
+**Done when:** as in 31, for a state that shows and hides.
+**Depends on:** 31d.
 
 #### 32. Twitch, and combined streaming chat: split in three (in 0.5 since 2026-12-26, D84; round 15)
 

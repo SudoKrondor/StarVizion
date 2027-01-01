@@ -107,6 +107,15 @@ fn paint_picture(ui: &Ui, poster: Rect, picture: &TextureHandle, corners: Corner
         .add(image.with_texture(TextureId::from(picture), whole));
 }
 
+/// What a card says about something that is on or off, and its colour. Hidden is on.
+pub fn state_words(is_on: bool, is_hidden: bool) -> (&'static str, Color32) {
+    match (is_on, is_hidden) {
+        (false, _) => ("OFF", POSTER.off),
+        (true, false) => ("ON", POSTER.on),
+        (true, true) => ("ON, hidden", POSTER.on),
+    }
+}
+
 /// A word in the top left corner of the picture.
 pub fn paint_badge(ui: &Ui, poster: Rect, text: &str, colour: Color32, back: Color32) {
     let font = FontId::proportional(10.0);

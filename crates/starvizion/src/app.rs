@@ -5,7 +5,7 @@
 //! holds in full only the Vizlets that are on or open in the Editor; the others are read when
 //! they are needed (D77).
 //!
-//! It also keeps every shown Vizlet's window up to date. That happens in
+//! It also keeps the window of every Vizlet that is on up to date. That happens in
 //! [`eframe::App::logic`], which runs even while the main window is minimised; a window is
 //! redrawn only when what it shows changed.
 
@@ -134,7 +134,7 @@ pub struct StarVizionApp {
     windows: VizletWindows,
     /// The installed fonts a Text Engram can be drawn in, looked for at start.
     fonts: Arc<SystemFonts>,
-    /// Evaluates the shown Vizlets.
+    /// Evaluates the Vizlets that are on.
     runtime: Runtime,
     /// The sound files of the Vizlets in use, and Listen.
     sounds: Sounds,
@@ -459,7 +459,7 @@ impl StarVizionApp {
             self.gestures.single();
             self.library_changed(vec![Item::Engram(engram)], By::User);
         }
-        let on = self.windows.shown().iter().map(|&id| (id, true));
+        let on = self.windows.switched_on().iter().map(|&id| (id, true));
         let open = self.graph_editor.open_vizlets().map(|id| (id, false));
         let uses: HashSet<sounds::Use> = on
             .chain(open)
@@ -754,7 +754,7 @@ impl StarVizionApp {
         let id = created.id();
         self.library_changed(vec![Item::Vizlet(created)], By::User);
         self.shell.view = View::Editor;
-        self.windows.set_shown(id, true);
+        self.windows.switch(id, true);
     }
 
     /// Where the window of a new Vizlet opens: at the top right of the main monitor, clear of the new ones that are
@@ -767,7 +767,7 @@ impl StarVizionApp {
     fn places_of_new_windows(&self, windows: &[Rect]) -> Vec<WindowPosition> {
         let window = self.main_window_link.upgrade();
         let screen = window.and_then(|window| main_screen::free_area(&window));
-        let shown = self.windows.shown().iter();
+        let shown = self.windows.switched_on().iter();
         let taken = shown.filter_map(|&id| {
             let window = &self.library.vizlet(id)?.window;
             Some(new_vizlet_place::area(window))
@@ -806,7 +806,7 @@ impl StarVizionApp {
             // WHY: before it is off, when the runtime drops what it draws.
             self.take_picture(id);
         }
-        self.windows.set_shown(id, on);
+        self.windows.switch(id, on);
     }
 
     /// Puts what a Vizlet draws now on its card, if it is on.
@@ -819,14 +819,14 @@ impl StarVizionApp {
 
     /// Puts what every Vizlet that is on draws now on its card.
     fn take_pictures(&mut self) {
-        for id in self.windows.shown().to_vec() {
+        for id in self.windows.switched_on().to_vec() {
             self.take_picture(id);
         }
     }
 
     /// Gives each Vizlet that is on and has no picture its first one, once it has drawn.
     fn take_first_pictures(&mut self) {
-        for id in self.windows.shown().to_vec() {
+        for id in self.windows.switched_on().to_vec() {
             if self.card_pictures.is_blank(id) {
                 self.take_picture(id);
             }
@@ -867,7 +867,7 @@ impl StarVizionApp {
         match view.show(ui, library, windows, panel, picture_of) {
             Some(LibraryAction::New) => self.create_vizlet(),
             Some(LibraryAction::Open(id)) => self.open_in_editor(id),
-            Some(LibraryAction::Show(id, on)) => self.switch(id, on),
+            Some(LibraryAction::Switch(id, on)) => self.switch(id, on),
             Some(LibraryAction::Duplicate(id)) => self.duplicate_vizlet(id),
             Some(LibraryAction::Delete(id)) => self.delete_vizlet(id),
             Some(LibraryAction::Rename(id, name)) => self.rename_vizlet(id, name),
@@ -893,12 +893,12 @@ impl StarVizionApp {
         self.vizlet_changed(vizlet, By::User);
     }
 
-    /// Evaluates what changed in the shown Vizlets and hands their windows what to draw. `tick`
+    /// Evaluates what changed in the Vizlets that are on and hands their windows what to draw. `tick`
     /// is true once per frame.
     fn run_vizlets(&mut self, context: &egui::Context, tick: bool) {
         let now = self.started.elapsed().as_secs_f64();
-        let shown = self.windows.shown();
-        for &id in shown {
+        let on = self.windows.switched_on();
+        for &id in on {
             self.runtime.lines_go_by(id, self.windows.lines_go_by(id));
         }
         let streams = self.streams.now();
@@ -909,16 +909,17 @@ impl StarVizionApp {
             plugins,
             tried: None,
         };
-        let evaluated = self
-            .runtime
-            .update(shown, &self.library, readings, now, tick);
+        let evaluated = self.runtime.update(on, &self.library, readings, now, tick);
         let settings = self.settings.settings();
         self.sounds.set_volume(settings.volume, settings.is_muted);
-        self.sounds.play_only_in(shown);
-        for (id, audio) in self.runtime.sounds_due(plugins) {
-            self.sounds.play(id, &audio);
-        }
         let redrawn = self.windows.update(context, &self.library, &self.runtime);
+        let visible = self.windows.visible();
+        self.sounds.follow(visible);
+        for (id, audio) in self.runtime.sounds_due(plugins) {
+            if let Some(&visible) = visible.get(&id) {
+                self.sounds.play(id, visible, &audio);
+            }
+        }
         let evaluated = evaluated + self.graph_editor.take_evaluated();
         self.evaluations.add(evaluated, now);
         self.redraws.add(redrawn, now);
@@ -1081,7 +1082,7 @@ impl StarVizionApp {
     /// The Vizlets loaded: shown in a window or open in a tab. A Vizlet both shown and open
     /// comes twice.
     fn loaded_vizlets(&self) -> impl Iterator<Item = VizletId> + '_ {
-        let shown = self.windows.shown().iter().copied();
+        let shown = self.windows.switched_on().iter().copied();
         shown.chain(self.graph_editor.open_vizlets())
     }
 
@@ -1147,7 +1148,7 @@ impl StarVizionApp {
                     vizlets: self.library_panel.template_vizlets(),
                     picture_of: &mut |shown| pictures.shown(shown, autosave),
                 };
-                let cards = (templates, self.windows.on());
+                let cards = (templates, &self.windows);
                 let made = (self.graph_editor).show(ui, library, signals, names, editor, cards);
                 changed.extend(made);
             }
@@ -1184,6 +1185,10 @@ impl StarVizionApp {
         }
         self.library_changed(changed, By::User);
         self.names_changed(By::User);
+        let to_try = self.graph_editor.take_try_asked();
+        if let Some(vizlet) = to_try.and_then(|id| self.library.vizlet(id)) {
+            self.windows.try_transition(vizlet, Instant::now());
+        }
         for action in self.graph_editor.take_holoframe_actions() {
             self.holoframe_action(action);
         }
@@ -1421,14 +1426,14 @@ impl eframe::App for StarVizionApp {
         self.card_pictures.update(self.autosave.as_ref().ok());
         self.graph_editor.moving_dashes = self.settings.settings().moving_dashes;
         let mut problems = self.runtime.problems(&self.library);
-        let mut in_use: Vec<VizletId> = self.windows.shown().to_vec();
+        let mut in_use: Vec<VizletId> = self.windows.switched_on().to_vec();
         let open = self.graph_editor.open_vizlets();
-        in_use.extend(open.filter(|id| !self.windows.is_shown(*id)));
+        in_use.extend(open.filter(|id| !self.windows.is_on(*id)));
         problems.extend(self.sounds.problems(&self.library, &in_use));
         problems.extend(self.load_problems.values().flatten().cloned());
         problems.extend(self.name_problems.iter().cloned());
         problems.extend(self.backups.problem());
-        let on = self.windows.shown().iter();
+        let on = self.windows.switched_on().iter();
         let on = on.filter_map(|&id| self.library.vizlet(id));
         let unplugged = unplugged::devices_of(on, &self.names, &self.signals);
         let rates = (self.evaluations.rate(), self.redraws.rate());
@@ -1868,7 +1873,7 @@ mod tests {
         /// Makes a Vizlet with "+ New Vizlet" and returns it.
         fn vizlet(&mut self) -> VizletId {
             self.click("+ New Vizlet");
-            self.app.windows.shown().last().copied().unwrap()
+            self.app.windows.switched_on().last().copied().unwrap()
         }
 
         fn rename(&mut self, id: VizletId, name: &str) {
@@ -1984,7 +1989,7 @@ mod tests {
 
         let (new, _) = bench.app.library.vizlet_names().next().unwrap();
         assert_ne!(new, id);
-        assert!(!bench.app.windows.is_shown(new), "off until switched on");
+        assert!(!bench.app.windows.is_on(new), "off until switched on");
         bench.double_click("Gauge");
         bench.until(|app| app.library.vizlet(new).is_some());
         assert_eq!(bench.app.shell.view, View::Editor);
@@ -2198,7 +2203,10 @@ mod tests {
                 .and_then(|tab| tab.vizlet()),
             Some(new)
         );
-        assert!(bench.app.windows.shown().contains(&new), "its window is on");
+        assert!(
+            bench.app.windows.switched_on().contains(&new),
+            "its window is on"
+        );
         let vizlet = bench.app.library.vizlet(new).unwrap();
         assert!(vizlet.window.outline);
         assert!(!vizlet.graph.nodes().is_empty());
@@ -3298,14 +3306,14 @@ mod tests {
         let said = bench.put_back("Put back");
         assert_eq!(said, Ok("\"Gauge 2\" is back, switched off.".to_owned()));
         assert!(bench.has_text("✔ \"Gauge 2\" is back, switched off."));
-        assert!(!bench.app.windows.is_shown(id), "it was on");
+        assert!(!bench.app.windows.is_on(id), "it was on");
         assert_eq!(bench.app.library.whole_vizlet(other), Some(others.clone()));
         bench.click("Close");
 
         bench.app.go(Way::Undo);
         assert!(!bench.app.library.has_vizlet(id));
         bench.app.go(Way::Redo);
-        assert!(!bench.app.windows.is_shown(id));
+        assert!(!bench.app.windows.is_on(id));
         bench.restart();
         assert_eq!(bench.name(id).as_deref(), Some("Gauge 2"));
         assert_eq!(bench.app.library.whole_vizlet(other), Some(others));
@@ -3375,7 +3383,7 @@ mod tests {
         let check = |bench: &Bench| {
             assert_eq!(bench.name(id).as_deref(), Some("Before"));
             assert!(!bench.app.library.has_vizlet(since));
-            assert_eq!(bench.app.windows.shown(), [id], "as it was on then");
+            assert_eq!(bench.app.windows.switched_on(), [id], "as it was on then");
             assert_eq!(bench.app.library.holoframe(racing.id()), Some(&racing));
             assert!(bench.app.windows.on().has_holoframe(racing.id()));
             let open: Vec<VizletId> = bench.app.graph_editor.open_vizlets().collect();
@@ -4458,7 +4466,7 @@ mod tests {
         assert!(bench.has_text("\"Gauge 2\" is with your Vizlets, switched off."));
         let new = bench.app.library_view.selected(&bench.app.library).unwrap();
         assert_eq!(bench.name(new).as_deref(), Some("Gauge 2"));
-        assert!(new != id && !bench.app.windows.is_shown(new));
+        assert!(new != id && !bench.app.windows.is_on(new));
         let path = bench.app.database_path.clone();
         bench.until(|_| {
             Database::open(&path)
@@ -5382,7 +5390,7 @@ mod tests {
         bench.until(|app| !app.library.has_vizlet(id));
         bench.app.go(Way::Undo);
         assert_eq!(bench.app.library.whole_vizlet(id), Some(whole.clone()));
-        assert!(!bench.app.windows.is_shown(id), "it was off");
+        assert!(!bench.app.windows.is_on(id), "it was off");
 
         bench.app.go(Way::Redo);
         assert!(!bench.app.library.has_vizlet(id));
@@ -5645,9 +5653,9 @@ mod tests {
         bench.app.gestures.single();
         bench.app.delete_vizlet(id);
         bench.frame(Vec::new());
-        assert!(!bench.app.windows.is_shown(id));
+        assert!(!bench.app.windows.is_on(id));
         bench.undo();
-        assert!(bench.app.windows.is_shown(id));
+        assert!(bench.app.windows.is_on(id));
 
         bench.undo();
         assert_eq!(bench.name(id), None);

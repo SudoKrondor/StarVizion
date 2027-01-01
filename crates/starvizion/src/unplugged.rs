@@ -84,6 +84,7 @@ mod tests {
             capture_background: CaptureBackground::Transparent,
             open_at_start: false,
             outline: false,
+            transition: starvizion_model::Transition::default(),
         };
         let mut vizlet = Vizlet::new(name, "", window);
         for device in devices {

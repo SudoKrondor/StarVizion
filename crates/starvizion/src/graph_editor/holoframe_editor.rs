@@ -14,9 +14,7 @@ use eframe::egui::{
 };
 use egui_snarl::ui::{BackgroundPattern, PinInfo, SnarlPin, SnarlStyle, SnarlViewer, SnarlWidget};
 use egui_snarl::{InPin, NodeId as SnarlId, OutPin, Snarl};
-use starvizion_model::{
-    GraphPosition, HoloFrame, HoloFrameId, HoloFrameNode, Library, SwitchedOn, VizletId,
-};
+use starvizion_model::{GraphPosition, HoloFrame, HoloFrameId, HoloFrameNode, Library, VizletId};
 
 use super::graph_place::{self, GraphView, Place};
 use super::selection::Click;
@@ -26,6 +24,7 @@ use crate::graph_view::Tint;
 use crate::holoframe_cards::{self, DraggedVizlet, HoloFrameAction};
 use crate::pieces::{self, CLOSE_SIZE};
 use crate::theme;
+use crate::vizlet_windows::{HoloFrameState, VizletWindows};
 
 /// The title bar of the HoloFrame's node (`docs/mockups/StarVizion_Mockup_v2_Graph.html`), dark in every theme as
 /// those of the other nodes are.
@@ -89,7 +88,7 @@ impl HoloFrameEditor {
         &mut self,
         ui: &mut Ui,
         holoframe: &HoloFrame,
-        (library, on): (&Library, &SwitchedOn),
+        (library, windows): (&Library, &VizletWindows),
         picture_of: &mut PictureOf<'_>,
         focus: bool,
     ) -> Done {
@@ -106,7 +105,7 @@ impl HoloFrameEditor {
         let mut viewer = Viewer {
             holoframe,
             library,
-            is_on: on.has_holoframe(holoframe.id()),
+            state: windows.holoframe(holoframe.id()),
             picture_of,
             view: &mut self.view,
             area,
@@ -228,7 +227,7 @@ impl HoloFrameEditor {
 struct Viewer<'a, 'p> {
     holoframe: &'a HoloFrame,
     library: &'a Library,
-    is_on: bool,
+    state: HoloFrameState,
     picture_of: &'a mut PictureOf<'p>,
     view: &'a mut GraphView,
     /// Where the graph is, on screen.
@@ -302,15 +301,10 @@ impl Viewer<'_, '_> {
         }
     }
 
-    /// ON or OFF with its button, and how many Vizlets are in it.
+    /// ON or OFF with its button, Hide or Show, and how many Vizlets are in it.
     fn own_body(&mut self, ui: &mut Ui) {
-        let size = vec2(holoframe_cards::SWITCH, holoframe_cards::HEADER);
-        let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-        let id = self.holoframe.id();
-        if holoframe_cards::switch_button(ui, rect, id, self.is_on) {
-            let switch = HoloFrameAction::Switch(id, !self.is_on);
-            self.done.actions.push(switch);
-        }
+        let asked = holoframe_cards::switches(ui, self.holoframe.id(), self.state);
+        self.done.actions.extend(asked);
         ui.weak(match self.holoframe.vizlets().len() {
             0 => "Drag Vizlets here".to_owned(),
             1 => "1 Vizlet".to_owned(),

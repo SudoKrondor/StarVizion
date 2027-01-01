@@ -1,12 +1,16 @@
-//! Every shown Vizlet's window (D18, D32, D47): one window per Vizlet, frameless, transparent,
+//! The window of every Vizlet that is on (D18, D32, D47): one window per Vizlet, frameless, transparent,
 //! without OS resize handles, at its saved size and position, always on top and click-through as
 //! its settings say (`docs/vizlet-and-node-system.md`, The Vizlet). Left-drag moves it unless it
 //! is locked; right-click gives Edit, Lock/Unlock and Close (`docs/ui-layout.md`, Live Vizlet
 //! Context Menu). A window redraws only when what it shows changed.
 //!
-//! Which Vizlets are shown, and who turned each on, the user or a HoloFrame, is saved in the database,
+//! Which Vizlets are on, and who turned each on, the user or a HoloFrame, is saved in the database,
 //! apart from the Vizlets (D77, D113). A Vizlet set
 //! to open when StarVizion starts is switched on at start as well (D49, `storage.rs`).
+//!
+//! A Vizlet that is on is shown or hidden (D113). Hidden, its window stays where it is, empty and completely
+//! transparent, and lets the mouse through, so OBS and Desktop+ keep it. It goes and comes back as its
+//! [`Transition`] says, by its own window's clock (`visible.rs`).
 //!
 //! The windows are not eframe's (D47): `own_window.rs` draws them on StarVizion's own event loop
 //! and timer. This module decides which windows there are and what each draws: the main window
@@ -14,25 +18,27 @@
 //! did there.
 
 use std::cell::Cell;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
     self, Color32, PointerButton, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2, ViewportBuilder,
-    ViewportCommand, ViewportId, WindowLevel,
+    ViewportCommand, ViewportId, WindowLevel, emath::TSTransform,
 };
 
 use crate::own_window::{OwnWindowsLink, Wanted};
 use starvizion_model::{
-    BlendMode, Library, SwitchedOn, TurnedOnBy, Vizlet, VizletId, WindowPosition,
+    BlendMode, HoloFrameId, Library, SwitchedOn, Transition, TransitionKind, TurnedOnBy, Vizlet,
+    VizletId, WindowPosition,
 };
 use starvizion_render::{Cut, Face, Layer, Part, TextFont};
 
 use crate::fonts::{self, SystemFonts};
 use crate::gpu_effects::{self, Mark};
 use crate::runtime::Runtime;
+use crate::visible::Visible;
 use crate::vizlet_picture::{Picture, SoftEffects};
 
 /// What the pilot did in a Vizlet's window, for the main window to carry out.
@@ -48,11 +54,28 @@ pub enum WindowAction {
     Moved(WindowPosition),
 }
 
+/// What a HoloFrame is. Hidden, it is on: its Vizlets keep their windows, and those that no other HoloFrame shows are
+/// completely transparent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HoloFrameState {
+    Off,
+    Shown,
+    Hidden,
+}
+
 pub struct VizletWindows {
     /// The Vizlets and HoloFrames switched on.
     on: SwitchedOn,
     /// `on` changed since it was last handed over to be saved.
     on_changed: bool,
+    /// The HoloFrames the user hides, all of them on. Not saved: one is shown when it is turned on.
+    hiding: HashSet<HoloFrameId>,
+    /// The Vizlets that are on and hidden, as of the last update.
+    hidden: HashSet<VizletId>,
+    /// Those that Try hides if they are shown, and shows if they are hidden, and until when.
+    trying: HashMap<VizletId, Instant>,
+    /// How visible each Vizlet that is on and loaded is.
+    visible: HashMap<VizletId, Visible>,
     open: HashMap<VizletId, OpenWindow>,
     /// The windows `own_window.rs` should have open, and what each draws.
     own: OwnWindowsLink,
@@ -73,13 +96,18 @@ struct OpenWindow {
     shared: Arc<Shared>,
 }
 
-/// What a window draws, and whether it may be dragged.
+/// How long Try leaves a Vizlet hidden, once it is, before it shows it again.
+const TRY_STAYS: Duration = Duration::from_millis(700);
+
+/// What a window draws, how visible, and whether it may be dragged.
 #[derive(Debug, Clone, PartialEq)]
 struct Frame {
     picture: Picture,
     /// A line around the window's edge, over the picture (D90).
     outline: bool,
     locked: bool,
+    visible: Visible,
+    transition: TransitionKind,
 }
 
 /// What a window and the main window share. Neither holds a lock while drawing.
@@ -176,6 +204,10 @@ impl VizletWindows {
         VizletWindows {
             on: SwitchedOn::default(),
             on_changed: false,
+            hiding: HashSet::new(),
+            hidden: HashSet::new(),
+            trying: HashMap::new(),
+            visible: HashMap::new(),
             open: HashMap::new(),
             own,
             fonts,
@@ -187,12 +219,12 @@ impl VizletWindows {
         self.on = on;
     }
 
-    pub fn is_shown(&self, id: VizletId) -> bool {
+    pub fn is_on(&self, id: VizletId) -> bool {
         self.on.vizlets().contains(&id)
     }
 
     /// The Vizlets switched on.
-    pub fn shown(&self) -> &[VizletId] {
+    pub fn switched_on(&self) -> &[VizletId] {
         self.on.vizlets()
     }
 
@@ -207,12 +239,12 @@ impl VizletWindows {
     }
 
     /// Switches a Vizlet's window on or off for the user.
-    pub fn set_shown(&mut self, id: VizletId, shown: bool) {
-        self.change_on(|on| {
-            if shown {
-                on.turn_on(id, TurnedOnBy::User);
+    pub fn switch(&mut self, id: VizletId, on: bool) {
+        self.change_on(|now_on| {
+            if on {
+                now_on.turn_on(id, TurnedOnBy::User);
             } else {
-                on.turn_off(id);
+                now_on.turn_off(id);
             }
         });
     }
@@ -222,18 +254,73 @@ impl VizletWindows {
         let before = self.on.clone();
         change(&mut self.on);
         self.on_changed |= self.on != before;
+        self.hiding.retain(|&id| self.on.has_holoframe(id));
     }
 
-    /// Hands each shown window what it should draw now, and asks it to redraw only if that
+    /// Hides or shows a HoloFrame that is on.
+    pub fn hide_holoframe(&mut self, id: HoloFrameId, hide: bool) {
+        if hide && self.on.has_holoframe(id) {
+            self.hiding.insert(id);
+        } else {
+            self.hiding.remove(&id);
+        }
+    }
+
+    pub fn holoframe(&self, id: HoloFrameId) -> HoloFrameState {
+        match (self.on.has_holoframe(id), self.hiding.contains(&id)) {
+            (false, _) => HoloFrameState::Off,
+            (true, false) => HoloFrameState::Shown,
+            (true, true) => HoloFrameState::Hidden,
+        }
+    }
+
+    /// Whether a Vizlet is on and hidden. Trying its transition does not count.
+    pub fn is_hidden(&self, id: VizletId) -> bool {
+        self.hidden.contains(&id)
+    }
+
+    /// Hides a Vizlet that is shown and shows it again, or the other way round, for the user to see how it goes.
+    pub fn try_transition(&mut self, vizlet: &Vizlet, now: Instant) {
+        let until = now + time_of(&vizlet.window.transition) + TRY_STAYS;
+        self.trying.insert(vizlet.id(), until);
+    }
+
+    /// How visible each Vizlet that is on and loaded is, as of the last update.
+    pub fn visible(&self) -> &HashMap<VizletId, Visible> {
+        &self.visible
+    }
+
+    /// Works out which Vizlets are hidden, and has those that no longer are, or now are, go there.
+    fn show_and_hide(&mut self, context: &egui::Context, library: &Library, now: Instant) {
+        self.hidden = self.on.hidden(library, &self.hiding);
+        let on = self.on.vizlets();
+        self.trying
+            .retain(|id, until| *until > now && on.contains(id));
+        if let Some(&next) = self.trying.values().min() {
+            context.request_repaint_after(next - now);
+        }
+        (self.visible).retain(|id, _| on.contains(id) && library.vizlet(*id).is_some());
+        for &id in on {
+            let Some(vizlet) = library.vizlet(id) else {
+                continue;
+            };
+            let is_shown = self.hidden.contains(&id) == self.trying.contains_key(&id);
+            // WHY: a window that opens is there, or is hidden, from the start.
+            let visible = (self.visible.entry(id)).or_insert(Visible::at_once(is_shown, now));
+            visible.turn(is_shown, time_of(&vizlet.window.transition), now);
+        }
+    }
+
+    /// Hands each window what it should draw now, and asks it to redraw only if that
     /// changed. Windows of Vizlets switched off or gone are forgotten. Returns how many windows
     /// were asked to redraw.
     pub fn update(&mut self, context: &egui::Context, library: &Library, runtime: &Runtime) -> u32 {
+        let now = Instant::now();
+        self.show_and_hide(context, library, now);
         let mut redrawn = 0;
-        let shown = self.on.vizlets();
-        self.open
-            .retain(|id, _| shown.contains(id) && library.vizlet(*id).is_some());
+        self.open.retain(|id, _| self.visible.contains_key(id));
         let mut own = HashMap::new();
-        for &id in shown {
+        for (&id, &visible) in &self.visible {
             let (Some(vizlet), Some(picture)) = (library.vizlet(id), runtime.picture(id)) else {
                 continue;
             };
@@ -249,27 +336,12 @@ impl VizletWindows {
             own.insert(
                 id,
                 Wanted {
-                    builder: builder(vizlet, window.placed_at),
+                    builder: builder(vizlet, window.placed_at, visible),
                     shared: Arc::clone(&window.shared),
                     capture: vizlet.window.capture_window,
                 },
             );
-            let (outline, locked) = (vizlet.window.outline, vizlet.window.locked);
-            let same = |frame: &Frame| {
-                frame.picture == *picture && frame.outline == outline && frame.locked == locked
-            };
-            if window.published.as_ref().is_some_and(same) {
-                continue;
-            }
-            let frame = Frame {
-                picture: picture.clone(),
-                outline,
-                locked,
-            };
-            *lock(&window.shared.frame) = Some(frame.clone());
-            window.published = Some(frame);
-            window.shared.changed.store(true, Ordering::Release);
-            redrawn += 1;
+            redrawn += u32::from(window.publish(vizlet, picture, visible, now));
         }
         *lock(&self.own) = own;
         redrawn
@@ -303,6 +375,41 @@ impl VizletWindows {
 }
 
 impl OpenWindow {
+    /// Hands the window what it should draw now, if that is something new. Returns whether it is.
+    fn publish(
+        &mut self,
+        vizlet: &Vizlet,
+        picture: &Picture,
+        visible: Visible,
+        now: Instant,
+    ) -> bool {
+        let (outline, locked) = (vizlet.window.outline, vizlet.window.locked);
+        let transition = vizlet.window.transition.kind;
+        let same = |frame: &Frame| {
+            // WHY: a hidden window shows nothing, so nothing is new to it until it is shown.
+            frame.visible == visible
+                && (visible.is_gone(now)
+                    || (frame.picture == *picture
+                        && frame.outline == outline
+                        && frame.locked == locked
+                        && frame.transition == transition))
+        };
+        if self.published.as_ref().is_some_and(same) {
+            return false;
+        }
+        let frame = Frame {
+            picture: picture.clone(),
+            outline,
+            locked,
+            visible,
+            transition,
+        };
+        *lock(&self.shared.frame) = Some(frame.clone());
+        self.published = Some(frame);
+        self.shared.changed.store(true, Ordering::Release);
+        true
+    }
+
     /// The Vizlet's saved position is `saved`: if the window did not move there itself, it was
     /// typed in, and the window is moved there.
     fn follow(&mut self, saved: Pos2) {
@@ -318,8 +425,17 @@ fn position(vizlet: &Vizlet) -> Pos2 {
     Pos2::new(position.x, position.y)
 }
 
-/// The window as the pilot set it up, which `own_window.rs` opens and keeps it as.
-fn builder(vizlet: &Vizlet, opened_at: Pos2) -> ViewportBuilder {
+/// How long the whole way from shown to hidden takes, and back.
+fn time_of(transition: &Transition) -> Duration {
+    match transition.kind {
+        TransitionKind::None => Duration::ZERO,
+        _ => Duration::from_secs_f64(transition.seconds),
+    }
+}
+
+/// The window as the pilot set it up, which `own_window.rs` opens and keeps it as. Hidden, it lets the mouse
+/// through, whatever its own setting.
+fn builder(vizlet: &Vizlet, opened_at: Pos2, visible: Visible) -> ViewportBuilder {
     let window = &vizlet.window;
     let level = if window.always_on_top {
         WindowLevel::AlwaysOnTop
@@ -333,18 +449,65 @@ fn builder(vizlet: &Vizlet, opened_at: Pos2) -> ViewportBuilder {
         .with_transparent(true)
         .with_resizable(false)
         .with_window_level(level)
-        .with_mouse_passthrough(window.click_through)
+        .with_mouse_passthrough(window.click_through || !visible.is_shown())
         .with_position(opened_at)
         .with_inner_size(Vec2::new(window.size.width(), window.size.height()))
 }
 
-/// The window's own pass: report what the pilot did, then draw.
-pub(crate) fn draw(ui: &mut Ui, shared: &Shared) {
+/// The window's own pass: report what the pilot did, then draw. Returns how much of what it draws is to be left, 0
+/// to 1: less than all while the Vizlet fades.
+pub(crate) fn draw(ui: &mut Ui, shared: &Shared) -> f32 {
     report_position(ui, shared);
     let Some(frame) = lock(&shared.frame).clone() else {
-        return;
+        return 1.0;
     };
+    let now = Instant::now();
+    let level = frame.visible.level(now);
+    if frame.visible.is_on_the_way(now) {
+        ui.ctx().request_repaint();
+    }
+    if level <= 0.0 {
+        shared.report_lines(false);
+        return 1.0;
+    }
     let whole_window = ui.max_rect();
+    let offset = slid(frame.transition, level, whole_window.size()) * ui.pixels_per_point();
+    // WHY: whole pixels, so letters and thin lines stay as sharp as they are at rest.
+    let offset = offset.round() / ui.pixels_per_point();
+    let lines_go_by = if offset == Vec2::ZERO {
+        paint_frame(ui, shared, whole_window, &frame)
+    } else {
+        let slide = TSTransform::from_translation(offset);
+        let slid = |ui: &mut Ui| paint_frame(ui, shared, whole_window, &frame);
+        ui.with_visual_transform(slide, slid).inner
+    };
+    shared.report_lines(lines_go_by);
+    if frame.visible.is_shown() {
+        interact(ui, shared, whole_window, frame.locked);
+    }
+    match frame.transition {
+        TransitionKind::Fade => level,
+        _ => 1.0,
+    }
+}
+
+/// How far everything in a window of `size` is from its place while it is `level` visible: at 0 just outside of the
+/// side it slides to.
+fn slid(transition: TransitionKind, level: f32, size: Vec2) -> Vec2 {
+    let side = match transition {
+        TransitionKind::None | TransitionKind::Fade => return Vec2::ZERO,
+        TransitionKind::Left => Vec2::LEFT,
+        TransitionKind::Right => Vec2::RIGHT,
+        TransitionKind::Top => Vec2::UP,
+        TransitionKind::Bottom => Vec2::DOWN,
+    };
+    // WHY: it starts and stops gently.
+    let there = level * level * (3.0 - 2.0 * level);
+    side * size * (1.0 - there)
+}
+
+/// Paints all of a window: the background, the picture and the outline. Returns whether a line of text goes by.
+fn paint_frame(ui: &Ui, shared: &Shared, whole_window: Rect, frame: &Frame) -> bool {
     let painter = ui.painter();
     painter.rect_filled(whole_window, 0.0, frame.picture.background);
     let context = ui.ctx();
@@ -356,16 +519,20 @@ pub(crate) fn draw(ui: &mut Ui, shared: &Shared) {
     if frame.outline {
         paint_outline(painter, whole_window);
     }
-    shared.report_lines(lines_go_by);
+    lines_go_by
+}
+
+/// Lets the pilot drag the window, and gives it its menu.
+fn interact(ui: &Ui, shared: &Shared, whole_window: Rect, locked: bool) {
     let response = ui.interact(
         whole_window,
         ui.scope_id().with("window"),
         Sense::click_and_drag(),
     );
-    if !frame.locked && response.drag_started_by(PointerButton::Primary) {
+    if !locked && response.drag_started_by(PointerButton::Primary) {
         ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
     }
-    response.context_menu(|ui| menu(ui, shared, frame.locked));
+    response.context_menu(|ui| menu(ui, shared, locked));
 }
 
 /// Paints the line around the window's edge, wholly inside it: a dark one and a light one inside
@@ -552,9 +719,13 @@ mod tests {
                 picture,
                 outline: false,
                 locked: false,
+                visible: Visible::at_once(true, Instant::now()),
+                transition: TransitionKind::Fade,
             });
             let context = egui::Context::default();
-            let mut output = context.run_ui(egui::RawInput::default(), |ui| draw(ui, &shared));
+            let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+                draw(ui, &shared);
+            });
             output.textures_delta.clear();
             let primitives = context.tessellate(output.shapes, 1.0);
             gpu_effects::split(&primitives).map(|runs| {
@@ -591,6 +762,7 @@ mod tests {
             capture_background: starvizion_model::CaptureBackground::Transparent,
             open_at_start: false,
             outline: false,
+            transition: starvizion_model::Transition::default(),
         }
     }
 
@@ -606,6 +778,8 @@ mod tests {
             },
             outline,
             locked: false,
+            visible: Visible::at_once(true, Instant::now()),
+            transition: TransitionKind::Fade,
         });
         let context = egui::Context::default();
         context.set_pixels_per_point(scale);
@@ -616,7 +790,9 @@ mod tests {
         };
         // WHY: a new scale counts from the next frame on.
         context.run_ui(input(), |_| {}).textures_delta.clear();
-        let mut output = context.run_ui(input(), |ui| draw(ui, &shared));
+        let mut output = context.run_ui(input(), |ui| {
+            draw(ui, &shared);
+        });
         output.textures_delta.clear();
         let shapes = output.shapes.into_iter().map(|clipped| clipped.shape);
         shapes
@@ -656,7 +832,7 @@ mod tests {
         let id = vizlet.id();
         library.insert_vizlet(vizlet.clone());
         let mut windows = VizletWindows::new(OwnWindowsLink::default(), SystemFonts::none());
-        windows.set_shown(id, true);
+        windows.switch(id, true);
         let mut runtime = Runtime::default();
         let signals = crate::signal_table::SignalTable::default();
         let context = egui::Context::default();
@@ -676,6 +852,244 @@ mod tests {
         library.insert_vizlet(vizlet);
 
         assert_eq!((redrawn(&library), redrawn(&library)), (1, 0));
+    }
+
+    /// "Racing", which is on, with one Vizlet that is loaded and has run.
+    struct Racing {
+        library: Library,
+        runtime: Runtime,
+        windows: VizletWindows,
+        holoframe: HoloFrameId,
+        vizlet: Vizlet,
+        context: egui::Context,
+    }
+
+    impl Racing {
+        fn new(transition: Transition) -> Racing {
+            let mut vizlet = Vizlet::new("Throttle", "", window());
+            vizlet.window.transition = transition;
+            let mut racing = starvizion_model::HoloFrame::new("Racing");
+            racing.put_in(vizlet.id());
+            let mut library = Library::default();
+            library.insert_vizlet(vizlet.clone());
+            library.insert_holoframe(racing.clone());
+            let mut windows = VizletWindows::new(OwnWindowsLink::default(), SystemFonts::none());
+            windows.change_on(|on| on.turn_holoframe_on(&racing));
+            let mut bench = Racing {
+                library,
+                runtime: Runtime::default(),
+                windows,
+                holoframe: racing.id(),
+                vizlet,
+                context: egui::Context::default(),
+            };
+            bench.run();
+            bench
+        }
+
+        /// Changes the Vizlet.
+        fn change(&mut self, change: impl FnOnce(&mut Vizlet)) {
+            change(&mut self.vizlet);
+            self.library.insert_vizlet(self.vizlet.clone());
+            self.runtime.library_changed();
+        }
+
+        /// Returns how many windows were asked to redraw.
+        fn run(&mut self) -> u32 {
+            let signals = crate::signal_table::SignalTable::default();
+            let readings = crate::synapse_step::Readings {
+                signals: &signals,
+                plugins: crate::plugins::Plugins::new(&[]),
+                tried: None,
+            };
+            let on = [self.vizlet.id()];
+            (self.runtime).update(&on, &self.library, readings, 0.0, true);
+            (self.windows).update(&self.context, &self.library, &self.runtime)
+        }
+
+        fn hide(&mut self, hide: bool) -> u32 {
+            self.windows.hide_holoframe(self.holoframe, hide);
+            self.run()
+        }
+
+        fn visible(&self) -> Visible {
+            self.windows.visible()[&self.vizlet.id()]
+        }
+
+        fn lets_the_mouse_through(&self) -> bool {
+            let own = lock(&self.windows.own);
+            own[&self.vizlet.id()].builder.mouse_passthrough == Some(true)
+        }
+    }
+
+    const AT_ONCE: Transition = Transition {
+        kind: TransitionKind::None,
+        seconds: 5.0,
+    };
+
+    #[test]
+    fn a_hidden_vizlet_keeps_its_window_which_lets_the_mouse_through_and_draws_no_more() {
+        let mut bench = Racing::new(AT_ONCE);
+        assert!(!bench.lets_the_mouse_through());
+        let size = |bench: &Racing| {
+            let own = lock(&bench.windows.own);
+            let builder = &own[&bench.vizlet.id()].builder;
+            (builder.position, builder.inner_size, builder.title.clone())
+        };
+        let before = size(&bench);
+
+        assert_eq!(bench.hide(true), 1, "to be emptied");
+        assert!(bench.visible().is_gone(Instant::now()) && bench.lets_the_mouse_through());
+        assert!(bench.windows.is_on(bench.vizlet.id()));
+        assert!(bench.windows.is_hidden(bench.vizlet.id()));
+        assert_eq!(size(&bench), before);
+        bench.change(|vizlet| vizlet.window.outline = true);
+        assert_eq!(bench.run(), 0);
+
+        assert_eq!(bench.hide(false), 1);
+        assert!(!bench.lets_the_mouse_through());
+        let shared = &bench.windows.open[&bench.vizlet.id()].shared;
+        let frame = lock(&shared.frame).clone().unwrap();
+        assert!(frame.outline, "it shows what changed meanwhile");
+        assert_eq!(bench.run(), 0);
+    }
+
+    #[test]
+    fn hiding_a_holoframe_is_not_saved_and_ends_when_it_is_turned_off() {
+        let mut bench = Racing::new(AT_ONCE);
+        bench.windows.take_on_changed();
+        bench.hide(true);
+        let state = |bench: &Racing| bench.windows.holoframe(bench.holoframe);
+        assert_eq!(state(&bench), HoloFrameState::Hidden);
+        assert_eq!(bench.windows.take_on_changed(), None);
+
+        let racing = bench.library.holoframe(bench.holoframe).unwrap().clone();
+        let library = &bench.library;
+        (bench.windows).change_on(|on| on.turn_holoframe_off(racing.id(), library));
+        assert_eq!(state(&bench), HoloFrameState::Off);
+        bench.hide(true);
+        assert_eq!(
+            state(&bench),
+            HoloFrameState::Off,
+            "there is nothing to hide"
+        );
+        bench.windows.change_on(|on| on.turn_holoframe_on(&racing));
+        bench.run();
+        assert_eq!(state(&bench), HoloFrameState::Shown);
+        assert!(!bench.windows.is_hidden(bench.vizlet.id()));
+    }
+
+    #[test]
+    fn a_vizlet_goes_in_its_own_time_and_one_turned_on_while_hidden_is_not_seen_at_all() {
+        let long = Transition {
+            kind: TransitionKind::Fade,
+            seconds: 5.0,
+        };
+        let mut bench = Racing::new(long);
+        assert_eq!(bench.visible().level(Instant::now()), 1.0, "it opens there");
+        bench.hide(true);
+        let now = Instant::now();
+        let halfway = bench.visible().level(now + Duration::from_millis(2500));
+        assert!(bench.visible().is_on_the_way(now));
+        assert!((halfway - 0.5).abs() < 0.1, "{halfway}");
+        assert!(bench.lets_the_mouse_through(), "from the start");
+
+        let id = bench.vizlet.id();
+        bench.windows.switch(id, false);
+        bench.run();
+        assert!(bench.windows.visible().is_empty());
+        bench.windows.switch(id, true);
+        bench.run();
+        assert!(bench.visible().is_gone(Instant::now()));
+    }
+
+    #[test]
+    fn try_hides_a_shown_vizlet_and_shows_a_hidden_one_and_both_come_back() {
+        for hidden in [false, true] {
+            let mut bench = Racing::new(AT_ONCE);
+            bench.hide(hidden);
+            let long_ago = Instant::now().checked_sub(TRY_STAYS).unwrap();
+            let vizlet = bench.vizlet.clone();
+
+            bench.windows.try_transition(&vizlet, Instant::now());
+            bench.run();
+            assert_eq!(bench.visible().is_shown(), hidden);
+            assert_eq!(
+                bench.windows.is_hidden(vizlet.id()),
+                hidden,
+                "not its state"
+            );
+
+            bench.windows.try_transition(&vizlet, long_ago);
+            bench.run();
+            assert_eq!(bench.visible().is_shown(), !hidden);
+        }
+    }
+
+    /// What a window of 300 × 100 with a background and an outline draws when it has been going for `gone` of a
+    /// second, and how much of it is left.
+    fn drawn_while_going(transition: TransitionKind, gone: f32) -> (Vec<Rect>, f32) {
+        let start = Instant::now()
+            .checked_sub(Duration::from_secs_f32(gone))
+            .unwrap();
+        let mut visible = Visible::at_once(true, start);
+        visible.turn(false, Duration::from_secs(1), start);
+        let shared = Shared::default();
+        *lock(&shared.frame) = Some(Frame {
+            picture: Picture {
+                layers: Vec::new(),
+                background: Color32::GREEN,
+                effects: Vec::new(),
+                soft: Vec::new(),
+            },
+            outline: true,
+            locked: false,
+            visible,
+            transition,
+        });
+        let context = egui::Context::default();
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(300.0, 100.0))),
+            ..Default::default()
+        };
+        let mut left = 0.0;
+        let mut output = context.run_ui(input, |ui| left = draw(ui, &shared));
+        output.textures_delta.clear();
+        let shapes = output.shapes.into_iter().map(|clipped| clipped.shape);
+        let rects = shapes.filter_map(|shape| match shape {
+            egui::Shape::Rect(rect) => Some(rect.rect),
+            _ => None,
+        });
+        (rects.collect(), left)
+    }
+
+    #[test]
+    fn a_window_fades_or_slides_out_with_its_background_and_outline_and_is_empty_at_the_end() {
+        let (rects, left) = drawn_while_going(TransitionKind::Fade, 0.5);
+        assert_eq!(rects.len(), 3, "the background and two lines");
+        assert_eq!(rects[0].min, Pos2::ZERO);
+        assert!((0.2..=0.5).contains(&left), "{left}");
+
+        for (side, x, y) in [
+            (TransitionKind::Left, -1.0, 0.0),
+            (TransitionKind::Right, 1.0, 0.0),
+            (TransitionKind::Top, 0.0, -1.0),
+            (TransitionKind::Bottom, 0.0, 1.0),
+        ] {
+            let (rects, left) = drawn_while_going(side, 0.5);
+            assert_eq!((rects.len(), left), (3, 1.0));
+            let at = rects[0].min.to_vec2() / Vec2::new(300.0, 100.0);
+            let out = at.dot(Vec2::new(x, y));
+            assert!((0.45..0.9).contains(&out), "{side:?}: {at:?}");
+            assert_eq!(at, Vec2::new(x, y).abs() * at, "only that way");
+        }
+        for kind in [
+            TransitionKind::None,
+            TransitionKind::Fade,
+            TransitionKind::Top,
+        ] {
+            assert_eq!(drawn_while_going(kind, 1.0).0, [], "{kind:?}");
+        }
     }
 
     fn open_window() -> OpenWindow {
@@ -751,7 +1165,7 @@ mod tests {
         let mut vizlet = Vizlet::new("Stick", "", window());
         vizlet.name = "Left Stick".to_owned();
 
-        let title = builder(&vizlet, Pos2::ZERO).title;
+        let title = builder(&vizlet, Pos2::ZERO, Visible::at_once(true, Instant::now())).title;
 
         assert_eq!(title.as_deref(), Some("Left Stick"));
     }

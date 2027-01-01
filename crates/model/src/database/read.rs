@@ -23,9 +23,9 @@ use crate::{
     Kinesis, KinesisId, Length, Library, Line, Local, Look, ModeVisibility, Node, NodeKind, Part,
     PartCounts, Path, PluginNode, Point, Port, Rgba, RowInput, Saved, SavedCortex, SavedKind,
     SavedPlugin, SavedSummary, Setting, SettingValue, Shape, SignalKind, SignalNaming, Size,
-    SizeLock, Slots, SoundFile, SwitchedOn, Synapse, SynapseId, TemplateSummary, Text, TurnedOnBy,
-    ValueInput, Vizlet, VizletId, VizletSummary, WholeCortex, WholeHoloFrame, WholeVizlet,
-    WindowPosition, WindowSettings, WindowSize, Wire,
+    SizeLock, Slots, SoundFile, SwitchedOn, Synapse, SynapseId, TemplateSummary, Text, Transition,
+    TurnedOnBy, ValueInput, Vizlet, VizletId, VizletSummary, WholeCortex, WholeHoloFrame,
+    WholeVizlet, WindowPosition, WindowSettings, WindowSize, Wire,
 };
 
 pub(super) fn summaries(connection: &Connection) -> Result<Vec<VizletSummary>, RowError> {
@@ -457,7 +457,7 @@ fn window(connection: &Connection, item: &str) -> Result<WindowSettings, RowErro
     one(
         connection,
         "SELECT x, y, width, height, on_top, click_through, locked, overlay, capture_window, \
-         capture_background, open_at_start, outline FROM windows WHERE item_id = ?1",
+         capture_background, open_at_start, outline, transition, transition_seconds FROM windows WHERE item_id = ?1",
         [item],
         |row| {
             Ok(WindowSettings {
@@ -477,6 +477,10 @@ fn window(connection: &Connection, item: &str) -> Result<WindowSettings, RowErro
                 },
                 open_at_start: row.get(10)?,
                 outline: row.get(11)?,
+                transition: Transition {
+                    kind: word(row, 12)?,
+                    seconds: row.get(13)?,
+                },
             })
         },
     )

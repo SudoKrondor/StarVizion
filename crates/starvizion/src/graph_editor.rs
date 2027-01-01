@@ -74,9 +74,9 @@ use egui_snarl::{InPin, InPinId, OutPin, OutPinId, Snarl};
 use starvizion_model::{
     CaptureBackground, Cortex, CortexId, DeviceIcon, DeviceIdentity, Endpoint, Engram, EngramId,
     Glia, Graph, GraphError, GraphPosition, HoloFrameId, Item, ItemId, Kinesis, Library, Look,
-    NodeId, NodeKind, Part, PinId, PinType, Port, Preset, Rgba, RowsView, SavedSummary, SwitchedOn,
-    Synapse, SynapseId, Vizlet, VizletId, WholeCortex, WindowPosition, WindowSettings, WindowSize,
-    free_name,
+    NodeId, NodeKind, Part, PinId, PinType, Port, Preset, Rgba, RowsView, SavedSummary, Synapse,
+    SynapseId, Transition, Vizlet, VizletId, WholeCortex, WindowPosition, WindowSettings,
+    WindowSize, free_name,
 };
 use starvizion_starcalc::VizletSize;
 
@@ -101,7 +101,7 @@ use crate::starcalc_area;
 use crate::synapse_area::Sizes;
 use crate::synapse_check::CheckCache;
 use crate::synapse_rows;
-use crate::vizlet_windows::Readout;
+use crate::vizlet_windows::{Readout, VizletWindows};
 use crate::when_met::Apart;
 use crate::{devices, node_panel, theme, window_panel};
 use canvas_row::{DraggedItem, ITEM_GOES};
@@ -149,6 +149,8 @@ pub struct GraphEditor {
     dropped_card: Option<DroppedCard>,
     /// Save to Library was picked in the menu of this node or Cortex, until the app takes it.
     save_asked: Option<ToSave>,
+    /// The Vizlet whose transition is to be tried.
+    try_asked: Option<VizletId>,
     /// Why the last edit was refused, or what to do after it, until the next edit or until dismissed.
     refused: Option<String>,
     /// What was just done where the user cannot see it, until the next edit or until dismissed.
@@ -302,6 +304,7 @@ impl Default for GraphEditor {
             template_picked: None,
             dropped_card: None,
             save_asked: None,
+            try_asked: None,
             refused: None,
             done: None,
             synapse_check: CheckCache::default(),
@@ -509,7 +512,7 @@ impl GraphEditor {
         self.focused_tab()?.graph()
     }
 
-    /// The centre of the Editor: the tabs, then the active tab. `on` is what is on. Returns every item that
+    /// The centre of the Editor: the tabs, then the active tab. `windows` has what is on. Returns every item that
     /// changed, to be saved; the library already holds the changes.
     pub fn show(
         &mut self,
@@ -518,7 +521,7 @@ impl GraphEditor {
         signals: &SignalTable,
         names: &mut DeviceNames,
         (fonts, plugins, runtime): (&SystemFonts, Plugins, &Runtime),
-        (templates, on): (Templates<'_>, &SwitchedOn),
+        (templates, windows): (Templates<'_>, &VizletWindows),
     ) -> Vec<Item> {
         self.find_key(ui);
         let picture_of = templates.picture_of;
@@ -550,7 +553,7 @@ impl GraphEditor {
             on_graph: &[],
         };
         let parts = (devices, fonts, plugins, runtime);
-        edits.extend(self.dock_area(ui, library, parts, (picture_of, on)));
+        edits.extend(self.dock_area(ui, library, parts, (picture_of, windows)));
         let open = self.close_with_their_graph();
         self.close_what_left_the_graph();
         self.keep_one_docked();
@@ -815,7 +818,7 @@ impl GraphEditor {
         ui: &mut Ui,
         library: &mut Library,
         (devices, fonts, plugins, runtime): (Devices, &SystemFonts, Plugins, &Runtime),
-        (picture_of, on): (&mut PictureOf<'_>, &SwitchedOn),
+        (picture_of, windows): (&mut PictureOf<'_>, &VizletWindows),
     ) -> Vec<(VizletId, Edits)> {
         let focused = self.focused_tab();
         for document in &mut self.documents {
@@ -837,7 +840,7 @@ impl GraphEditor {
             holoframe_actions: &mut self.holoframe_actions,
             refused: &mut self.refused,
             picture_of,
-            on,
+            windows,
             off_screen: self.off_screen.as_ref(),
             evaluated: &mut self.evaluated,
             copied: &mut self.copied,
@@ -1015,6 +1018,9 @@ impl GraphEditor {
         let id = vizlet.id();
         let edits = window_panel::show(ui, vizlet, library, readout(id));
         self.holoframe_actions.extend(edits.holoframe);
+        if edits.try_transition {
+            self.try_asked = Some(id);
+        }
         let mut changed = Vec::new();
         if edits.window.is_some() || edits.tags.is_some() {
             if let Some(window) = edits.window {
@@ -1042,6 +1048,11 @@ impl GraphEditor {
     /// The card from the Library dropped here since the last call.
     pub fn take_dropped_card(&mut self) -> Option<DroppedCard> {
         self.dropped_card.take()
+    }
+
+    /// The Vizlet whose transition the user wants to see since the last call.
+    pub fn take_try_asked(&mut self) -> Option<VizletId> {
+        self.try_asked.take()
     }
 
     /// The node or the Cortex whose menu was asked to save it to the Library since the last call.
@@ -1318,7 +1329,7 @@ struct Tabs<'a, 'p> {
     holoframe_actions: &'a mut Vec<HoloFrameAction>,
     refused: &'a mut Option<String>,
     picture_of: &'a mut PictureOf<'p>,
-    on: &'a SwitchedOn,
+    windows: &'a VizletWindows,
     off_screen: Option<&'a OffScreen>,
     /// Goes up by how many Synapses the previews evaluate.
     evaluated: &'a mut u32,
@@ -1427,7 +1438,7 @@ impl Tabs<'_, '_> {
             return;
         };
         let focus = self.focused == Some(EditorTab::HoloFrame { holoframe: id });
-        let with = (&*self.library, self.on);
+        let with = (&*self.library, self.windows);
         let done = editor.show(ui, holoframe, with, self.picture_of, focus);
         self.holoframe_actions.extend(done.actions);
         if done.refused.is_some() {
@@ -2301,6 +2312,7 @@ pub fn new_window(size: WindowSize, position: WindowPosition) -> WindowSettings 
         capture_background: CaptureBackground::Transparent,
         open_at_start: false,
         outline: true,
+        transition: Transition::default(),
     }
 }
 
@@ -2315,7 +2327,7 @@ fn new_vizlet(library: &Library, at: WindowPosition) -> Vizlet {
 fn new_vizlet_name(library: &Library) -> String {
     (1..)
         .map(|n| format!("New Vizlet {n}"))
-        .find(|name| library.vizlet_names().all(|(_, taken)| taken != name))
+        .find(|name| library.is_free_for_a_vizlet(name))
         .expect("an unbounded range always yields an unused name")
 }
 
@@ -2613,7 +2625,7 @@ struct Viewer<'a> {
     fonts: &'a SystemFonts,
     /// The plugins, whose nodes show their items live.
     plugins: Plugins<'a>,
-    /// The shown Vizlets as they last ran, for what a Canvas row gives now.
+    /// The Vizlets that are on as they last ran, for what a Canvas row gives now.
     runtime: &'a Runtime,
     to_screen: TSTransform,
     /// The view the graph is drawn in, and the area on screen it is drawn on.
@@ -3968,7 +3980,13 @@ mod tests {
 
     use super::*;
     use crate::engram_rows::{self, switch_id};
+    use crate::own_window::OwnWindowsLink;
     use crate::synapse_step::Readings;
+
+    /// With nothing on.
+    fn no_windows() -> VizletWindows {
+        VizletWindows::new(OwnWindowsLink::default(), SystemFonts::none())
+    }
 
     /// A document with a Synapse, an Engram, a folded Glia and a second Synapse, drawn a few times
     /// in a 1200 × 800 window so egui-snarl has laid them out.
@@ -4719,7 +4737,7 @@ mod tests {
                         vizlets: &[],
                         picture_of: &mut |_| None,
                     },
-                    &SwitchedOn::default(),
+                    &no_windows(),
                 ),
             );
         });
@@ -7552,7 +7570,7 @@ mod tests {
                             vizlets: &[],
                             picture_of: &mut |_| None,
                         },
-                        &SwitchedOn::default(),
+                        &no_windows(),
                     ),
                 ));
             });

@@ -341,6 +341,70 @@ impl Effects {
     }
 }
 
+/// What makes all that was drawn into a window more see-through at once, while its Vizlet fades (D113).
+///
+/// WHY: not each drawing by itself: one would show through another that lies over it.
+pub enum Fading {
+    /// The Vizlet has not faded yet.
+    NotNeeded,
+    Ready {
+        program: glow::Program,
+        vertices: glow::VertexArray,
+    },
+    /// The graphics card cannot do it: the Vizlet is there until it is gone.
+    Failed,
+}
+
+impl Fading {
+    /// Leaves `left`, 0 to 1, of what is in the window of `size` pixels, whose context `gl` is and is current.
+    ///
+    /// # Errors
+    ///
+    /// The first time the graphics card cannot do it.
+    pub fn leave(&mut self, gl: &glow::Context, size: [u32; 2], left: f32) -> Result<(), String> {
+        if matches!(self, Fading::NotNeeded) {
+            *self = Fading::Failed;
+            let program = program(gl, LEFT)?;
+            // SAFETY: the caller has this context current, as for every call in this module.
+            let vertices = unsafe { gl.create_vertex_array() }.inspect_err(|_| {
+                // SAFETY: as above; nothing uses it.
+                unsafe { gl.delete_program(program) }
+            })?;
+            *self = Fading::Ready { program, vertices };
+        }
+        let &mut Fading::Ready { program, vertices } = self else {
+            return Ok(());
+        };
+        blend_keep(gl);
+        // SAFETY: as above; a program with its uniforms is one of this context's own.
+        unsafe {
+            for state in [glow::CULL_FACE, glow::DEPTH_TEST, glow::SCISSOR_TEST] {
+                gl.disable(state);
+            }
+            gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+            gl.viewport(0, 0, size[0] as i32, size[1] as i32);
+            gl.use_program(Some(program));
+            gl.uniform_1_f32(gl.get_uniform_location(program, "left").as_ref(), left);
+            gl.bind_vertex_array(Some(vertices));
+            gl.draw_arrays(glow::TRIANGLES, 0, 3);
+            // WHY: as in `GpuEffects::leave`.
+            gl.bind_vertex_array(None);
+        }
+        Ok(())
+    }
+
+    /// Frees what it holds; the context is current.
+    pub fn free(&mut self, gl: &glow::Context) {
+        if let Fading::Ready { program, vertices } = std::mem::replace(self, Fading::NotNeeded) {
+            // SAFETY: as in `leave`; nothing uses them any more.
+            unsafe {
+                gl.delete_program(program);
+                gl.delete_vertex_array(vertices);
+            }
+        }
+    }
+}
+
 /// `shapes` that stop at the edges of `bounds`.
 fn cut_at(shapes: &[ClippedPrimitive], bounds: Rect) -> Vec<ClippedPrimitive> {
     let mut shapes = shapes.to_vec();
@@ -1503,6 +1567,12 @@ void main() {
     colour = vec4(clamp(dot(side, vec3(gl_FragCoord.xy, 1.0)) + 0.5, 0.0, 1.0));
 }";
 
+/// As solid everywhere as is to be left of what is there.
+const LEFT: &str = "
+uniform float left;
+out vec4 colour;
+void main() { colour = vec4(left); }";
+
 const BLUR: &str = "
 uniform sampler2D picture;
 uniform vec2 stride;
@@ -2005,6 +2075,43 @@ pub(crate) mod tests {
         const SIZE: [u32; 2] = [203, 201];
         const GREEN: [u8; 4] = [0, 0xFF, 0, 0xFF];
         const NOTHING: [u8; 4] = [0; 4];
+
+        #[test]
+        #[ignore = "needs a graphics card, which the build server has none of"]
+        fn a_fading_window_keeps_as_much_of_colour_and_alpha_and_the_next_frame_is_whole() {
+            let mut screen = OffScreen::new(SIZE);
+            let mut fading = Fading::NotNeeded;
+            let context = Context::default();
+            let window = Rect::from_min_size(Pos2::ZERO, vec2(SIZE[0] as f32, SIZE[1] as f32));
+            let mut frame = |left: f32| {
+                let input = RawInput {
+                    screen_rect: Some(window),
+                    ..RawInput::default()
+                };
+                let mut output = context.run_ui(input, |ui| {
+                    let half = window.with_max_x(100.0);
+                    ui.painter().rect_filled(half, 0.0, Color32::GREEN);
+                    // WHY: over the other, which would show through it if each faded by itself.
+                    ui.painter().rect_filled(half, 0.0, Color32::GREEN);
+                });
+                let primitives = context.tessellate(output.shapes, 1.0);
+                screen.painter.clear(SIZE, [0.0; 4]);
+                let textures = &mut output.textures_delta;
+                let painter = &mut screen.painter;
+                painter.paint_and_update_textures(SIZE, 1.0, &primitives, textures);
+                if left < 1.0 {
+                    fading.leave(screen.painter.gl(), SIZE, left).unwrap();
+                }
+                [screen.pixel(50, 100), screen.pixel(150, 100)]
+            };
+
+            assert_eq!(frame(1.0), [GREEN, NOTHING]);
+            let [[r, g, b, a], beside] = frame(0.5);
+            assert_eq!((r, b, beside), (0, 0, NOTHING));
+            assert!(g == a && (127..=128).contains(&a), "{g} {a}");
+            assert_eq!(frame(1.0), [GREEN, NOTHING]);
+            fading.free(screen.painter.gl());
+        }
 
         // WHY: not a multiple of 16, so the pictures are larger than the window.
         fn screen_for(soft: &[SoftEffects]) -> (OffScreen, GpuEffects) {

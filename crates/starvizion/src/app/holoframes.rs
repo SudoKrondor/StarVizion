@@ -16,6 +16,7 @@ impl StarVizionApp {
         match action {
             HoloFrameAction::New(vizlet) => self.create_holoframe(vizlet),
             HoloFrameAction::Switch(id, on) => self.switch_holoframe(id, on),
+            HoloFrameAction::Hide(id, hide) => self.windows.hide_holoframe(id, hide),
             HoloFrameAction::Rename(id, name) => self.edit_holoframe(id, |it| it.name = name),
             HoloFrameAction::Delete(id) => {
                 let before = self.library.holoframe(id).cloned();
@@ -169,11 +170,11 @@ impl StarVizionApp {
 
     /// Lets `change` turn Vizlets off. What they drew last stays on their cards, as when the user turns one off.
     fn turn_off(&mut self, change: impl FnOnce(&mut SwitchedOn, &Library)) {
-        let before = self.windows.shown().to_vec();
+        let before = self.windows.switched_on().to_vec();
         let library = &self.library;
         self.windows.change_on(|on| change(on, library));
         for id in before {
-            if !self.windows.is_shown(id) {
+            if !self.windows.is_on(id) {
                 // WHY: the runtime still has it until it is run again.
                 self.take_picture(id);
             }

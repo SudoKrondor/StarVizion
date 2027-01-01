@@ -7,12 +7,11 @@ use eframe::egui::{
     text::{LayoutJob, TextWrapping},
     vec2,
 };
-use starvizion_model::{
-    GraphPosition, HoloFrame, HoloFrameId, HoloFrameNode, Library, SwitchedOn, VizletId,
-};
+use starvizion_model::{GraphPosition, HoloFrame, HoloFrameId, HoloFrameNode, Library, VizletId};
 
 use crate::card::{self, GAP, INSET, RADIUS, Renaming};
 use crate::theme::{self, POSTER};
+use crate::vizlet_windows::{HoloFrameState, VizletWindows};
 
 /// What the user asked for about HoloFrames: in this column, in the HoloFrame Editor, or in the Vizlet Window tab.
 #[derive(Debug, Clone, PartialEq)]
@@ -21,6 +20,8 @@ pub enum HoloFrameAction {
     New(Option<VizletId>),
     /// Turn it on (`true`) or off.
     Switch(HoloFrameId, bool),
+    /// Hide it (`true`) or show it, while it is on.
+    Hide(HoloFrameId, bool),
     /// Give it this name, already checked and not its name now.
     Rename(HoloFrameId, String),
     /// Delete it; the user has confirmed.
@@ -50,9 +51,12 @@ pub struct DraggedVizlet {
 }
 
 /// The row with the play button, the name and the menu.
-pub const HEADER: f32 = 36.0;
-/// The dark part of it, with ON or OFF and the play button.
-pub const SWITCH: f32 = 78.0;
+const HEADER: f32 = 36.0;
+/// The dark part of it, with ON or OFF and the play button, and how wide it is with "ON, hidden".
+const SWITCH: f32 = 78.0;
+const SWITCH_HIDDEN: f32 = 108.0;
+/// The button that hides it and shows it again.
+const HIDE: Vec2 = vec2(48.0, 24.0);
 const MENU: f32 = 40.0;
 const NEW_BUTTON: f32 = 40.0;
 const CHIP: f32 = 22.0;
@@ -102,9 +106,9 @@ impl HoloFrameCards {
         &mut self,
         ui: &mut Ui,
         library: &Library,
-        on: &SwitchedOn,
+        windows: &VizletWindows,
     ) -> Option<HoloFrameAction> {
-        let mut action = self.ask_about_deleting(ui, library, on);
+        let mut action = self.ask_about_deleting(ui, library, windows);
         // WHY: from the right, so the button to drop on has all the width that is left.
         let row = vec2(ui.available_width(), NEW_BUTTON);
         let layout = egui::Layout::right_to_left(Align::Center);
@@ -139,8 +143,8 @@ impl HoloFrameCards {
             .auto_shrink(false)
             .show(ui, |ui| {
                 for holoframe in holoframes {
-                    let is_on = on.has_holoframe(holoframe.id());
-                    let done = self.card(ui, library, holoframe, is_on);
+                    let state = windows.holoframe(holoframe.id());
+                    let done = self.card(ui, library, holoframe, state);
                     action = done.or(action.take());
                 }
             });
@@ -152,7 +156,7 @@ impl HoloFrameCards {
         ui: &mut Ui,
         library: &Library,
         holoframe: &HoloFrame,
-        is_on: bool,
+        state: HoloFrameState,
     ) -> Option<HoloFrameAction> {
         let id = holoframe.id();
         // WHY: a scope that takes clicks lies behind what is on it, so the buttons on the card keep theirs.
@@ -167,7 +171,7 @@ impl HoloFrameCards {
             let card = look.show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.spacing_mut().item_spacing = Vec2::splat(INSET);
-                let asked = self.header(ui, library, holoframe, is_on);
+                let asked = self.header(ui, library, holoframe, state);
                 let taken_out = chips(ui, library, holoframe);
                 asked.or(taken_out.map(|vizlet| HoloFrameAction::TakeOut(id, vizlet)))
             });
@@ -191,16 +195,13 @@ impl HoloFrameCards {
         ui: &mut Ui,
         library: &Library,
         holoframe: &HoloFrame,
-        is_on: bool,
+        state: HoloFrameState,
     ) -> Option<HoloFrameAction> {
         let id = holoframe.id();
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEADER), Sense::hover());
-        let (switch, rest) = rect.split_left_right_at_x(rect.left() + SWITCH);
+        let (switches, rest) = rect.split_left_right_at_x(rect.left() + switches_width(state));
         let (strip, menu) = rest.split_left_right_at_x(rest.right() - MENU);
-        let mut action = None;
-        if switch_button(ui, switch, id, is_on) {
-            action = Some(HoloFrameAction::Switch(id, !is_on));
-        }
+        let mut action = switches_in(ui, switches, id, state);
         let typed = card::name(ui, strip, (id, &holoframe.name), &mut self.renaming);
         match typed.map(|typed| library.new_name_of_holoframe(holoframe, &typed)) {
             Some(Ok(new)) => action = new.map(|new| HoloFrameAction::Rename(id, new)).or(action),
@@ -236,14 +237,14 @@ impl HoloFrameCards {
         &mut self,
         ui: &mut Ui,
         library: &Library,
-        on: &SwitchedOn,
+        windows: &VizletWindows,
     ) -> Option<HoloFrameAction> {
         let id = self.deleting?;
         let Some(holoframe) = library.holoframe(id) else {
             self.deleting = None;
             return None;
         };
-        let go_off = if on.has_holoframe(id) {
+        let go_off = if windows.holoframe(id) != HoloFrameState::Off {
             "The Vizlets it turned on go off. "
         } else {
             ""
@@ -260,14 +261,69 @@ impl HoloFrameCards {
     }
 }
 
+/// How wide [`switches_in`] is.
+fn switches_width(state: HoloFrameState) -> f32 {
+    match state {
+        HoloFrameState::Off => SWITCH,
+        HoloFrameState::Shown => SWITCH + INSET + HIDE.x,
+        HoloFrameState::Hidden => SWITCH_HIDDEN + INSET + HIDE.x,
+    }
+}
+
+/// ON or OFF with the round button that turns the HoloFrame on or off, and while it is on the one that hides it or
+/// shows it again.
+pub fn switches(ui: &mut Ui, id: HoloFrameId, state: HoloFrameState) -> Option<HoloFrameAction> {
+    let size = vec2(switches_width(state), HEADER);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    switches_in(ui, rect, id, state)
+}
+
+fn switches_in(
+    ui: &mut Ui,
+    rect: Rect,
+    id: HoloFrameId,
+    state: HoloFrameState,
+) -> Option<HoloFrameAction> {
+    let is_on = state != HoloFrameState::Off;
+    let is_hidden = state == HoloFrameState::Hidden;
+    let width = if is_hidden { SWITCH_HIDDEN } else { SWITCH };
+    let (switch, rest) = rect.split_left_right_at_x(rect.left() + width);
+    if switch_button(ui, switch, id, state) {
+        return Some(HoloFrameAction::Switch(id, !is_on));
+    }
+    if !is_on {
+        return None;
+    }
+    let (word, hint) = if is_hidden {
+        ("Show", "Show its Vizlets again")
+    } else {
+        (
+            "Hide",
+            "Make its Vizlets invisible. They stay on, so OBS and Desktop+ keep their windows.",
+        )
+    };
+    let place = Rect::from_min_size(rest.min + vec2(INSET, (HEADER - HIDE.y) / 2.0), HIDE);
+    let place = UiBuilder::new().max_rect(place);
+    // WHY: an id of its own, so a click does not go to whatever is drawn there next.
+    let mut ui = ui.new_child(place.id_salt(("holoframe_hide", id)));
+    // WHY: a card has the colour of a button, which could not be told from its name.
+    let visuals = ui.visuals_mut();
+    visuals.widgets.inactive.weak_bg_fill = visuals.extreme_bg_color;
+    let button = ui.add_sized(HIDE, egui::Button::new(word));
+    let clicked = button.on_hover_text(hint).clicked();
+    clicked.then_some(HoloFrameAction::Hide(id, !is_hidden))
+}
+
 /// ON or OFF, and the round button that turns the HoloFrame on or off. Returns whether it was clicked.
-pub fn switch_button(ui: &Ui, rect: Rect, id: HoloFrameId, is_on: bool) -> bool {
+fn switch_button(ui: &Ui, rect: Rect, id: HoloFrameId, state: HoloFrameState) -> bool {
     // WHY: dark in every theme, as the pictures on the Vizlets' cards are, for the same colours on it.
     ui.painter().rect_filled(rect, 4.0, POSTER.back);
-    let (word, colour, hint) = if is_on {
-        ("ON", POSTER.on, "Turn off the Vizlets it turned on")
+    let is_on = state != HoloFrameState::Off;
+    let (word, colour) = card::state_words(is_on, state == HoloFrameState::Hidden);
+    let hint = if is_on {
+        "Turn off the Vizlets it turned on"
     } else {
-        ("OFF", POSTER.off, "Turn on all the Vizlets in it")
+        "Turn on all the Vizlets in it"
     };
     // WHY: a badge goes into the top left corner, and this one is to be level with the button.
     let level = Rect::from_center_size(rect.center(), vec2(rect.width(), 2.0 * RADIUS));

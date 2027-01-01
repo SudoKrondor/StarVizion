@@ -18,8 +18,9 @@ use starvizion_model::{
     KINESIS_PROPERTIES, Kinesis, LIST_PROPERTIES, Length, Library, Local, Look, ModeVisibility,
     NodeId, NodeKind, OutlineAlign, OutlineStyle, PRESETS, Part, PartCounts, PinId, PluginNode,
     Port, Preset, Rgba, RowInput, Saved, SavedCortex, SavedKind, SavedPlugin, Section, SignalKind,
-    SignalNaming, Size, Slots, SoundFile, StopAt, SwitchedOn, Synapse, Template, TurnedOnBy, Units,
-    ValueType, VizletId, WholeHoloFrame, WholeVizlet, list_options,
+    SignalNaming, Size, Slots, SoundFile, StopAt, SwitchedOn, Synapse, Template, Transition,
+    TransitionKind, TurnedOnBy, Units, ValueType, VizletId, WholeHoloFrame, WholeVizlet,
+    list_options,
 };
 
 /// Saved only when the Autosave stops.
@@ -658,6 +659,9 @@ const BEFORE_NO_NEURONODES: &str = "
 
 /// Takes back what the script for the lock between Width and Height did to the tables.
 const BEFORE_LOCK: &str = "
+    ALTER TABLE windows DROP COLUMN transition;
+    ALTER TABLE windows DROP COLUMN transition_seconds;
+    DELETE FROM upgrades WHERE name = '0043__transition';
     ALTER TABLE windows DROP COLUMN outline;
     DELETE FROM upgrades WHERE name = '0029__window_outline';
     ALTER TABLE engrams DROP COLUMN sound_file;
@@ -785,6 +789,9 @@ const BEFORE_PLUGINS: &str = "
     DELETE FROM upgrades WHERE name = '0033__plugin_picks';
     DROP TABLE plugin_triggers;
     DELETE FROM upgrades WHERE name = '0032__plugin_triggers';
+    ALTER TABLE windows DROP COLUMN transition;
+    ALTER TABLE windows DROP COLUMN transition_seconds;
+    DELETE FROM upgrades WHERE name = '0043__transition';
     ALTER TABLE windows DROP COLUMN outline;
     DELETE FROM upgrades WHERE name = '0029__window_outline';
     ALTER TABLE engrams DROP COLUMN sound_file;
@@ -1246,6 +1253,39 @@ fn a_window_of_layout_28_has_no_outline_and_one_switched_on_is_saved() {
     drop(connection);
 
     whole.vizlet.window.outline = false;
+    assert_eq!(read(&path, &whole), whole);
+}
+
+/// Layout 42: a Vizlet could not be hidden, so one there was before gets what a new one has.
+#[test]
+fn a_window_of_layout_42_fades_and_each_transition_is_saved() {
+    let folder = TempFolder::new();
+    let path = folder.database();
+    let mut whole = everything();
+    for (kind, seconds) in [
+        (TransitionKind::None, 2.25),
+        (TransitionKind::Fade, *Transition::SECONDS.start()),
+        (TransitionKind::Left, *Transition::SECONDS.end()),
+        (TransitionKind::Right, 1.0),
+        (TransitionKind::Top, 1.0),
+        (TransitionKind::Bottom, 1.0),
+    ] {
+        whole.vizlet.window.transition = Transition { kind, seconds };
+        save(&path, &[&whole]);
+        assert_eq!(read(&path, &whole), whole);
+    }
+
+    let connection = Connection::open(&path).unwrap();
+    connection
+        .execute_batch(
+            "ALTER TABLE windows DROP COLUMN transition;
+             ALTER TABLE windows DROP COLUMN transition_seconds;
+             DELETE FROM upgrades WHERE name = '0043__transition';",
+        )
+        .unwrap();
+    drop(connection);
+
+    whole.vizlet.window.transition = Transition::default();
     assert_eq!(read(&path, &whole), whole);
 }
 

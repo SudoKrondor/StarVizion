@@ -88,6 +88,7 @@ mod theme;
 mod twitch_chat;
 mod ui_layout;
 mod unplugged;
+mod visible;
 mod vizlet_picture;
 mod vizlet_windows;
 mod when_met;

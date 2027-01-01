@@ -9,7 +9,7 @@ use jiff::Timestamp;
 use crate::{
     Engram, EngramId, Glia, GliaId, HoloFrame, HoloFrameId, Kinesis, KinesisId, NameError, Node,
     NodeKind, Part, SavedPlugin, Synapse, SynapseId, Vizlet, VizletId, WholeHoloFrame,
-    checked_name, free_name,
+    checked_name, checked_title, free_name, numbered,
 };
 
 /// Every Vizlet and HoloFrame there is, and everything the graphs of the loaded ones can refer to. Nothing here
@@ -272,9 +272,12 @@ impl Library {
     }
 
     fn free_name_of_vizlet(&self, base: &str) -> String {
-        let names = self.vizlet_names();
-        let taken: Vec<String> = names.map(|(_, name)| name.to_owned()).collect();
-        free_name(base, &taken)
+        numbered(base, |name| self.is_free_for_a_vizlet(name))
+    }
+
+    /// Whether a new Vizlet can be called `name`: no other is, whatever the capitals, nor is the main window.
+    pub fn is_free_for_a_vizlet(&self, name: &str) -> bool {
+        checked_title(name, self.vizlet_names().map(|(_, name)| name)).is_ok()
     }
 
     /// The Synapse, Engram, Kinesis, Glia or plugin's node a node is, as it would be saved by
@@ -370,7 +373,7 @@ impl Library {
     ///
     /// # Errors
     ///
-    /// A name that is blank, or that another Vizlet has.
+    /// A name that is blank, that another Vizlet has, whatever the capitals, or that is the main window's.
     pub fn new_name_of_vizlet(
         &self,
         id: VizletId,
@@ -386,7 +389,7 @@ impl Library {
             .vizlet_names()
             .filter(|&(other, _)| other != id)
             .map(|(_, name)| name);
-        checked_name(typed, others).map(Some)
+        checked_title(typed, others).map(Some)
     }
 
     /// Every HoloFrame, in no particular order.
@@ -469,7 +472,7 @@ impl Library {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{CaptureBackground, WindowPosition, WindowSettings, WindowSize};
+    use crate::{CaptureBackground, Transition, WindowPosition, WindowSettings, WindowSize};
 
     fn vizlet(name: &str) -> Vizlet {
         let window = WindowSettings {
@@ -483,6 +486,7 @@ mod tests {
             capture_background: CaptureBackground::Transparent,
             open_at_start: false,
             outline: false,
+            transition: Transition::default(),
         };
         Vizlet::new(name, "", window)
     }
@@ -510,6 +514,24 @@ mod tests {
             Err(NameError::Taken("Throttle".to_owned())),
             "one that is not loaded"
         );
+        let taken = Err(NameError::Taken("Throttle".to_owned()));
+        assert_eq!(named("throttle"), taken, "capitals do not count");
+        assert_eq!(named("StarVizion"), Err(NameError::MainWindow));
+        assert_eq!(named("STICK"), Ok(Some("STICK".to_owned())), "its own");
+    }
+
+    #[test]
+    fn a_copy_and_an_old_vizlet_get_a_number_though_the_capitals_differ() {
+        let mut library = Library::default();
+        let throttle = vizlet("throttle");
+        library.insert_vizlet(vizlet("THROTTLE 2"));
+        library.insert_vizlet(throttle.clone());
+        let mut old = library.whole_vizlet(throttle.id()).unwrap();
+
+        assert_eq!(library.add_copy(&old).name, "throttle 3");
+        library.remove_vizlet(throttle.id());
+        old.vizlet.name = "Throttle 3".to_owned();
+        assert_eq!(library.add_old(old).name, "Throttle 3 2");
     }
 
     #[test]

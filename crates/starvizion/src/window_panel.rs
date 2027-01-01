@@ -1,13 +1,13 @@
 //! The right pane's Vizlet Window tab (`docs/ui-layout.md`, Vizlet Window Panel): what the
-//! Vizlet is called, which HoloFrames it is in, where its window is and how it behaves, and what it draws.
-//! When the window shows comes once a plugin reports game modes.
+//! Vizlet is called, which HoloFrames it is in, where its window is and how it behaves, how it hides, and what it
+//! draws.
 
 use std::time::Duration;
 
 use eframe::egui::{self, Id, PopupCloseBehavior, Ui};
 use starvizion_model::{
-    CaptureBackground, HoloFrame, Library, Rgba, Vizlet, VizletId, WindowPosition, WindowSettings,
-    WindowSize,
+    CaptureBackground, HoloFrame, Library, Rgba, Transition, TransitionKind, Vizlet, VizletId,
+    WindowPosition, WindowSettings, WindowSize,
 };
 
 use crate::colour_picker::{self, Alpha};
@@ -36,6 +36,8 @@ pub struct WindowEdits {
     pub window: Option<WindowSettings>,
     /// It was put into a HoloFrame, or taken out of one.
     pub holoframe: Option<HoloFrameAction>,
+    /// Hide the Vizlet and show it again.
+    pub try_transition: bool,
 }
 
 /// `vizlet`'s settings, and what its window drew lately (`readout`, `None` while it has no
@@ -54,6 +56,10 @@ pub fn show(
             size_and_position(ui, vizlet.id(), &mut window);
             ui.separator();
             behaviour(ui, &mut window);
+            ui.separator();
+            let id = field(vizlet.id(), "transition");
+            let is_on = readout.is_some();
+            edits.try_transition = show_and_hide(ui, id, &mut window.transition, is_on);
             ui.separator();
             capture(ui, &mut window);
             ui.separator();
@@ -205,6 +211,61 @@ fn behaviour(ui: &mut Ui, window: &mut WindowSettings) {
     ui.checkbox(&mut window.open_at_start, "Open when StarVizion starts");
     ui.checkbox(&mut window.outline, "Show outline")
         .on_hover_text(OUTLINE_HELP);
+}
+
+/// How the Vizlet goes when it is hidden and comes back. Returns whether that is to be tried, which only one that
+/// `is_on` can.
+fn show_and_hide(ui: &mut Ui, id: Id, transition: &mut Transition, is_on: bool) -> bool {
+    ui.label("Showing and hiding").on_hover_text(
+        "How this Vizlet goes when its HoloFrame hides it, and comes back when it is shown again. \
+         Its sounds fade over the same time.",
+    );
+    let Transition { kind, seconds } = transition;
+    transition_kind(ui, kind);
+    ui.horizontal(|ui| {
+        if *kind != TransitionKind::None {
+            let numbers = Numbers {
+                step: 0.1,
+                ..Numbers::within(Transition::SECONDS)
+            };
+            ui.label("Seconds");
+            number_box::show(ui, id.with("seconds"), seconds, &numbers, None);
+        }
+        ui.add_enabled(is_on, egui::Button::new("Try"))
+            .on_hover_text("Hides the Vizlet and shows it again.")
+            .on_disabled_hover_text("Turn the Vizlet on to try it.")
+            .clicked()
+    })
+    .inner
+}
+
+/// None, Fade or Slide, and the side it slides to.
+fn transition_kind(ui: &mut Ui, kind: &mut TransitionKind) {
+    let is_slide = |kind| !matches!(kind, TransitionKind::None | TransitionKind::Fade);
+    ui.horizontal_wrapped(|ui| {
+        ui.selectable_value(kind, TransitionKind::None, "None")
+            .on_hover_text("It is gone at once.");
+        ui.selectable_value(kind, TransitionKind::Fade, "Fade");
+        let slides = is_slide(*kind);
+        if ui.selectable_label(slides, "Slide").clicked() && !slides {
+            *kind = TransitionKind::Left;
+        }
+    });
+    if !is_slide(*kind) {
+        return;
+    }
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Side")
+            .on_hover_text("Where it slides out of its window, and in again.");
+        for (side, name) in [
+            (TransitionKind::Left, "Left"),
+            (TransitionKind::Right, "Right"),
+            (TransitionKind::Top, "Top"),
+            (TransitionKind::Bottom, "Bottom"),
+        ] {
+            ui.selectable_value(kind, side, name);
+        }
+    });
 }
 
 /// Whether other programs are to capture the window, and what is behind the drawing then. There is

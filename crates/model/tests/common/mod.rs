@@ -6,7 +6,8 @@ use std::path::PathBuf;
 use starvizion_model::{
     CaptureBackground, DeviceIdentity, DeviceNode, Endpoint, Engram, GraphPosition, Library, Look,
     NodeKind, Port, Preset, Rgba, RowsView, Section, SettingValue, SignalKind, SignalNaming,
-    Synapse, ValueType, Vizlet, WholeVizlet, WindowPosition, WindowSettings, WindowSize,
+    Synapse, Transition, ValueType, Vizlet, WholeVizlet, WindowPosition, WindowSettings,
+    WindowSize,
 };
 
 /// An empty folder under the system's temporary folder, removed when dropped.
@@ -162,5 +163,6 @@ fn window() -> WindowSettings {
         capture_background: CaptureBackground::Solid(Rgba::BLACK),
         open_at_start: true,
         outline: false,
+        transition: Transition::default(),
     }
 }

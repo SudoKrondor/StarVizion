@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
+use std::time::Instant;
 
 use eframe::egui;
 use starvizion_model::{Engram, EngramId, Library, NodeKind, SoundFile, VizletId, add_sound};
@@ -20,6 +21,7 @@ use starvizion_sound::{Playback, Sound, Speaker};
 use crate::engram_formulas;
 use crate::problems::InGraph;
 use crate::runtime::Problem;
+use crate::visible::Visible;
 
 /// The sounds of the Vizlets in use. A copy is the same sounds.
 #[derive(Clone)]
@@ -46,10 +48,17 @@ struct State {
     /// What Listen plays, or last played.
     listening: Option<(EngramId, Playback)>,
     /// What an event played last of each Audio, in each Vizlet that is on.
-    played: HashMap<(VizletId, EngramId), Playback>,
+    played: HashMap<(VizletId, EngramId), Played>,
     /// What every Volume is multiplied by.
     volume: f64,
     is_muted: bool,
+}
+
+/// A sound an event played in a Vizlet. It is as loud as the Vizlet is visible, and goes on unheard while that is
+/// hidden (D113).
+struct Played {
+    playback: Playback,
+    visible: Arc<Mutex<Visible>>,
 }
 
 impl Default for State {
@@ -73,6 +82,11 @@ impl State {
         let checked = self.files.get(engram.sound_file()?)?.as_ref()?;
         checked.as_ref().ok().filter(|_| !self.is_muted)
     }
+}
+
+/// The lock, whether or not a thread panicked holding it: what it guards is replaced whole.
+fn now_visible(visible: &Mutex<Visible>) -> MutexGuard<'_, Visible> {
+    visible.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// A sound that can play, or what is wrong with the file, after its name: "is missing".
@@ -224,7 +238,7 @@ impl Sounds {
         let state = self.state();
         let played = state.played.iter();
         played
-            .map(|(&(vizlet, engram), playback)| (vizlet, engram, playback.is_over()))
+            .map(|(&(vizlet, engram), played)| (vizlet, engram, played.playback.is_over()))
             .collect()
     }
 
@@ -240,34 +254,43 @@ impl Sounds {
         state.volume = volume;
         if is_muted && !state.is_muted {
             let listening = state.listening.iter().map(|(_, playback)| playback);
-            for playback in listening.chain(state.played.values()) {
+            let played = state.played.values().map(|played| &played.playback);
+            for playback in listening.chain(played) {
                 playback.stop();
             }
         }
         state.is_muted = is_muted;
     }
 
-    /// Plays the sound of `engram`, as its Synapse in `vizlet` leaves it, once: from its beginning if it still
-    /// plays there.
-    pub fn play(&self, vizlet: VizletId, engram: &Engram) {
+    /// Plays the sound of `engram`, as its Synapse in `vizlet`, which is so `visible`, leaves it, once: from its
+    /// beginning if it still plays there.
+    pub fn play(&self, vizlet: VizletId, visible: Visible, engram: &Engram) {
         let mut state = self.state();
         let (Some(sound), Ok(speaker)) = (state.playable(engram), &*self.speaker) else {
             return;
         };
-        let playback = speaker.play(sound, (volume_of(engram) * state.volume) as f32);
-        if let Some(before) = state.played.insert((vizlet, engram.id()), playback) {
-            before.stop();
+        let visible = Arc::new(Mutex::new(visible));
+        let level = {
+            let visible = Arc::clone(&visible);
+            move || now_visible(&visible).level(Instant::now())
+        };
+        let volume = (volume_of(engram) * state.volume) as f32;
+        let playback = speaker.play_at(sound, volume, level);
+        let played = Played { playback, visible };
+        if let Some(before) = state.played.insert((vizlet, engram.id()), played) {
+            before.playback.stop();
         }
     }
 
-    /// Stops what plays in every Vizlet but those `on`.
-    pub fn play_only_in(&self, on: &[VizletId]) {
-        self.state().played.retain(|(vizlet, _), playback| {
-            let is_on = on.contains(vizlet);
-            if !is_on {
-                playback.stop();
+    /// Has what plays in the Vizlets that are on, whose keys `visible` has, fade out and in as they do. Stops what
+    /// plays in any other.
+    pub fn follow(&self, visible: &HashMap<VizletId, Visible>) {
+        self.state().played.retain(|(vizlet, _), played| {
+            match visible.get(vizlet) {
+                Some(now) => *now_visible(&played.visible) = *now,
+                None => played.playback.stop(),
             }
-            is_on
+            visible.contains_key(vizlet)
         });
     }
 
@@ -303,7 +326,9 @@ impl Sounds {
         let bad = checked.and_then(|(file, checked)| Some(said(file, checked.as_ref().err()?)));
         let is_good = checked.is_some_and(|(_, checked)| checked.is_ok());
         let in_vizlets = state.played.iter().filter(|((_, of), _)| *of == id);
-        let mut plays = playback.into_iter().chain(in_vizlets.map(|(_, one)| one));
+        let mut plays = playback
+            .into_iter()
+            .chain(in_vizlets.map(|(_, one)| &one.playback));
         let wrong = (state.refused.get(&id).cloned())
             .or(bad)
             .or_else(|| self.speaker.as_ref().as_ref().err().cloned())
@@ -444,7 +469,7 @@ fn ask_for_a_file() -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     use starvizion_model::{Look, Preset, Rgba};
 
@@ -579,11 +604,12 @@ mod tests {
         // WHY: at 0 the test makes no noise. Without an output each is over at once, which this allows.
         bench.sounds.set_volume(0.0, false);
         let (one, other) = (VizletId::generate(), VizletId::generate());
+        let seen = Visible::at_once(true, Instant::now());
         for vizlet in [one, other, one] {
-            bench.sounds.play(vizlet, &engram);
+            bench.sounds.play(vizlet, seen, &engram);
         }
         assert_eq!(bench.sounds.played().len(), 2, "one in each Vizlet");
-        bench.sounds.play_only_in(&[other]);
+        bench.sounds.follow(&HashMap::from([(other, seen)]));
         let played = bench.sounds.played();
         assert_eq!((played.len(), played[0].0), (1, other));
 
@@ -595,11 +621,38 @@ mod tests {
         }
         let shown = bench.sounds.shown(&engram);
         assert!(shown.is_muted && !shown.can_listen);
-        bench.sounds.play(one, &engram);
+        bench.sounds.play(one, seen, &engram);
         bench.sounds.listen(&engram);
         assert_eq!(bench.sounds.played().len(), 1, "nothing starts");
         bench.sounds.set_volume(0.0, false);
         assert_eq!(bench.sounds.played().len(), 1, "nor later");
+    }
+
+    #[test]
+    fn a_sound_that_plays_goes_on_as_visible_as_its_vizlet_is() {
+        let bench = Bench::new("sounds-hidden");
+        bench.take("horn.wav", WAV).unwrap();
+        let engram = audio("horn.wav");
+        bench.read_until(&engram, None);
+        // WHY: at 0 the test makes no noise.
+        bench.sounds.set_volume(0.0, false);
+        let (one, other) = (VizletId::generate(), VizletId::generate());
+        let now = Instant::now();
+        let shown = Visible::at_once(true, now);
+        for vizlet in [one, other] {
+            bench.sounds.play(vizlet, shown, &engram);
+        }
+        let mut going = shown;
+        going.turn(false, Duration::from_secs(2), now);
+        bench
+            .sounds
+            .follow(&HashMap::from([(one, going), (other, shown)]));
+
+        let state = bench.sounds.state();
+        assert_eq!(state.played.len(), 2, "hiding stops nothing");
+        let half = now + Duration::from_secs(1);
+        let level = |vizlet| now_visible(&state.played[&(vizlet, engram.id())].visible).level(half);
+        assert_eq!((level(one), level(other)), (0.5, 1.0));
     }
 
     #[test]
