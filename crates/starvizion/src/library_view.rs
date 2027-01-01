@@ -1,5 +1,5 @@
 //! The LIBRARY, the landing page (`docs/ui-layout.md`, Library View): Vizlets, HoloFrames and Library, in thirds. The
-//! Vizlets are cards with a still picture of what each last drew (`card_pictures.rs`): its play button switches its
+//! Vizlets are cards with a still picture of what each last drew (`card_pictures.rs`): its On/Off button switches its
 //! window on or off, a click selects it, a double-click opens it in the Editor, and its "···" menu renames, duplicates,
 //! saves, exports or deletes it. A Vizlet card dragged from the Library (`library_panel.rs`) onto the Vizlets makes one
 //! there, and a HoloFrame card dragged onto the HoloFrames one there. The HoloFrames in the middle are in
@@ -12,6 +12,7 @@ use starvizion_model::{Library, SavedKind, SavedSummary, UserLibrary, VizletId};
 
 use crate::card::{self, CARD, GAP, NAME, Renaming};
 use crate::card_pictures::{PictureOf, Shown};
+use crate::graph_editor::window_controls::{self, ROUND};
 use crate::holoframe_cards::{DraggedVizlet, HoloFrameAction, HoloFrameCards};
 use crate::library_panel::{LibraryPanel, PanelAction};
 use crate::theme::{self, POSTER};
@@ -252,7 +253,7 @@ impl LibraryView {
         } else if clicked {
             self.selected = (!card.selected).then_some(card.id);
         }
-        if play_button(ui, poster, card).clicked() {
+        if on_off_button(ui, poster, card).clicked() {
             action = Some(LibraryAction::Switch(card.id, !card.on));
         }
         self.menu(ui, poster, card).or(action)
@@ -367,17 +368,13 @@ fn dropped(ui: &Ui, columns: [(Column, Rect); 2]) -> Option<LibraryAction> {
     Some(LibraryAction::Dropped((*card).clone(), column))
 }
 
-/// The round button that switches the Vizlet's window on or off.
-fn play_button(ui: &Ui, poster: Rect, card: &Card<'_>) -> Response {
-    let hint = if card.on {
-        "Switch its window off"
-    } else {
-        "Switch its window on"
-    };
-    let id = Id::unique(("vizlet_play", card.id));
-    let button = card::button_over(ui, card::round_button_rect(poster), id, hint);
-    card::paint_play_button(ui, &button, card.on);
-    button
+/// The round button that turns the Vizlet on or off.
+fn on_off_button(ui: &Ui, poster: Rect, card: &Card<'_>) -> Response {
+    let id = Id::unique(("vizlet_on_off", card.id));
+    let middle = card::round_button_rect(poster).center();
+    let rect = Rect::from_center_size(middle, Vec2::splat(ROUND));
+    let hint = window_controls::on_off_hint(card.on);
+    window_controls::power_button(ui, rect, id, card.on, hint)
 }
 
 #[cfg(test)]
@@ -484,11 +481,11 @@ mod tests {
             action
         }
 
-        /// Clicks a card's play button, which has no text to find it by.
-        fn play(&mut self, id: VizletId) -> Option<LibraryAction> {
+        /// Clicks a card's On/Off button, which has no text to find it by.
+        fn click_power(&mut self, id: VizletId) -> Option<LibraryAction> {
             let button = self
                 .context
-                .read_response(Id::unique(("vizlet_play", id)))
+                .read_response(Id::unique(("vizlet_on_off", id)))
                 .expect("the card is in view");
             let clicked = self.click_at(button.rect.center());
             self.settle().or(clicked)
@@ -535,7 +532,7 @@ mod tests {
         let (mut bench, ids) = Bench::new(&["Throttle"]);
         assert!(bench.place_of("OFF").is_some());
         assert_eq!(
-            bench.play(ids[0]),
+            bench.click_power(ids[0]),
             Some(LibraryAction::Switch(ids[0], true))
         );
 
@@ -544,7 +541,7 @@ mod tests {
 
         assert!(bench.place_of("ON").is_some());
         assert_eq!(
-            bench.play(ids[0]),
+            bench.click_power(ids[0]),
             Some(LibraryAction::Switch(ids[0], false))
         );
     }

@@ -18,7 +18,7 @@ A **HoloFrame** is a named group of Vizlets that are turned on and off, and show
 
 - A Vizlet can be turned off by hand while its HoloFrame is on. Turned on by hand again, it is the user's, and stays on when the HoloFrame goes off.
 - A Vizlet put into a HoloFrame that is on goes on at once. One taken out stays on, as if the user had turned it on, so that OBS does not lose its window.
-- HoloFrames that were on when StarVizion closed are on at the next start.
+- HoloFrames that were on when StarVizion closed are on at the next start. One set to start with StarVizion is on at every start, also if it was off ([D120](DECISIONS.md#d120-a-power-button-turns-on-and-off-and-play-means-start-with-starvizion)).
 
 **Shown and hidden:** while a HoloFrame is on, its **Hide** button hides its Vizlets, and **Show** shows them again. That is not saved: turned on, also after a restart, it is shown. A state from a plugin can hide its Vizlets and show them again too, for example hide them while the user is on the star map. One the user hid stays hidden until they click Show, whatever the state is. While a state hides it, Show is grey. How a Vizlet does that is its own affair: see [Showing and hiding](ui-layout.md#showing-and-hiding-never-closes-a-window). The HoloFrame only sets the state. Without a signal its Vizlets are shown **(ours)**.
 

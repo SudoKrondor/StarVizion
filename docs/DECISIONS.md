@@ -4388,3 +4388,14 @@ There were two gaps, both closed in 31d: names that differ only in capitals coun
 - **Counted are only an AppImage and an installed StarVizion,** as with updates ([D114](#d114-packages-releases-and-updates)), and none with a data folder named at the start: that is a second one beside the daily one, or the one the release workflow starts to try the setup.
 - **A crate of its own, `crates/install-count`,** makes the requests, and a thread of its own calls it. Without internet only the Output Log says so, and it tries again in an hour.
 - **Switching it off stops it, and removes nothing.** That installation counts as gone after 30 days.
+
+## D120. A power button turns on and off, and play means start with StarVizion
+
+*Alan, 2027-01-01.*
+
+- **On and Off have one sign, the power button** of the Vizlet node ([D116](#d116-the-vizlet-node-has-an-onoff-button)): also on a HoloFrame's node, on its card, and on the Vizlets' cards in LIBRARY. Play and stop are gone. What a click does is as it was.
+- **Play means "open when StarVizion starts".** A HoloFrame has that button too, beside the power button on its node and its card. While it is on, StarVizion turns the whole HoloFrame on at every start, as a click on its power button does, and shown unless its show/hide trigger says to hide. A click opens or closes nothing now.
+- **It is a setting of the HoloFrame,** off at first, and for those there were before (script `0046__holoframe_start`). Undo covers it. A copy out of the Library or a file has it off, and one put back from a backup keeps it.
+- **A Vizlet's own setting is never changed.** It opens if its own or its HoloFrame's is on, once. If its own is on, it stays on when the HoloFrame is turned off. *Decided by Alan, 2027-01-01:* a Vizlet turned off by hand while its HoloFrame is set to start with StarVizion comes back on with the rest of the HoloFrame at the next start.
+- **What was on when StarVizion closed still comes back on,** whatever this setting is.
+- **Green is on and white is off,** with a dark sign, for these buttons and all the round ones on the Vizlet node. The green is that of the label ON, the same in every theme. The round buttons on other nodes stay as they were.

@@ -1289,6 +1289,36 @@ fn a_window_of_layout_28_has_no_outline_and_one_switched_on_is_saved() {
     assert_eq!(read(&path, &whole), whole);
 }
 
+/// Layout 45: no HoloFrame started with StarVizion.
+#[test]
+fn a_holoframe_of_layout_45_does_not_start_with_starvizion_until_it_is_set_to() {
+    let folder = TempFolder::new();
+    let path = folder.database();
+    let whole = everything();
+    let mut racing = HoloFrame::new("Racing");
+    racing.put_in(whole.vizlet.id());
+    save(&path, &[&whole]);
+    change(&path, |autosave| autosave.holoframe_changed(racing.clone()));
+    let connection = Connection::open(&path).unwrap();
+    connection
+        .execute_batch(
+            "ALTER TABLE holoframes DROP COLUMN open_at_start;
+             DELETE FROM upgrades WHERE name = '0046__holoframe_start';",
+        )
+        .unwrap();
+    drop(connection);
+
+    let database = Database::open(&path).unwrap();
+    assert_eq!(database.holoframes().unwrap(), [racing.clone()]);
+    assert!(!racing.open_at_start);
+    drop(database);
+
+    racing.open_at_start = true;
+    change(&path, |autosave| autosave.holoframe_changed(racing.clone()));
+    let database = Database::open(&path).unwrap();
+    assert_eq!(database.holoframes().unwrap(), [racing]);
+}
+
 /// Layout 44: a HoloFrame was left of its Vizlets in its editor.
 #[test]
 fn a_holoframe_of_layout_44_goes_right_of_its_vizlets_and_one_that_was_there_stays() {

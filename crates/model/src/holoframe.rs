@@ -16,6 +16,8 @@ pub struct HoloFrame {
     pub name: String,
     /// Its show/hide trigger. Its states are those of the plugins in it.
     pub show_when: ShowWhen,
+    /// StarVizion turns it on whenever it starts (D120). The Vizlets in it have a setting of their own for that.
+    pub open_at_start: bool,
     /// Where its own node is in the HoloFrame Editor.
     place: GraphPosition,
     /// The plugins whose states can show and hide it, in the order they were put in, each once.
@@ -70,6 +72,7 @@ impl HoloFrame {
             // WHY: a plugin put in hides the Vizlets while its state is on, as on the star map, and does nothing
             // while it gives no signal.
             show_when: ShowWhen::new(ShowKind::HideWhile),
+            open_at_start: false,
             place: GraphPosition::default(),
             plugins: Vec::new(),
             members: Vec::new(),
@@ -89,8 +92,8 @@ impl HoloFrame {
         self.vizlets().any(|other| other == vizlet)
     }
 
-    /// Puts a Vizlet in, after the others, with its node in the next free place. One that is in it already stays where it
-    /// is.
+    /// Puts a Vizlet in, after the others, with its node in the next free place. One that is in it already stays
+    /// where it is.
     pub fn put_in(&mut self, vizlet: VizletId) {
         self.put_in_at(vizlet, self.next_place());
     }
@@ -180,11 +183,13 @@ impl HoloFrame {
 
 impl WholeHoloFrame {
     /// A separate one called `name` that is otherwise the same: it, its Vizlets and all their parts have ids of their
-    /// own. The Vizlets keep their names.
+    /// own. The Vizlets keep their names. It does not start with StarVizion, whatever this one does: the user says so
+    /// for each.
     pub fn copy(&self, name: &str) -> WholeHoloFrame {
         let mut copy = self.clone();
         copy.holoframe.id = HoloFrameId::generate();
         name.clone_into(&mut copy.holoframe.name);
+        copy.holoframe.open_at_start = false;
         for (member, whole) in copy.holoframe.members.iter_mut().zip(&mut copy.vizlets) {
             *whole = whole.copy(&whole.vizlet.name);
             member.vizlet = whole.vizlet.id();
@@ -210,6 +215,16 @@ mod tests {
         racing.take_out(throttle);
         assert!(racing.vizlets().eq([stick, chat]));
         assert!(!racing.has(throttle));
+    }
+
+    #[test]
+    fn a_copy_does_not_start_with_starvizion() {
+        let mut holoframe = HoloFrame::new("Racing");
+        assert!(!holoframe.open_at_start);
+        holoframe.open_at_start = true;
+        let vizlets = Vec::new();
+        let whole = WholeHoloFrame { holoframe, vizlets };
+        assert!(!whole.copy("Racing 2").holoframe.open_at_start);
     }
 
     #[test]

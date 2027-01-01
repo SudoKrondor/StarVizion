@@ -55,7 +55,7 @@ pub mod synapse_text;
 mod template_list;
 mod try_it;
 mod when_pressed_box;
-mod window_controls;
+pub mod window_controls;
 mod wires;
 
 use std::collections::{HashMap, HashSet};
@@ -3315,10 +3315,10 @@ impl Viewer<'_> {
 }
 
 impl Viewer<'_> {
-    /// The Vizlet node's window controls: On/Off, which is the app's to do, the switches (Always on top, Click-through, Locked,
-    /// Open when StarVizion starts) and the size and position boxes. A change goes into the
-    /// Vizlet's window settings at once, to be saved, shown in the Vizlet Window tab and given to
-    /// its window.
+    /// The Vizlet node's window controls: On/Off, which is the app's to do, the switches (Always on top,
+    /// Click-through, Locked, Open when StarVizion starts, Show outline) and the size and position boxes.
+    /// A change goes into the Vizlet's window settings at once, to be saved, shown in the Vizlet Window tab
+    /// and given to its window.
     fn window_controls(&mut self, ui: &mut Ui) {
         let row = Id::unique(("window_controls", self.vizlet));
         let done = window_controls::show(ui, row, self.window, self.is_on);

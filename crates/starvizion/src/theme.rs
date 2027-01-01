@@ -82,9 +82,9 @@ pub struct Poster {
     pub kind_words: Color32,
     pub on: Color32,
     pub off: Color32,
-    /// The round play button, and the triangle or square on it.
-    pub play: Color32,
-    pub play_sign: Color32,
+    /// The round button that uses a copy, and the + on it.
+    pub use_button: Color32,
+    pub use_sign: Color32,
     /// The "···", and what is behind it under the pointer.
     pub sign: Color32,
     pub hovered: Color32,
@@ -97,8 +97,8 @@ pub const POSTER: Poster = Poster {
     kind_words: rgb(0xFFFFFF),
     on: rgb(0x5FE05F),
     off: rgb(0xAAAAAA),
-    play: Color32::from_rgba_premultiplied(235, 235, 235, 235),
-    play_sign: rgb(0x222222),
+    use_button: Color32::from_rgba_premultiplied(235, 235, 235, 235),
+    use_sign: rgb(0x222222),
     sign: rgb(0xDDDDDD),
     hovered: Color32::from_rgba_premultiplied(51, 51, 51, 51),
 };

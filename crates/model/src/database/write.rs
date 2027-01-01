@@ -73,8 +73,9 @@ pub(super) fn holoframe(
     item_row(transaction, item, kind, &holoframe.name, &super::now())?;
     let query = "INSERT OR IGNORE INTO holoframes (item_id) VALUES (?1)";
     transaction.execute(query, [item])?;
-    let query = "UPDATE holoframes SET visibility = ?2 WHERE item_id = ?1";
-    transaction.execute(query, (item, holoframe.show_when.kind.word()))?;
+    let query = "UPDATE holoframes SET visibility = ?2, open_at_start = ?3 WHERE item_id = ?1";
+    let kind = holoframe.show_when.kind.word();
+    transaction.execute(query, (item, kind, holoframe.open_at_start))?;
     show_states(transaction, item, &holoframe.show_when)?;
     transaction.execute("DELETE FROM holoframe_plugins WHERE item_id = ?1", [item])?;
     transaction.execute("DELETE FROM holoframe_vizlets WHERE item_id = ?1", [item])?;

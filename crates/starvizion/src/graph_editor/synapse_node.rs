@@ -43,7 +43,7 @@ use crate::plugins::{self, Plugins};
 use crate::signal_reach::{self, Reach};
 use crate::synapse_check::{ErrorCache, FormulaErrors};
 use crate::synapse_rows::{self, NodeOf, NodeValue, PropertyRow, SizeRow};
-use crate::theme;
+use crate::theme::{self, POSTER};
 use crate::{area_rows, glia_rows, kinesis_rows};
 
 /// The narrowest the draw piece in the title bar gets, its name cut short.
@@ -1582,6 +1582,44 @@ pub fn paint_round(
     pressed: bool,
     paint: impl FnOnce(&Painter, Rect, Color32),
 ) {
+    let (face, ink) = if pressed { (INK, FACE) } else { (FACE, INK) };
+    let face = if response.hovered() && !pressed {
+        Color32::WHITE
+    } else {
+        face
+    };
+    paint_round_in(ui, rect, response, (face, ink), paint);
+}
+
+/// As [`paint_round`], for something that is on or off: green while it is on, and white while it is off, with a dark
+/// sign (D120).
+pub fn paint_round_switch(
+    ui: &Ui,
+    rect: Rect,
+    response: &Response,
+    is_on: bool,
+    paint: impl FnOnce(&Painter, Rect, Color32),
+) {
+    let face = match (is_on, response.hovered()) {
+        (true, false) => POSTER.on,
+        (true, true) => POSTER.on.lerp_to_gamma(Color32::WHITE, 0.3),
+        (false, false) => FACE,
+        (false, true) => Color32::WHITE,
+    };
+    paint_round_in(ui, rect, response, (face, INK), paint);
+    if response.has_focus() {
+        let ring = (2.0, theme::palette(ui.ctx()).hot);
+        ui.painter().circle_stroke(rect.center(), ROUND / 2.0, ring);
+    }
+}
+
+fn paint_round_in(
+    ui: &Ui,
+    rect: Rect,
+    response: &Response,
+    (face, ink): (Color32, Color32),
+    paint: impl FnOnce(&Painter, Rect, Color32),
+) {
     let down = response.is_pointer_button_down_on();
     let lift = if down { 0.0 } else { -1.5 };
     let centre = rect.center() + vec2(0.0, lift);
@@ -1594,12 +1632,6 @@ pub fn paint_round(
             Color32::from_gray(0x7A),
         );
     }
-    let (face, ink) = if pressed { (INK, FACE) } else { (FACE, INK) };
-    let face = if response.hovered() && !pressed {
-        Color32::WHITE
-    } else {
-        face
-    };
     painter.circle(centre, radius, face, Stroke::new(2.0, INK));
     let icon = Rect::from_center_size(centre, vec2(radius * 1.3, radius * 1.3));
     paint(painter, icon, ink);

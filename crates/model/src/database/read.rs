@@ -53,13 +53,14 @@ pub(super) fn holoframes(connection: &Connection) -> Result<Vec<HoloFrame>, RowE
 pub(super) fn holoframe(connection: &Connection, id: HoloFrameId) -> Result<HoloFrame, RowError> {
     let item = &id.to_string();
     let states = show_states(connection, item)?;
-    let query =
-        "SELECT name, x, y, visibility FROM items JOIN holoframes ON item_id = id WHERE id = ?1";
+    let query = "SELECT name, x, y, visibility, open_at_start \
+                 FROM items JOIN holoframes ON item_id = id WHERE id = ?1";
     let mut holoframe = one(connection, query, [item], |row| {
         let name: String = row.get(0)?;
         let mut holoframe = HoloFrame::new(&name);
         holoframe.move_node(&HoloFrameNode::HoloFrame, position(row, 1)?);
         holoframe.show_when = show_when(word(row, 3)?, &states);
+        holoframe.open_at_start = row.get(4)?;
         Ok(holoframe)
     })?;
     holoframe.id = id;

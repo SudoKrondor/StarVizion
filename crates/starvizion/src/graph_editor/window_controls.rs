@@ -15,8 +15,9 @@ use starvizion_model::WindowSettings;
 
 use starvizion_model::{WindowPosition, WindowSize};
 
-use super::synapse_node::{ROUND, committed_text, paint_round};
-use crate::{own_window, window_panel};
+pub use super::synapse_node::ROUND;
+use super::synapse_node::{committed_text, paint_round_switch};
+use crate::{card, own_window, window_panel};
 
 /// Space between two switches, and between a number box and the next label.
 const GAP: f32 = 6.0;
@@ -197,7 +198,8 @@ pub fn show(ui: &mut Ui, row: Id, window: &mut WindowSettings, is_on: bool) -> D
     let mut done = Done::default();
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = GAP;
-        if on_off_button(ui, on_off_id(row), is_on).clicked() {
+        let (rect, _) = ui.allocate_exact_size(vec2(ROUND, ROUND), Sense::hover());
+        if power_button(ui, rect, on_off_id(row), is_on, on_off_hint(is_on)).clicked() {
             done.turn = Some(!is_on);
         }
         done.changed = switches(ui, row, window);
@@ -216,16 +218,30 @@ pub fn on_off_id(row: Id) -> Id {
     row.with("On/Off")
 }
 
-/// The round button that opens the Vizlet's window or closes it, dark while the Vizlet is on.
-fn on_off_button(ui: &mut Ui, id: Id, is_on: bool) -> Response {
-    let (rect, _) = ui.allocate_exact_size(vec2(ROUND, ROUND), Sense::hover());
-    let response = ui.interact(rect, id, Sense::click());
-    paint_round(ui, rect, &response, is_on, paint_power);
-    response.on_hover_text(on_off_hint(is_on))
+/// The round button at `rect` that turns a Vizlet or a HoloFrame on or off: here, and on the cards in LIBRARY (D120).
+pub fn power_button(ui: &Ui, rect: Rect, id: Id, is_on: bool, hint: &str) -> Response {
+    round_switch(ui, rect, id, (is_on, hint), paint_power)
 }
 
-/// What a click on the On/Off button will do.
-fn on_off_hint(is_on: bool) -> &'static str {
+/// The round button at `rect` with the sign of "Open when StarVizion starts", for a HoloFrame.
+pub fn start_button(ui: &Ui, rect: Rect, id: Id, is_on: bool, hint: &str) -> Response {
+    round_switch(ui, rect, id, (is_on, hint), paint_play)
+}
+
+fn round_switch(
+    ui: &Ui,
+    rect: Rect,
+    id: Id,
+    (is_on, hint): (bool, &str),
+    paint: impl FnOnce(&Painter, Rect, Color32),
+) -> Response {
+    let response = card::button_over(ui, rect, id, hint);
+    paint_round_switch(ui, rect, &response, is_on, paint);
+    response
+}
+
+/// What a click on a Vizlet's On/Off button will do.
+pub fn on_off_hint(is_on: bool) -> &'static str {
     if is_on {
         "Turn off (closes the Vizlet's window)"
     } else {
@@ -261,12 +277,12 @@ fn switches(ui: &mut Ui, row: Id, window: &mut WindowSettings) -> bool {
     flipped
 }
 
-/// A switch's round button, dark while it is on; its tooltip names it, says on or off, and
+/// A switch's round button, green while it is on; its tooltip names it, says on or off, and
 /// gives its `meaning`.
 fn button(ui: &mut Ui, id: Id, switch: Switch, on: bool, meaning: &str) -> Response {
     let (rect, _) = ui.allocate_exact_size(vec2(ROUND, ROUND), Sense::hover());
     let response = ui.interact(rect, id, Sense::click());
-    paint_round(ui, rect, &response, on, |painter, icon, ink| {
+    paint_round_switch(ui, rect, &response, on, |painter, icon, ink| {
         switch.paint(painter, icon, ink, on);
     });
     let state = if on { "on" } else { "off" };
@@ -361,7 +377,7 @@ fn paint_padlock(painter: &Painter, rect: Rect, ink: Color32, locked: bool) {
     }
 }
 
-/// A play triangle, as the Library's button that switches a window on: it opens by itself.
+/// A play triangle: it opens by itself.
 fn paint_play(painter: &Painter, rect: Rect, ink: Color32) {
     let half = rect.height() / 2.0;
     let left = rect.center().x - half * 0.7;
@@ -390,5 +406,51 @@ mod tests {
     fn the_on_off_buttons_tooltip_says_what_a_click_will_do() {
         assert_eq!(on_off_hint(false), "Turn on (opens the Vizlet's window)");
         assert_eq!(on_off_hint(true), "Turn off (closes the Vizlet's window)");
+    }
+
+    /// The colours of the faces of the round buttons that `draw` draws.
+    fn faces(mut draw: impl FnMut(&mut Ui)) -> Vec<Color32> {
+        let context = crate::theme::main_window_context();
+        let mut output = context.run_ui(eframe::egui::RawInput::default(), |ui| draw(ui));
+        output.textures_delta.clear();
+        let shapes = output.shapes.into_iter();
+        let faces = shapes.filter_map(|clipped| match clipped.shape {
+            Shape::Circle(circle) if circle.stroke != Stroke::NONE => Some(circle.fill),
+            _ => None,
+        });
+        faces.collect()
+    }
+
+    #[test]
+    fn every_round_button_has_the_green_of_the_on_label_while_it_is_on_and_is_white_while_off() {
+        let green = card::state_words(true, false).1;
+        for is_on in [false, true] {
+            let mut window = WindowSettings {
+                always_on_top: is_on,
+                click_through: is_on,
+                locked: is_on,
+                open_at_start: is_on,
+                outline: is_on,
+                ..crate::graph_editor::new_vizlet(
+                    &starvizion_model::Library::default(),
+                    WindowPosition::default(),
+                )
+                .window
+            };
+            let on_the_node = faces(|ui| {
+                show(ui, Id::unique("row"), &mut window, is_on);
+            });
+            let of_a_holoframe = faces(|ui| {
+                let rect = Rect::from_min_size(Pos2::new(40.0, 40.0), vec2(ROUND, ROUND));
+                power_button(ui, rect, Id::unique("power"), is_on, "");
+                start_button(ui, rect, Id::unique("start"), is_on, "");
+            });
+            assert_eq!((on_the_node.len(), of_a_holoframe.len()), (6, 2));
+            for face in on_the_node.into_iter().chain(of_a_holoframe) {
+                assert_eq!(face == green, is_on, "{face:?}");
+                let is_white = [face.r(), face.g(), face.b()].iter().all(|&c| c >= 0xF0);
+                assert_eq!(is_white, !is_on, "{face:?}");
+            }
+        }
     }
 }
