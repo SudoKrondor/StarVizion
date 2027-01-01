@@ -24,7 +24,7 @@ use super::graph_place::GraphView;
 use super::room;
 use super::stack::{Front, Stack};
 use super::synapse_at;
-use super::synapse_node::{SMALLEST_PIECE, SynapseUi, button_width};
+use super::synapse_node::{SMALLEST_PIECE, SynapseUi, button_width, remove_width};
 use super::synapse_preview::Preview;
 use super::synapse_text::SynapseText;
 use super::try_it::TryIt;
@@ -340,7 +340,12 @@ impl Viewer<'_> {
         };
         let start = ui.cursor().min.x;
         let width = self.node_width(shown).unwrap_or(f32::INFINITY);
-        if start - left + button_width(ui, "Edit") + SMALLEST_PIECE > width {
+        let cross = if self.has_remove(shown) {
+            remove_width(ui)
+        } else {
+            0.0
+        };
+        if start - left + button_width(ui, "Edit") + cross + SMALLEST_PIECE > width {
             return 0.0;
         }
         if ui.small_button("Edit").on_hover_text(EDIT_HINT).clicked() {

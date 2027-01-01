@@ -21,12 +21,13 @@ use starvizion_model::{
 
 use super::graph_place::{self, GraphView, Place};
 use super::holoframe_pane::DraggedPlugin;
+use super::remove;
 use super::selection::Click;
+use super::synapse_node::remove_width;
 use crate::card::{self, CARD, INSET, Renaming};
 use crate::card_pictures::{PictureOf, Shown};
 use crate::graph_view::Tint;
 use crate::holoframe_cards::{self, HoloFrameAction};
-use crate::pieces::{self, CLOSE_SIZE};
 use crate::plugins::Plugins;
 use crate::show_when_rows;
 use crate::theme::{self, POSTER};
@@ -326,13 +327,11 @@ impl Viewer<'_, '_> {
         (cross_id, take_out): (Id, HoloFrameAction),
     ) {
         let (rect, _) = ui.allocate_exact_size(vec2(CARD, TITLE), Sense::hover());
-        let (words, end) = rect.split_left_right_at_x(rect.right() - TITLE);
+        let (words, end) = rect.split_left_right_at_x(rect.right() - remove_width(ui));
         title(ui, words, name, hint);
-        let cross = Rect::from_center_size(end.center(), Vec2::splat(CLOSE_SIZE));
-        let hint = format!("Take {name} out of this HoloFrame");
-        let button = card::button_over(ui, cross, cross_id, &hint);
-        pieces::paint_close(ui.painter(), cross, button.hovered() || button.has_focus());
-        if button.clicked() {
+        let layout = Layout::right_to_left(Align::Center);
+        let mut ui = ui.new_child(UiBuilder::new().max_rect(end).layout(layout));
+        if remove::button(&mut ui, cross_id).clicked() {
             self.done.actions.push(take_out);
         }
     }
