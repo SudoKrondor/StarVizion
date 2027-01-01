@@ -1209,6 +1209,9 @@ impl StarVizionApp {
         if let Some(vizlet) = to_try.and_then(|id| self.library.vizlet(id)) {
             self.windows.try_transition(vizlet, Instant::now());
         }
+        if let Some((id, on)) = self.graph_editor.take_turn_asked() {
+            self.switch(id, on);
+        }
         for action in self.graph_editor.take_holoframe_actions() {
             self.holoframe_action(action);
         }
@@ -5756,6 +5759,44 @@ mod tests {
         }
         assert!(whole(&bench).engrams[0].in_synapse("OutlineStyle"));
         assert_eq!(whole(&bench).synapses[0], picked);
+    }
+
+    /// Clicks the On/Off button on the Vizlet's node.
+    fn click_on_off(bench: &mut Bench, id: VizletId) {
+        let button = crate::graph_editor::on_off_id(id);
+        let button = bench.context.read_response(button).unwrap();
+        let to_screen = bench.context.layer_transform_to_global(button.layer_id);
+        bench.click_at(to_screen.unwrap_or_default() * button.rect.center());
+    }
+
+    #[test]
+    fn on_off_on_the_vizlet_node_closes_and_opens_the_window_and_leaves_the_rest() {
+        let mut bench = Bench::new("on-off");
+        let id = bench.vizlet();
+        let moved = WindowAction::Moved(WindowPosition { x: 321.0, y: 123.0 });
+        bench.app.change_window(id, moved);
+        bench.frame(Vec::new());
+        let before = bench.app.library.whole_vizlet(id);
+        let steps = bench.app.history.next(Way::Undo);
+        let is_open = |bench: &Bench| bench.app.windows.readout(id).is_some();
+        assert!(bench.app.windows.is_on(id) && is_open(&bench));
+
+        click_on_off(&mut bench, id);
+        assert!(!bench.app.windows.is_on(id));
+        assert!(!is_open(&bench), "there is no window, not an empty one");
+        assert!(bench.app.graph_editor.open_vizlets().any(|it| it == id));
+        assert_eq!(bench.app.library.whole_vizlet(id), before);
+
+        click_on_off(&mut bench, id);
+        assert!(bench.app.windows.is_on(id) && is_open(&bench));
+        assert_eq!(bench.app.library.whole_vizlet(id), before, "same place");
+        assert_eq!(bench.app.history.next(Way::Undo), steps, "no step to undo");
+
+        // WHY: as the Library and Close in the window's menu do it.
+        bench.app.switch(id, false);
+        bench.frame(Vec::new());
+        click_on_off(&mut bench, id);
+        assert!(bench.app.windows.is_on(id), "it knew it was off");
     }
 
     #[test]

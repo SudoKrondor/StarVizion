@@ -1,11 +1,12 @@
 //! The Vizlet node's window controls. Just under the title bar and above the lines of what it
-//! shows: a row of switches (Always on top, Click-through, Locked, Open when StarVizion starts,
+//! shows: the On/Off button, which opens and closes the window (D116), and a row of switches
+//! (Always on top, Click-through, Locked, Open when StarVizion starts,
 //! Show outline), one round button each, then number boxes for the window's place on screen. Below the slots:
-//! a box each for its width and height. They change
+//! a box each for its width and height. All but On/Off change
 //! the same `WindowSettings` as the Vizlet Window tab, so a change in either shows in the other,
-//! and a moved window shows its new place in the boxes.
+//! and a moved window shows its new place in the boxes. On/Off is no setting: the app keeps what is on.
 
-use std::f32::consts::PI;
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use eframe::egui::{
     Color32, Id, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui, vec2,
@@ -181,17 +182,55 @@ impl Number {
     }
 }
 
-/// The controls under the title for `window`: the switches, then X and Y. Their ids are under
-/// `row`. Returns whether one changed it, already in `window`.
-pub fn show(ui: &mut Ui, row: Id, window: &mut WindowSettings) -> bool {
-    let mut changed = switches(ui, row, window);
+/// What was done with the controls under the title.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Done {
+    /// A setting changed, already in the window settings given.
+    pub changed: bool,
+    /// The Vizlet is to be turned on or off.
+    pub turn: Option<bool>,
+}
+
+/// The controls under the title for `window`, of a Vizlet that is on or not: On/Off and the switches,
+/// then X and Y. Their ids are under `row`.
+pub fn show(ui: &mut Ui, row: Id, window: &mut WindowSettings, is_on: bool) -> Done {
+    let mut done = Done::default();
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = GAP;
+        if on_off_button(ui, on_off_id(row), is_on).clicked() {
+            done.turn = Some(!is_on);
+        }
+        done.changed = switches(ui, row, window);
+    });
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = GAP;
         for number in Number::PLACE {
-            changed |= number_box(ui, row, number, window);
+            done.changed |= number_box(ui, row, number, window);
         }
     });
-    changed
+    done
+}
+
+/// The id of the On/Off button on the Vizlet node whose controls are under `row`.
+pub fn on_off_id(row: Id) -> Id {
+    row.with("On/Off")
+}
+
+/// The round button that opens the Vizlet's window or closes it, dark while the Vizlet is on.
+fn on_off_button(ui: &mut Ui, id: Id, is_on: bool) -> Response {
+    let (rect, _) = ui.allocate_exact_size(vec2(ROUND, ROUND), Sense::hover());
+    let response = ui.interact(rect, id, Sense::click());
+    paint_round(ui, rect, &response, is_on, paint_power);
+    response.on_hover_text(on_off_hint(is_on))
+}
+
+/// What a click on the On/Off button will do.
+fn on_off_hint(is_on: bool) -> &'static str {
+    if is_on {
+        "Turn off (closes the Vizlet's window)"
+    } else {
+        "Turn on (opens the Vizlet's window)"
+    }
 }
 
 /// A number's label and box. A number typed in is kept on Enter or a click elsewhere; one that
@@ -207,21 +246,18 @@ pub fn number_box(ui: &mut Ui, row: Id, number: Number, window: &mut WindowSetti
     number.set(window, value)
 }
 
-/// The row of switches. Returns whether one was flipped.
+/// The switches, side by side. Returns whether one was flipped.
 fn switches(ui: &mut Ui, row: Id, window: &mut WindowSettings) -> bool {
     let mut flipped = false;
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = GAP;
-        for switch in Switch::ALL {
-            let on = *switch.setting(window);
-            let meaning = switch.meaning(window);
-            if button(ui, switch.id(row), switch, on, meaning).clicked() {
-                let setting = switch.setting(window);
-                *setting = !*setting;
-                flipped = true;
-            }
+    for switch in Switch::ALL {
+        let on = *switch.setting(window);
+        let meaning = switch.meaning(window);
+        if button(ui, switch.id(row), switch, on, meaning).clicked() {
+            let setting = switch.setting(window);
+            *setting = !*setting;
+            flipped = true;
         }
-    });
+    }
     flipped
 }
 
@@ -235,6 +271,22 @@ fn button(ui: &mut Ui, id: Id, switch: Switch, on: bool, meaning: &str) -> Respo
     });
     let state = if on { "on" } else { "off" };
     response.on_hover_text(format!("{}: {state}\n{}", switch.name(), meaning))
+}
+
+/// The power sign: a ring open at the top, with a line down into it.
+fn paint_power(painter: &Painter, rect: Rect, ink: Color32) {
+    let stroke = Stroke::new(1.8, ink);
+    let radius = rect.height() * 0.42;
+    let centre = rect.center() + vec2(0.0, rect.height() * 0.06);
+    let gap = 0.7;
+    let ring = (0..=24)
+        .map(|step| {
+            let angle = gap - FRAC_PI_2 + (TAU - 2.0 * gap) * step as f32 / 24.0;
+            centre + vec2(angle.cos(), angle.sin()) * radius
+        })
+        .collect();
+    painter.add(Shape::line(ring, stroke));
+    painter.line_segment([Pos2::new(centre.x, rect.top()), centre], stroke);
 }
 
 /// A bar along the top with an arrow up to it: above everything else.
@@ -328,4 +380,15 @@ fn paint_play(painter: &Painter, rect: Rect, ink: Color32) {
 fn paint_square(painter: &Painter, rect: Rect, ink: Color32) {
     let square = Rect::from_center_size(rect.center(), rect.size() * 0.8);
     painter.rect_stroke(square, 0.0, Stroke::new(1.8, ink), StrokeKind::Middle);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_on_off_buttons_tooltip_says_what_a_click_will_do() {
+        assert_eq!(on_off_hint(false), "Turn on (opens the Vizlet's window)");
+        assert_eq!(on_off_hint(true), "Turn off (closes the Vizlet's window)");
+    }
 }

@@ -1330,7 +1330,7 @@ Signal socket … go"); to confirm with Alan.*
 
 *Krondor, 2026-12-21, building YouTube chat Vizlets: chat text needs a font that suits the stream, bold and italic,
 and a shadow to stay readable over a game. Built by Claude, 2026-12-21. Decision 2 overlaps the Glia node in Alan's
-[Synapse mockup](mockups/Synapse-Mockup.html); to go over with Alan.*
+[Synapse mockup](mockups/StarVizion_Graph_Editor.html); to go over with Alan.*
 
 1. **The font family is an installed font, picked from a list.** StarVizion looks for the installed fonts once, on
    a thread of its own at start (`fontdb`; on Linux its `fontconfig` feature finds the font folders as other apps
@@ -1543,7 +1543,7 @@ plan; our picks, for Alan to change*)
 - **Its card** has a still picture of what goes out of the Cortex when it is saved, in a window of the Vizlet's size, with a small piece and a count for each kind of node in it at the bottom. Resting the pointer on it says the same in words. One that
   draws nothing has only the words.
 - **The filter is Cortexes,** beside Vizlets and Nodes. There are no templates of Cortexes yet: no slice names any, though the mockup shows eight. To ask Alan.
-- **Deleting one does not ask,** as for a node ([D80](#d80-what-may-open-over-the-window)). Undo brings it back.
+- **Deleting one does not ask,** as for a node ([D80](#d80-rules-for-the-whole-interface)). Undo brings it back.
 - **A device in it comes along,** with what it took the place of. One the user does not have shows as missing until another is picked and its Signals are matched ([D65](#d65-another-device-a-missing-device-an-unplugged-device)).
 - **The database is not upgraded.** A saved Cortex is an item of the kind `cortex` with its nodes and one row in `cortexes`. An older build cannot list the Library once there is one in it.
 
@@ -4336,3 +4336,13 @@ There were two gaps, both closed in 31d: names that differ only in capitals coun
 - **What no longer fits scrolls:** the left pane, and the settings in the dialog, with **Close** always in view. In the Engram editor the settings also scroll sideways.
 - **In the Engram and the Synapse editor each pane stops where the others would have too little left.** In a small window PREVIEW lay over TRY IT, and StarCalc had no room for its text.
 - **Some nodes are a little wider** ([D82](#d82-every-node-on-the-graph-can-be-resized)), as their small text is larger: a Kinesis starts at 290 points, which is also its smallest, and a Glia's smallest is 272.
+
+## D116. The Vizlet node has an On/Off button
+
+*Alan, 2027-01-01.*
+
+- **The first round button on the Vizlet node opens and closes the Vizlet's window.** On, the window is there, and OBS, SteamVR and Desktop+ can find it. Off, there is no window.
+- **On and Off are not visible and invisible** ([D113](#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them)). A Vizlet that is on and invisible still has its window, so the button says it is on.
+- **It is the same on and off as in the Library** and in the window's own menu, not a setting of the Vizlet: Undo does not cover it, and "Open when StarVizion starts" is apart from it.
+- **The tooltip says what a click will do:** "Turn on (opens the Vizlet's window)" or "Turn off (closes the Vizlet's window)".
+- **The Vizlet node's smallest width is 182,** where it was 170, for six buttons to fit.
