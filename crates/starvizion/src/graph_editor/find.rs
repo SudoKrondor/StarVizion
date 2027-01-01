@@ -189,7 +189,7 @@ mod tests {
             let mut bench = Bench {
                 editor,
                 library,
-                context: egui::Context::default(),
+                context: crate::theme::main_window_context(),
                 vizlet: id,
                 nodes,
             };

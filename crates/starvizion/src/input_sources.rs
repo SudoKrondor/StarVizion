@@ -126,25 +126,40 @@ fn panes(
         ui.colored_label(ui.visuals().error_fg_color, error);
     }
     let search = state.search.trim().to_lowercase();
+    let scrolled = egui::ScrollArea::vertical()
+        .id_salt("input_sources")
+        .auto_shrink([false, true]);
+    let sources = |ui: &mut Ui| sources(ui, state, (devices, &search), plugins, under_devices);
+    scrolled.show(ui, sources).inner
+}
+
+/// What is under the search box, and scrolls: the devices, what `search` finds, and the plugins.
+fn sources(
+    ui: &mut Ui,
+    state: &mut InputSourcesState,
+    (devices, search): (Devices, &str),
+    plugins: &mut [&mut dyn Control],
+    under_devices: impl FnOnce(&mut Ui, &str),
+) -> Option<DeviceIdentity> {
     heading(ui, "DEVICES");
-    let clicked = device_tiles(ui, devices, &search);
+    let clicked = device_tiles(ui, devices, search);
     for controller in devices.table.unread() {
         unread_controller(ui, controller, &mut state.copied);
     }
-    under_devices(ui, &search);
+    under_devices(ui, search);
     let usable = plugins
         .iter_mut()
         .filter(|plugin| plugin.description().problems().is_empty());
     let plugins: Vec<&mut &mut dyn Control> = usable.collect();
     if !search.is_empty() {
-        let mut found = signals_found(devices, &search);
+        let mut found = signals_found(devices, search);
         for plugin in &plugins {
-            found.extend(items_found(plugin.description(), &search));
+            found.extend(items_found(plugin.description(), search));
         }
         found_list(ui, &found);
     }
     heading(ui, "PLUGINS");
-    plugin_tiles(ui, state, plugins, &search);
+    plugin_tiles(ui, state, plugins, search);
     clicked
 }
 
@@ -296,7 +311,7 @@ fn unread_controller(ui: &mut Ui, controller: &UnreadController, copied: &mut Op
 /// right-click menu, or by Ctrl+C with nothing selected. What is selected, the field copies itself.
 fn command_field(ui: &mut Ui, command: &str) -> bool {
     let mut text = command;
-    // WHY: the pane does not scroll, and the plugins are below.
+    // WHY: a long one would push the plugins, which are below, out of view.
     let scrolled = egui::ScrollArea::vertical().max_height(COMMAND_HEIGHT);
     let scrolled = scrolled.id_salt(command).auto_shrink([false, true]);
     let field = scrolled.show(ui, |ui| {
@@ -545,7 +560,7 @@ mod tests {
                 buttons: vec![false; 12],
             }));
             let mut bench = Bench {
-                context: egui::Context::default(),
+                context: crate::theme::main_window_context(),
                 table,
                 names: DeviceNames::default(),
                 state: InputSourcesState::default(),

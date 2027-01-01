@@ -1,4 +1,4 @@
-//! The Settings dialog, opened with the gear (D62), and what it sets: the theme and the moving
+//! The Settings dialog, opened with the gear (D62), and what it sets: the theme, the text size (D115) and the moving
 //! dashes, and how loud sounds are, with the mute of the top bar (D105). Kept in `settings.json`, outside the database (D77), with the colour picker's palette
 //! (Refactor 7c).
 //! Whether StarVizion looks for new versions is set here too (D114).
@@ -12,11 +12,15 @@ use crate::backup_page::{self, Now, PageAction};
 use crate::backups::{BackupMaker, State};
 use crate::folders::Folders;
 use crate::settings_file::{self, LatestSave};
+use crate::text_size::TextSize;
 use crate::theme::Theme;
 use crate::updates::Look;
 
 const FILE: &str = "settings.json";
-const WIDTH: f32 = 280.0;
+const WIDTH: f32 = 300.0;
+/// What is left free above and below the dialog in a low window, with its frame and the Close button.
+const AROUND: f32 = 64.0;
+const SIZE_KEYS: &str = "How large everything in StarVizion is. Ctrl and + or - changes it too, and Ctrl and 0 puts it back";
 /// How tall the list of backups is before it scrolls.
 const BACKUPS_HEIGHT: f32 = 110.0;
 /// How many backups of StarVizion's own the user can have it keep.
@@ -26,6 +30,7 @@ const MOST_BACKUPS: usize = 99;
 #[serde(default)]
 pub struct AppSettings {
     pub theme: Theme,
+    pub text_size: TextSize,
     /// The dashes on Signal wires run.
     pub moving_dashes: bool,
     /// How loud every sound is, from 0 to 1.
@@ -69,6 +74,7 @@ impl Default for AppSettings {
     fn default() -> AppSettings {
         AppSettings {
             theme: Theme::default(),
+            text_size: TextSize::default(),
             moving_dashes: true,
             volume: 1.0,
             is_muted: false,
@@ -137,6 +143,17 @@ impl SettingsDialog {
         self.save.save(self.settings.clone());
     }
 
+    /// Changes the text size if the keys pressed ask for it.
+    pub fn text_size_keys(&mut self, context: &egui::Context) {
+        let asked = self.settings.text_size.asked_by_keys(context);
+        let Some(size) = asked.filter(|&size| size != self.settings.text_size) else {
+            return;
+        };
+        self.settings.text_size = size;
+        size.apply(context);
+        self.save.save(self.settings.clone());
+    }
+
     pub fn open(&mut self) {
         self.is_open = true;
     }
@@ -161,16 +178,27 @@ impl SettingsDialog {
             // WHY: lighter than egui's own, so the theme picked is seen behind the dialog.
             .backdrop_color(Color32::from_black_alpha(50))
             .show(context, |ui| {
-                ui.set_width(WIDTH);
-                let action = if state.opened.is_some() {
-                    self.page(ui, &state, (backups, now))
-                } else {
-                    contents(ui, &mut self.settings);
-                    if can_look {
-                        updates_section(ui, &mut self.settings);
-                    }
-                    backups_section(ui, &mut self.settings, &state, (backups, now))
-                };
+                // WHY: beside the scroll bar, so it covers nothing.
+                let bar = ui.spacing().scroll.floating_allocated_width;
+                ui.set_width(WIDTH + bar);
+                let room = context.content_rect().height() - AROUND;
+                let action = egui::ScrollArea::vertical()
+                    .max_height(room)
+                    // WHY: the dialog would otherwise grow to this height over several frames.
+                    .min_scrolled_height(room)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        ui.set_width(WIDTH);
+                        if state.opened.is_some() {
+                            return self.page(ui, &state, (backups, now));
+                        }
+                        contents(ui, &mut self.settings);
+                        if can_look {
+                            updates_section(ui, &mut self.settings);
+                        }
+                        backups_section(ui, &mut self.settings, &state, (backups, now))
+                    })
+                    .inner;
                 ui.add_space(8.0);
                 let close = ui.add_enabled(!is_busy, egui::Button::new("Close"));
                 (close.clicked(), action)
@@ -187,6 +215,9 @@ impl SettingsDialog {
         }
         if self.settings.theme != before.theme {
             self.settings.theme.apply(context);
+        }
+        if self.settings.text_size != before.text_size {
+            self.settings.text_size.apply(context);
         }
         self.save.save(self.settings.clone());
         action
@@ -230,6 +261,21 @@ fn contents(ui: &mut Ui, settings: &mut AppSettings) {
             settings.theme = theme;
         }
     }
+    ui.add_space(8.0);
+    ui.strong("Text size");
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        ui.spacing_mut().button_padding.x = 2.0;
+        let room = WIDTH - 4.0 * (TextSize::ALL.len() - 1) as f32;
+        for size in TextSize::ALL {
+            let button = egui::Button::new(size.label())
+                .selected(settings.text_size == size)
+                .min_size(vec2(room / TextSize::ALL.len() as f32, 28.0));
+            if ui.add(button).on_hover_text(SIZE_KEYS).clicked() {
+                settings.text_size = size;
+            }
+        }
+    });
     ui.add_space(8.0);
     ui.strong("Graph");
     ui.checkbox(&mut settings.moving_dashes, "Moving dashes on Signal wires");
@@ -366,6 +412,7 @@ mod tests {
 
         let chosen = AppSettings {
             theme: Theme::HighContrast,
+            text_size: TextSize::ALL[0],
             moving_dashes: false,
             volume: 0.4,
             is_muted: true,

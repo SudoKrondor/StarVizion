@@ -58,8 +58,12 @@ struct Dragged(Piece);
 
 /// How wide the pane of pieces starts.
 const PIECES_WIDTH: f32 = 260.0;
-/// How wide the column of results beside the text is.
+/// What it always leaves for the text and its results, and the narrowest it gets for that.
+const BESIDE_PIECES: f32 = 300.0;
+const NARROWEST_PIECES: f32 = 140.0;
+/// How wide the column of results beside the text is, and the most it takes of the room for both.
 const RESULTS_WIDTH: f32 = 110.0;
+const MOST_FOR_RESULTS: f32 = 0.3;
 const PIECE_HEIGHT: f32 = 20.0;
 /// How many lines the text shows at least.
 const TEXT_ROWS: usize = 8;
@@ -106,7 +110,8 @@ pub fn show(ui: &mut Ui, id: Id, area: Area<'_>, bar: impl FnOnce(&mut Ui)) -> b
 pub fn pieces_at_right(ui: &mut Ui, id: Id, groups: &[Group]) -> Option<Piece> {
     let pane_at_right = egui::Panel::right(id.with("pieces"))
         .resizable(true)
-        .default_size(PIECES_WIDTH);
+        .default_size(PIECES_WIDTH)
+        .max_size((ui.available_width() - BESIDE_PIECES).max(NARROWEST_PIECES));
     pane_at_right.show(ui, |ui| pane(ui, id, groups)).inner
 }
 
@@ -135,7 +140,9 @@ pub fn take_dragged(context: &egui::Context) -> Option<Piece> {
 fn text_and_results(ui: &mut Ui, id: Id, text: &mut String, results: &[(usize, String)]) -> bool {
     let mut changed = false;
     ui.horizontal_top(|ui| {
-        let width = (ui.available_width() - RESULTS_WIDTH).max(RESULTS_WIDTH);
+        let room = ui.available_width();
+        let results_width = RESULTS_WIDTH.min(room * MOST_FOR_RESULTS);
+        let width = room - results_width;
         let output = TextEdit::multiline(text)
             .id(field_id(id))
             .code_editor()
@@ -159,7 +166,7 @@ fn text_and_results(ui: &mut Ui, id: Id, text: &mut String, results: &[(usize, S
         }
         let field = output.response.rect;
         let (column, _) =
-            ui.allocate_exact_size(vec2(RESULTS_WIDTH, field.height()), Sense::hover());
+            ui.allocate_exact_size(vec2(results_width, field.height()), Sense::hover());
         paint_results(ui, (&output.galley, output.galley_pos), column, results);
         if let Some(at) = let_go_on(ui, field, (&output.galley, output.galley_pos)) {
             changed |= put_dragged(ui, id, text, at);

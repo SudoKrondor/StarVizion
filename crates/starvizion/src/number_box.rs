@@ -23,6 +23,8 @@ pub const FORMULA_WIDTH: f32 = 160.0;
 const FOLLOWING: f32 = 0.75;
 /// How wide its arrows are, at its right end.
 const ARROWS: f32 = 14.0;
+/// The space before what it says.
+const BEFORE_WORDS: f32 = 4.0;
 /// How far the pointer moves, in points on screen, before a press is a drag and not a click.
 const DRAG_STARTS: f32 = 4.0;
 /// How far the pointer moves for one step.
@@ -577,15 +579,19 @@ fn paint(ui: &Ui, rect: Rect, response: &Response, number: &str, words: Option<&
     let painter = paint_frame(ui, rect, response);
     let visuals = ui.visuals();
     let hovered = response.hovered() || response.is_pointer_button_down_on();
-    let (text, color, style) = match words {
-        Some(words) => (words, visuals.weak_text_color(), egui::TextStyle::Small),
-        None => (number, visuals.text_color(), egui::TextStyle::Body),
+    let (text, color, font) = match words {
+        Some(words) => (words, visuals.weak_text_color(), font_for(ui, words, rect)),
+        None => (
+            number,
+            visuals.text_color(),
+            egui::TextStyle::Body.resolve(ui.style()),
+        ),
     };
     painter.text(
-        pos2(rect.left() + 4.0, rect.center().y),
+        pos2(rect.left() + BEFORE_WORDS, rect.center().y),
         egui::Align2::LEFT_CENTER,
         text,
-        style.resolve(ui.style()),
+        font,
         color,
     );
     let ink = if hovered {
@@ -600,6 +606,17 @@ fn paint(ui: &Ui, rect: Rect, response: &Response, number: &str, words: Option<&
     response.widget_info(|| {
         WidgetInfo::drag_value(ui.is_enabled(), number.parse().unwrap_or_default())
     });
+}
+
+/// The font of `words` in the box `rect`: small text, or smaller where the words would lie under the arrows.
+fn font_for(ui: &Ui, words: &str, rect: Rect) -> egui::FontId {
+    let mut font = egui::TextStyle::Small.resolve(ui.style());
+    let galley = ui
+        .painter()
+        .layout_no_wrap(words.to_owned(), font.clone(), Color32::PLACEHOLDER);
+    let room = rect.width() - ARROWS - BEFORE_WORDS;
+    font.size *= (room / galley.size().x).min(1.0);
+    font
 }
 
 /// A small triangle around `middle`, pointing up or down.
@@ -637,7 +654,7 @@ mod tests {
     impl Bench {
         fn new(value: f64, numbers: Numbers) -> Bench {
             let mut bench = Bench {
-                context: egui::Context::default(),
+                context: crate::theme::main_window_context(),
                 value,
                 numbers,
                 time: 0.0,

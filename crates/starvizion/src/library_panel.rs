@@ -8,8 +8,8 @@
 //! decides that.
 
 use eframe::egui::{
-    self, Align2, FontId, Id, Pos2, Rect, Role, Sense, Stroke, TextureHandle, Ui, Vec2, WidgetInfo,
-    vec2,
+    self, Align2, FontId, Id, Pos2, Rect, Role, Sense, Stroke, TextStyle, TextureHandle, Ui, Vec2,
+    WidgetInfo, vec2,
 };
 use starvizion_model::{
     Engram, ItemId, PRESETS, Part, PartCounts, SavedKind, SavedPlugin, SavedSummary,
@@ -541,7 +541,7 @@ fn paint_parts(ui: &Ui, poster: Rect, parts: PartCounts) {
             let left = corner + vec2(PART.x * at as f32 + 2.0, PART.y / 2.0);
             let nib_rect = Rect::from_min_size(left - vec2(0.0, 4.5), Vec2::splat(9.0));
             pieces::paint_nib(painter, nib, nib_rect);
-            let font = FontId::proportional(10.0);
+            let font = TextStyle::Small.resolve(ui.style());
             let count = count.to_string();
             let beside = left + vec2(11.0, 0.0);
             painter.text(beside, Align2::LEFT_CENTER, count, font, POSTER.sign);

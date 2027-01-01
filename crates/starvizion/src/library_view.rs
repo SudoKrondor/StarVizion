@@ -419,7 +419,7 @@ mod tests {
                 .collect();
             let ids = vizlets.iter().map(|vizlet| vizlet.id).collect();
             let mut bench = Bench {
-                context: egui::Context::default(),
+                context: crate::theme::main_window_context(),
                 library: Library::of(vizlets),
                 view: LibraryView::default(),
                 panel: LibraryPanel::new(&[]),

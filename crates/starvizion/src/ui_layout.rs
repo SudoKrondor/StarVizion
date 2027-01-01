@@ -48,7 +48,7 @@ pub struct Placement {
     pub graph_places: HashMap<ItemId, Place>,
 }
 
-/// The main window's place and size on the desktop, in points.
+/// The main window's place and size on the desktop, in points at a text size of 100%, whatever the text size is.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct MainWindow {
     pub x: f32,

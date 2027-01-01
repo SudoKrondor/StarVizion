@@ -139,7 +139,7 @@ mod tests {
     use starvizion_model::GradientOver;
 
     use super::super::tests::Bench;
-    use super::super::{NewNode, add_node};
+    use super::super::{NewNode, add_node, graph_place};
     use super::*;
     use crate::colour_picker;
     use crate::glia_rows::ids;
@@ -720,6 +720,12 @@ mod tests {
         let mut plugged = with_the_gradient_in_the_synapse();
         let vizlet = plugged.bench.document.vizlet.id();
         let row = Id::unique(("row_option", vizlet, plugged.synapse, "GradientOver"));
+        // WHY: the row is at the lower edge of the graph, half out of view.
+        let higher = graph_place::Place::full_size(vec2(525.0, 340.0));
+        plugged.bench.document.view = graph_place::GraphView::new(Some(higher));
+        for _ in 0..4 {
+            plugged.bench.frame(Vec::new());
+        }
         plugged.click(row.with("Vizlet"));
         assert_eq!(over(&plugged), GradientOver::Shape, "it keeps its own");
         let here = plugged.row("GradientOver").unwrap().only_here;

@@ -86,6 +86,7 @@ mod synapse_rows;
 mod synapse_starcalc;
 mod synapse_step;
 mod templates;
+mod text_size;
 mod theme;
 mod twitch_chat;
 mod ui_layout;

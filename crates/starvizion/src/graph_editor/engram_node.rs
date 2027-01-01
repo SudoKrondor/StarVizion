@@ -459,7 +459,7 @@ mod tests {
     #[test]
     fn the_panel_and_the_node_change_the_same_engram() {
         let (mut bench, node) = bench("Rectangle");
-        let context = egui::Context::default();
+        let context = crate::theme::main_window_context();
         let click = |pos, pressed| Event::PointerButton {
             pos,
             button: egui::PointerButton::Primary,
@@ -885,7 +885,7 @@ mod tests {
     #[test]
     fn a_box_on_the_node_changes_the_line_typed_in_the_panel() {
         let (mut bench, node) = bench("Custom formula");
-        let context = egui::Context::default();
+        let context = crate::theme::main_window_context();
         for _ in 0..3 {
             panel(&mut bench, &context, node, Vec::new());
         }

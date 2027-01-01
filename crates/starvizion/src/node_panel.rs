@@ -735,7 +735,7 @@ mod tests {
 
     #[test]
     fn the_formula_fields_take_the_width_of_the_panel() {
-        let context = egui::Context::default();
+        let context = crate::theme::main_window_context();
         let mut filled = Slots::default();
         let check = SynapseCheck::default();
         let taken = ["Colour", "Text"].map(str::to_owned);
@@ -777,7 +777,7 @@ mod tests {
             expression: "Axis1 * 2".to_owned(),
         });
         let (_, check) = crate::synapse_check::build(&synapse, &[], &[]);
-        let context = egui::Context::default();
+        let context = crate::theme::main_window_context();
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 900.0));
         let tab = Some(EditorTab::Vizlet(VizletId::generate()));
         let mut widths = Vec::new();
@@ -811,7 +811,7 @@ mod tests {
         taken: &[String],
     ) -> Vec<f32> {
         let (_, check) = crate::synapse_check::build(synapse, &[], &[]);
-        let context = egui::Context::default();
+        let context = crate::theme::main_window_context();
         let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(1600.0, 900.0));
         let tab = Some(EditorTab::Vizlet(VizletId::generate()));
         let size = VizletSize {

@@ -213,7 +213,7 @@ impl EngramRows<'_> {
         } else if let Some(formula) = custom_shape::formula(engram.shape()) {
             // WHY: a node is dragged by its empty space, and text that can be selected takes the drag.
             let selectable = self.place != Place::Node;
-            let text = RichText::new(formula).monospace().size(FORMULA_SIZE);
+            let text = RichText::new(formula).monospace().small();
             ui.add(Label::new(text).wrap().selectable(selectable));
         }
         if let Some(note) = custom_shape::note(engram.shape()) {
@@ -1079,8 +1079,6 @@ const ALIGN_DOT: f32 = 13.0;
 /// A button of the outline's style, as in the mockup, and the narrowest it gets on a narrow node.
 const STYLE_BUTTON: Vec2 = vec2(32.0, 20.0);
 const SMALLEST_STYLE_BUTTON: f32 = 22.0;
-/// How big the formula of a shape is where it is only shown.
-const FORMULA_SIZE: f32 = 11.0;
 /// How wide the × beside a value the user added is, with the space before it.
 const REMOVE: f32 = 18.0;
 /// How wide the chain between Width and Height is, and the room it has beside their boxes.

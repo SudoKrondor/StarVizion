@@ -19,6 +19,7 @@ use starvizion_model::{
 
 use super::engram_node::{fold_line, title};
 use super::point_handles::{self, Dragged, Handles};
+use super::room;
 use crate::engram_rows::{Edge, EngramRows, Place};
 use crate::engram_starcalc::PointsTyped;
 use crate::fonts::{self, SystemFonts};
@@ -51,14 +52,16 @@ struct StarCalc {
     points: PointsTyped,
 }
 
-/// How wide the node starts, as wide as the Selected Node panel.
-const NODE_WIDTH: f32 = 340.0;
+/// How wide the node starts: a point's two numbers and its switch fit on a line.
+const NODE_WIDTH: f32 = 360.0;
 /// The most the Engram alone is enlarged.
 pub(super) const MOST_ENLARGED: f32 = 8.0;
 /// The space around what the preview shows.
 pub(super) const MARGIN: f32 = 16.0;
 /// How tall the StarCalc area under the preview starts.
 const STARCALC_HEIGHT: f32 = 280.0;
+/// What PREVIEW keeps over it.
+const ABOVE_STARCALC: f32 = 160.0;
 /// What "Back to" the preset says on hover.
 const BACK_HINT: &str = "Throw the formula away and draw the preset again, with these values";
 
@@ -88,8 +91,10 @@ impl EngramEditor {
         egui::Panel::left(id.with("node"))
             .resizable(true)
             .default_size(NODE_WIDTH)
+            .max_size(room::for_node(ui))
             .show(ui, |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| {
+                // WHY: two numbers and a switch on a line do not get narrower, and the switch has to be reached.
+                egui::ScrollArea::both().show(ui, |ui| {
                     self.node(ui, id, (engram, edge), fonts);
                 });
             });
@@ -156,6 +161,7 @@ impl EngramEditor {
         let typed = egui::Panel::bottom(id.with("starcalc_panel"))
             .resizable(true)
             .default_size(STARCALC_HEIGHT)
+            .max_size(room::for_starcalc(ui, ABOVE_STARCALC))
             .show(ui, |ui| {
                 ui.label(RichText::new("STARCALC").small().strong());
                 self.starcalc(ui, id, engram, fonts)
@@ -688,7 +694,7 @@ mod tests {
 
     /// Where each tile is, in order, in a shapes pane so wide.
     fn tile_rects(pane: f32) -> Vec<Rect> {
-        let context = egui::Context::default();
+        let context = crate::theme::main_window_context();
         let (tiles, fonts) = (tiles(), SystemFonts::none());
         for _ in 0..2 {
             let input = egui::RawInput {

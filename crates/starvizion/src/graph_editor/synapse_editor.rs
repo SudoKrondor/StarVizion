@@ -21,6 +21,7 @@ use super::cortex_box::CortexPictures;
 use super::device_match::DeviceUi;
 use super::engram_editor::{self, Fitted, MOST_ENLARGED};
 use super::graph_place::GraphView;
+use super::room;
 use super::stack::{Front, Stack};
 use super::synapse_at;
 use super::synapse_node::{SMALLEST_PIECE, SynapseUi, button_width};
@@ -96,6 +97,7 @@ impl SynapseEditor {
         let mut edits = egui::Panel::left(id.with("node"))
             .resizable(true)
             .default_size(NODE_WIDTH)
+            .max_size(room::for_node(ui))
             .show(ui, |ui| {
                 let node = |ui: &mut Ui| self.node(ui, (&mut *document, node), library, parts);
                 // WHY: the node is a little narrower than the pane, which would shrink to it

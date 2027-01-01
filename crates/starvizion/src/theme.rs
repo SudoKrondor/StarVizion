@@ -10,7 +10,7 @@
 //! the same on every machine instead of as empty boxes. A test below checks that every symbol in
 //! this crate's source has a glyph.
 
-use eframe::egui::{self, Color32, Id, Stroke, Visuals, style::ScrollStyle};
+use eframe::egui::{self, Color32, FontId, Id, Stroke, TextStyle, Visuals, style::ScrollStyle};
 use serde::{Deserialize, Serialize};
 
 /// The look of the main window, picked in the Settings dialog.
@@ -322,9 +322,33 @@ fn high_contrast() -> Visuals {
     visuals
 }
 
+/// How large small text is, such as headings and the names under icons. egui's own is 9, next to 13 for normal text,
+/// which is too small to read without effort (D115).
+const SMALL_TEXT: f32 = 11.0;
+
+/// What only the main window has, whatever the theme.
+pub fn main_window_look(context: &egui::Context) {
+    shared_look(context);
+    context.all_styles_mut(|style| {
+        let small = FontId::proportional(SMALL_TEXT);
+        style.text_styles.insert(TextStyle::Small, small);
+    });
+}
+
+/// A context with the look of the main window, for the tests of what is in it.
+#[cfg(test)]
+pub fn main_window_context() -> egui::Context {
+    let context = egui::Context::default();
+    main_window_look(&context);
+    context
+}
+
 /// What every window shares, the Vizlets' too, whatever the theme.
 pub fn shared_look(context: &egui::Context) {
     context.all_styles_mut(|style| style.spacing.scroll = scroll_bars());
+    // WHY: egui's own Ctrl and + is forgotten at a restart, and enlarges what a Vizlet draws if its window has the
+    // focus. In the main window `text_size.rs` has those keys.
+    context.options_mut(|options| options.zoom_with_keyboard = false);
 }
 
 /// Thin, low-contrast scroll bars beside the content, never over it. Hidden until the pointer is
@@ -424,6 +448,47 @@ pub(crate) mod tests {
             assert_eq!(main.global_style().visuals, theme.visuals());
             assert_eq!(palette(&vizlet), Theme::Dark.palette());
             assert_eq!(vizlet.global_style().visuals, Visuals::dark());
+        }
+    }
+
+    #[test]
+    fn small_text_is_larger_in_the_main_window_only() {
+        let (main, vizlet) = (egui::Context::default(), egui::Context::default());
+        main_window_look(&main);
+        shared_look(&vizlet);
+        let small = |context: &egui::Context| {
+            let style = context.global_style();
+            TextStyle::Small.resolve(&style).size
+        };
+        assert_eq!(small(&main), SMALL_TEXT);
+        assert_eq!(
+            small(&vizlet),
+            small(&egui::Context::default()),
+            "as egui has it"
+        );
+    }
+
+    #[test]
+    fn ctrl_and_plus_does_not_enlarge_what_a_vizlet_draws() {
+        let vizlet = egui::Context::default();
+        shared_look(&vizlet);
+        for events in [vec![plus_pressed()], Vec::new()] {
+            let input = egui::RawInput {
+                events,
+                ..egui::RawInput::default()
+            };
+            vizlet.run_ui(input, |_| {}).textures_delta.clear();
+        }
+        assert_eq!(vizlet.zoom_factor(), 1.0);
+    }
+
+    fn plus_pressed() -> egui::Event {
+        egui::Event::Key {
+            key: egui::Key::Plus,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::COMMAND,
         }
     }
 

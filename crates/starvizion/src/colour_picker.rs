@@ -672,7 +672,7 @@ mod tests {
     impl Bench {
         fn new(color: Rgba, alpha: Alpha) -> Bench {
             let mut bench = Bench {
-                context: egui::Context::default(),
+                context: crate::theme::main_window_context(),
                 color,
                 alpha,
                 changed: false,

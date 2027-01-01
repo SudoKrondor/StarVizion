@@ -42,6 +42,7 @@ pub mod place_buttons;
 pub mod place_synapse;
 pub mod plugin_node;
 pub mod point_handles;
+mod room;
 mod row_groups;
 mod second_one;
 mod selection;
@@ -2253,9 +2254,9 @@ impl Edits {
 fn make_buttons(ui: &mut Ui, picked: Option<usize>) -> Option<ToMake> {
     let on_graph = picked.is_some();
     let mut make = None;
-    ui.add_enabled_ui(on_graph, |ui| {
-        ui.weak("Add to the graph:");
-    });
+    let words = egui::Label::new(RichText::new("Add to the graph:").weak());
+    // WHY: with little room it goes on the next line whole. It would be cut up into letters otherwise.
+    ui.add_enabled(on_graph, words.extend());
     for (new, label) in [
         (NewNode::Engram, "+ Engram"),
         (NewNode::Synapse, "+ Synapse"),
@@ -4049,7 +4050,7 @@ mod tests {
             };
             library.insert_vizlet(vizlet.clone());
             let mut bench = Bench {
-                context: egui::Context::default(),
+                context: crate::theme::main_window_context(),
                 document: Document::new(vizlet, Some(Place::full_size(vec2(525.0, 440.0))), None),
                 library,
                 names: names_with_stick(),
@@ -4607,7 +4608,7 @@ mod tests {
             .map(|node| Source::Node(node.id))
             .chain([Source::Vizlet])
             .collect();
-        let context = egui::Context::default();
+        let context = crate::theme::main_window_context();
         let fonts = crate::fonts::SystemFonts::none();
         for source in sources {
             editor.documents[0].selected.pick(Some(source));
@@ -4776,7 +4777,7 @@ mod tests {
     #[test]
     fn two_vizlets_side_by_side_both_draw_their_graphs() {
         let (mut editor, mut library, [left, right]) = side_by_side();
-        let context = egui::Context::default();
+        let context = crate::theme::main_window_context();
         for _ in 0..3 {
             draw(&mut editor, &mut library, &context, Vec::new());
         }
@@ -4795,7 +4796,7 @@ mod tests {
     #[test]
     fn a_click_on_a_graph_puts_it_in_focus() {
         let (mut editor, mut library, [left, right]) = side_by_side();
-        let context = egui::Context::default();
+        let context = crate::theme::main_window_context();
         for _ in 0..3 {
             draw(&mut editor, &mut library, &context, Vec::new());
         }
@@ -4812,7 +4813,7 @@ mod tests {
     #[test]
     fn a_closed_tab_takes_its_document_and_leaves_the_other() {
         let (mut editor, mut library, [left, right]) = side_by_side();
-        let context = egui::Context::default();
+        let context = crate::theme::main_window_context();
         draw(&mut editor, &mut library, &context, Vec::new());
 
         let path = editor
@@ -4832,7 +4833,7 @@ mod tests {
         draw(
             &mut editor,
             &mut library,
-            &egui::Context::default(),
+            &crate::theme::main_window_context(),
             Vec::new(),
         );
         let saved = serde_json::to_string(editor.layout()).expect("the layout saves");
@@ -4860,7 +4861,16 @@ mod tests {
 
     /// An Engram on the graph of the open Vizlet `vizlet`.
     fn engram_on(editor: &mut GraphEditor, library: &mut Library, vizlet: VizletId) -> EngramId {
-        let preset = Preset::named("Circle").unwrap();
+        shape_on(editor, library, vizlet, "Circle")
+    }
+
+    fn shape_on(
+        editor: &mut GraphEditor,
+        library: &mut Library,
+        vizlet: VizletId,
+        shape: &str,
+    ) -> EngramId {
+        let preset = Preset::named(shape).unwrap();
         let engram = Engram::new("Dot", preset, Look::solid(Rgba::WHITE));
         let id = engram.id();
         library.insert_engram(engram);
@@ -4878,7 +4888,7 @@ mod tests {
     #[test]
     fn an_engrams_tab_opens_beside_its_vizlets_once_and_closes_with_it() {
         let (mut editor, mut library, [left, right]) = side_by_side();
-        let context = egui::Context::default();
+        let context = crate::theme::main_window_context();
         let engram = engram_on(&mut editor, &mut library, right);
         let tab = EditorTab::Engram {
             vizlet: right,
@@ -4915,10 +4925,45 @@ mod tests {
         assert_eq!(editor.focused_tab(), Some(EditorTab::Vizlet(left)));
     }
 
+    /// As with large text in a window of a usual size (D115).
+    #[test]
+    fn in_a_narrow_engram_editor_the_switch_after_a_points_numbers_can_be_scrolled_to() {
+        let (mut editor, mut library, [_, right]) = side_by_side();
+        let context = crate::theme::main_window_context();
+        let id = shape_on(&mut editor, &mut library, right, "Path");
+        editor.open_engram(right, id);
+        for _ in 0..3 {
+            draw(&mut editor, &mut library, &context, Vec::new());
+        }
+        let engram = library.engram(id).unwrap().clone();
+        let switch = engram_rows::switch_id(&engram, engram_rows::Place::Editor, "P1");
+        // WHY: what of it takes a click is what is in view.
+        let in_view = || {
+            let shown = context.read_response(switch).expect("it was drawn");
+            shown.interact_rect.width() >= shown.rect.width() - 0.5
+        };
+        assert!(!in_view(), "the pane is narrow");
+
+        let row = context.read_response(switch).unwrap().rect.left_center();
+        let over = Event::PointerMoved(row - vec2(150.0, 0.0));
+        let wheel = Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(-500.0, 0.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+            modifiers: Modifiers::NONE,
+        };
+        draw(&mut editor, &mut library, &context, vec![over, wheel]);
+        for _ in 0..20 {
+            draw(&mut editor, &mut library, &context, Vec::new());
+        }
+        assert!(in_view());
+    }
+
     #[test]
     fn an_engram_taken_off_the_graph_takes_its_tab() {
         let (mut editor, mut library, [_, right]) = side_by_side();
-        let context = egui::Context::default();
+        let context = crate::theme::main_window_context();
         let engram = engram_on(&mut editor, &mut library, right);
         editor.open_engram(right, engram);
         draw(&mut editor, &mut library, &context, Vec::new());
@@ -4936,7 +4981,7 @@ mod tests {
     #[test]
     fn an_engrams_tab_opens_again_only_while_its_engram_is_on_the_graph() {
         let (mut editor, mut library, [left, right]) = side_by_side();
-        let context = egui::Context::default();
+        let context = crate::theme::main_window_context();
         let engram = engram_on(&mut editor, &mut library, right);
         let index = editor.document_index(right).unwrap();
         library.insert_vizlet(editor.documents[index].vizlet.clone());
@@ -4968,7 +5013,7 @@ mod tests {
     #[test]
     fn the_vizlets_graph_is_where_it_was_after_its_engrams_tab() {
         let (mut editor, mut library, [_, right]) = side_by_side();
-        let context = egui::Context::default();
+        let context = crate::theme::main_window_context();
         let engram = engram_on(&mut editor, &mut library, right);
         for _ in 0..3 {
             draw(&mut editor, &mut library, &context, Vec::new());
@@ -5012,7 +5057,7 @@ mod tests {
     fn the_only_tab_does_not_stay_floating() {
         let (mut editor, mut library, tab) = floating();
         assert!(!is_docked(&editor, tab));
-        let context = egui::Context::default();
+        let context = crate::theme::main_window_context();
         for _ in 0..2 {
             draw(&mut editor, &mut library, &context, Vec::new());
         }
@@ -5035,14 +5080,14 @@ mod tests {
         let mut library = Library::default();
         let mut editor = GraphEditor::restore(layout, HashMap::new(), &library);
         assert_eq!(editor.dock.iter_all_tabs().count(), 0);
-        let context = egui::Context::default();
+        let context = crate::theme::main_window_context();
         draw(&mut editor, &mut library, &context, Vec::new());
     }
 
     #[test]
     fn deleting_a_vizlet_closes_its_floating_tab_and_the_window() {
         let (mut editor, mut library, [_, right]) = side_by_side();
-        let context = egui::Context::default();
+        let context = crate::theme::main_window_context();
         let path = editor.dock.find_tab(&EditorTab::Vizlet(right));
         let window = Rect::from_min_size(pos2(100.0, 150.0), vec2(500.0, 400.0));
         editor
@@ -5059,7 +5104,7 @@ mod tests {
     fn with_another_tab_docked_a_floating_one_floats_until_that_is_closed() {
         let (mut editor, mut library, [left, right]) = side_by_side();
         let (left, right) = (EditorTab::Vizlet(left), EditorTab::Vizlet(right));
-        let context = egui::Context::default();
+        let context = crate::theme::main_window_context();
         let path = editor.dock.find_tab(&right).expect("the tab is open");
         let window = Rect::from_min_size(pos2(100.0, 150.0), vec2(500.0, 400.0));
         editor.dock.detach_tab(path, window);
@@ -5081,7 +5126,7 @@ mod tests {
         draw(
             &mut editor,
             &mut library,
-            &egui::Context::default(),
+            &crate::theme::main_window_context(),
             Vec::new(),
         );
         assert!(is_docked(&editor, tab));
@@ -5090,7 +5135,7 @@ mod tests {
     #[test]
     fn without_a_tab_the_editor_draws_a_blank_graph() {
         let mut editor = GraphEditor::default();
-        let context = egui::Context::default();
+        let context = crate::theme::main_window_context();
         for _ in 0..2 {
             draw(&mut editor, &mut Library::default(), &context, Vec::new());
         }
@@ -5115,7 +5160,7 @@ mod tests {
     #[test]
     fn two_vizlets_keep_their_own_zoom_and_place_when_closed_and_after_a_restart() {
         let (mut editor, mut library, [left, right]) = side_by_side();
-        let context = egui::Context::default();
+        let context = crate::theme::main_window_context();
         for _ in 0..4 {
             draw(&mut editor, &mut library, &context, Vec::new());
         }
@@ -5138,7 +5183,7 @@ mod tests {
         let saved = serde_json::to_string(&(editor.layout(), &places)).expect("it saves");
         let (layout, loaded) = serde_json::from_str(&saved).expect("and loads");
         let mut editor = GraphEditor::restore(Some(layout), loaded, &library);
-        let context = egui::Context::default();
+        let context = crate::theme::main_window_context();
         for _ in 0..4 {
             draw(&mut editor, &mut library, &context, Vec::new());
         }
@@ -5197,7 +5242,7 @@ mod tests {
             let mut panel = NamePanel {
                 editor,
                 library,
-                context: egui::Context::default(),
+                context: crate::theme::main_window_context(),
                 id,
             };
             panel.pass(Vec::new());
@@ -6962,7 +7007,7 @@ mod tests {
 
         let smallest = bench.frame_rect(source);
         let row = bench.row_rect(x);
-        assert!(row.width() < 220.0, "{row:?}");
+        assert!(row.width() < 230.0, "{row:?}");
         let margin = row.left() - smallest.left();
         assert!(
             (smallest.right() - row.right() - margin).abs() < 12.0,
@@ -7535,7 +7580,7 @@ mod tests {
         library.insert_vizlet(vizlet);
         let mut editor = GraphEditor::default();
         editor.open(id, &library);
-        let context = egui::Context::default();
+        let context = crate::theme::main_window_context();
         for _ in 0..3 {
             draw(&mut editor, &mut library, &context, Vec::new());
         }

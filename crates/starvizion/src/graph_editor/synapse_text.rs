@@ -9,6 +9,7 @@ use starvizion_model::{Item, Library, Local, NodeId, Synapse, VizletId};
 
 use super::all_formulas::{self, Asked, Entry, Is};
 use super::buttons_tab::{self, ButtonsTab};
+use super::room;
 use super::{Document, Edits, synapse_at};
 use crate::many_buttons;
 use crate::multiplier;
@@ -60,6 +61,8 @@ type Given<'a> = (usize, &'a str, LineNow<'a>);
 
 /// How tall the area starts.
 const HEIGHT: f32 = 280.0;
+/// What PREVIEW and TRY IT keep over it.
+const ABOVE: f32 = 260.0;
 
 /// The id of the StarCalc area of the editor `editor`.
 pub fn starcalc_id(editor: Id) -> Id {
@@ -90,6 +93,7 @@ impl SynapseText {
         let panel = egui::Panel::bottom(editor.with("starcalc_panel"))
             .resizable(true)
             .default_size(HEIGHT)
+            .max_size(room::for_starcalc(ui, ABOVE))
             .show(ui, |ui| {
                 self.tabs(ui, has_buttons);
                 if self.tab == Tab::Buttons {
@@ -127,7 +131,7 @@ impl SynapseText {
 
     /// The tabs; BUTTONS only while each button has a copy.
     fn tabs(&mut self, ui: &mut Ui, has_buttons: bool) {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             for (tab, name) in [
                 (Tab::StarCalc, "STARCALC"),
                 (Tab::AllFormulas, "ALL FORMULAS"),

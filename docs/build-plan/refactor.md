@@ -391,6 +391,9 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/updates.rs` | `Updates`: the thread that does it, the steps of an update, and `RestartLink`, which `main` starts at the end | 52 |
 | `crates/starvizion/src/update_notice.rs` | The notice in the top bar, and what is new under it. The tests in the whole app are in `app/tests/updates.rs` | 52 |
 | `crates/starvizion/src/settings_dialog.rs` | Updates: `look_for_updates` and `beta_versions` | 52 |
+| `crates/starvizion/src/text_size.rs`, `settings_dialog.rs` | `TextSize`: the seven sizes and the keys; its buttons in Settings. The tests in the whole app are in `app/tests/text_size.rs` | 54 |
+| `crates/starvizion/src/theme.rs` | `main_window_look`: small text of 11 points, in the main window only. `main_window_context` gives tests the same | 54 |
+| `crates/starvizion/src/graph_editor/room.rs` | How the panes of the Engram and the Synapse editor share a small window | 54 |
 
 ## Open questions
 
@@ -457,6 +460,15 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-31, slice 54 done. Krondor approved the sources and the five picks, all in [D115](../DECISIONS.md#d115-small-text-is-larger-and-the-whole-application-has-a-text-size). fmt, clippy and all tests pass, but for those that are ignored.
+  - **Looked at here** in pictures that a test drew of the whole app, at 120% and 150% in 1400 × 860, and of whole graphs in 2100 × 1300: the start screen, Settings, the template list, both side panes, the Engram and the Synapse editor, and the graphs of four templates. They showed what the tests did not: the label "Add to the graph:" broken into letters, PREVIEW over TRY IT, StarCalc without room for its text, and "Synapse Width" cut short. All four are fixed.
+  - **Checked by Krondor on Linux,** in the real application: the nodes and their properties, and the text can be read everywhere.
+  - **Still to check by hand** (Alan on Windows, where it is not even compiled yet; and on Linux whoever comes across it): each text size, also with the keys; that the window opens again with its size and place, also on a second monitor and with a screen scale that is not 100%; that Vizlet windows look as before.
+  - **Alan has to be told:** everything is larger from the next version on, and 100% in Settings is the old size, but for the small text.
+  - **The tests of the graph and the panes** now run with the main window's look (`theme::main_window_context`). Before, they had small text of 9 points, and would not have found that a Kinesis and a device's title had become too narrow.
+  - **Left as it is:** the small window that says at the start why StarVizion cannot run (`notice.rs`) does not follow the text size. At 150% in a small window the StarCalc text is narrow; folding the left pane gives it room.
+  - **No slice is next:** 54 is the last in the order. What is left of this brief is what its slices list to be checked by hand.
 
 - 2026-12-31, slice 53 done. Krondor approved the sources and the five picks, all in [D114](../DECISIONS.md#d114-packages-releases-and-updates) under "How a controller that Linux does not show is named". fmt, clippy and all tests pass, but for those that are ignored.
   - **Found:** permission is only half of it. SDL looks only at a device that udev marks as a joystick, also if the user may read it. So the rule sets the mark and gives access.
@@ -4042,11 +4054,11 @@ What holds for both (in 0.5 since 2026-12-26, D84; round 14 **(ours)**, as it ne
 
 **Settled** (Krondor, 2026-12-31): how it is built, in [D114](../DECISIONS.md#d114-packages-releases-and-updates) under "How a controller that Linux does not show is named".
 
-#### 54. Text that can be read: **next**
+#### 54. Text that can be read: **done** 2026-12-31
 
 *Krondor, 2026-12-31, after trying slice 53: the command there was in a "microscopic font", and "so is the rest of the application to be honest".*
 
-**Before:** normal text is 13 points and small text 9, as egui has them. Small text is in about a hundred places, such as headings and the names under icons. There is no setting for it. egui's own Ctrl and + makes the window larger, which nothing says, and it is forgotten at a restart.
+**Before:** normal text is 13 points and small text 9, as egui has them. Small text is in about a hundred places, such as headings and the names under icons. There is no setting for it. egui's own Ctrl and + enlarges what is in the window, which nothing says, and it is forgotten at a restart.
 **Produces:** small text that can be read, and a text size in Settings that is remembered.
 **Removes or replaces:** Nothing.
 **Must keep working:** the nodes, rows and panes at every size, with nothing cut off or on top of something else; the graph's own zoom; and what is drawn in a Vizlet's window, which is the user's own and does not follow this setting.
@@ -4058,6 +4070,8 @@ What holds for both (in 0.5 since 2026-12-26, D84; round 14 **(ours)**, as it ne
 - What Ctrl and +, - and 0 do then: change the same setting, or nothing.
 - The left pane does not scroll, so larger text leaves less room for PLUGINS.
 - It changes what Alan sees too, on Windows, so they are told.
+
+**Settled** (Krondor, 2026-12-31): [D115](../DECISIONS.md#d115-small-text-is-larger-and-the-whole-application-has-a-text-size).
 
 ### Stage E. Cortexes
 

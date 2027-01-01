@@ -58,13 +58,17 @@ const VALUES_HEIGHT: f32 = 26.0;
 const VALUES_SPACING: Vec2 = vec2(4.0, 4.0);
 /// The narrowest a node's rows are with both values on one line.
 const ROOM_FOR_BOTH_VALUES: f32 = 310.0;
+/// How wide a row's name is, and how narrow it gets on a narrow node, as this part of a row.
+const ROW_NAME: f32 = 86.0;
+const SMALLEST_ROW_NAME: f32 = 70.0;
+const ROW_NAME_PART: f32 = 0.27;
 /// How wide the picker of a list row's value is.
 const PICK_WIDTH: f32 = 64.0;
 /// How strongly a value that follows its node is drawn.
 const FOLLOWING: f32 = 0.55;
 /// How much of a row is left of ƒ when it has the box of how far its Signal goes: the box and its unit, the
 /// row's name, and enough of the Signal's.
-const ROOM_FOR_AMOUNT: f32 = number_box::WIDTH + 100.0 + SMALLEST_CHIP;
+const ROOM_FOR_AMOUNT: f32 = number_box::WIDTH + ROW_NAME + 30.0 + SMALLEST_CHIP;
 /// What "New Square only" leaves for the chip of the Signal after it.
 const SMALLEST_CHIP: f32 = 60.0;
 /// A round bevelled button's size across.
@@ -969,7 +973,8 @@ impl Viewer<'_> {
             Some(movement) => self.movement_list(ui, model, movement),
             None => {
                 let label = egui::Label::new(RichText::new(label).small()).truncate();
-                ui.add_sized(vec2(70.0, ROUND), label)
+                let width = (self.body_width * ROW_NAME_PART).clamp(SMALLEST_ROW_NAME, ROW_NAME);
+                ui.add_sized(vec2(width, ROUND), label)
             }
         };
         if let Some(on_node) = (row.on_node.as_ref()).filter(|on| on.of != NodeOf::Synapse) {

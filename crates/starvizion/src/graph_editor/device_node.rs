@@ -27,7 +27,7 @@ use crate::input_sources::paint_status;
 use crate::{pieces, theme};
 
 /// The room the tag and the × take in the title bar beside the device's name.
-pub(super) const BESIDE_TITLE: f32 = 108.0;
+pub(super) const BESIDE_TITLE: f32 = 116.0;
 const SPACING: Vec2 = vec2(6.0, 4.0);
 const BAR: Vec2 = vec2(80.0, 8.0);
 pub(super) const LAMP: f32 = 5.0;

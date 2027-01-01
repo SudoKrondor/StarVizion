@@ -138,7 +138,7 @@ editors have the same [StarCalc area](starcalc-expression-engine.md#starcalc-in-
   that is not 0 is shown. A bend is a number and no formula. The pane has a group BENDS AND BREAKS for a Path.
 
 **Settings.** The gear opens a dialog with the theme first (dark, light, colour-blind friendly, high contrast), the
-switch for the moving dashes, the overall volume of sounds, from 0 to 100%, Updates and Backups ([below](#global-settings)).
+text size ([D115](DECISIONS.md#d115-small-text-is-larger-and-the-whole-application-has-a-text-size)), the switch for the moving dashes, the overall volume of sounds, from 0 to 100%, Updates and Backups ([below](#global-settings)).
 
 **Rules for every screen** ([D80](DECISIONS.md#d80-rules-for-the-whole-interface)): choices are visible buttons, there are no explanatory notes, nothing opens over
 the window except Settings, the colour picker, the second Kinesis or Glia question and the delete question, and every
@@ -260,6 +260,7 @@ Laid out like the Unreal Blueprint editor. *Alan, 2026-12-06 ([D34](DECISIONS.md
 
 - **DEVICES** shows every device seen since the start as an icon with its name under it, or its model while the user has not named it. A green dot says it is connected, a grey one that it is not. Dragged onto the graph, an icon makes that device's node. A click on it selects the device's node, if the graph has one. A device that comes back takes the place of the missing one its identity matches (the exact identity first, else the first with the same vendor, product and serial).
 - **A controller Linux does not show to StarVizion** is under the icons with its name, "Linux does not show this controller to StarVizion. Run this once in a terminal:", the command and **Copy**. The command is a text field that cannot be changed: Ctrl+C and its right-click menu copy it too. The entry goes once the command has run. *Built 2026-12-31 (Refactor slice 53, [D114](DECISIONS.md#d114-packages-releases-and-updates)).*
+- **Everything under the search box scrolls** when it does not fit (*Refactor slice 54, 2026-12-31*).
 - **The icons are temporary**: left stick, right stick, throttle, pedals, wheel, gamepad, button box and something else. StarVizion guesses one from the words in the model, and the user can pick another under Device Info on the node.
 - **The search box** finds devices by name and model, and Signals by name and number. The Signals found are listed with their device, at most eight.
 - **PLUGINS** has the YouTube icon, made from its description. *Built 2026-12-26, Refactor slice 13a ([D71](DECISIONS.md#d71-one-plugin-node-described-by-the-plugin), [D83](DECISIONS.md#d83-the-plugins-description-and-its-names-in-formulas)):* dragged onto the graph, it makes the Plugin node; a click shows its connection and Try buttons under it, built from its description since slice 13b (below). The search box finds a plugin's items by their word, their id or their name in formulas, listed as `Author (YouTubeSuperchatAuthor) · YouTube`. The Simulator comes after 0.5, as an icon here. *2026-12-30, Refactor slice 32a ([D111](DECISIONS.md#d111-twitch-signed-in-with-five-kinds-of-event)):* the Twitch icon is beside it, purple with TW, and works the same.
@@ -751,6 +752,8 @@ Colours are stored as `#RRGGBBAA` (D29); the picker hides that.
 ## Global Settings
 
 *Built 2026-12-25: for 0.5 the dialog holds the theme and the switch for the moving dashes, kept in `settings.json` (slice 26a, [D62](DECISIONS.md#d62-settings-and-themes)), which also keeps the colour picker's palette (slice 7c), the overall volume and mute (slice 44b), and how many backups are kept (slice 37a). The two storage folders go with the files (slice 3, [D77](DECISIONS.md#d77-everything-the-user-makes-is-in-one-database)). The rest is not part of 0.5.*
+
+**Text size** (*Refactor slice 54, 2026-12-31, [D115](DECISIONS.md#d115-small-text-is-larger-and-the-whole-application-has-a-text-size)*), under the theme: seven buttons from 90 to 150%, 120% at first. It enlarges everything in the main window, and changes neither the window's own size nor what a Vizlet's window shows. Ctrl and + or − go one step and Ctrl and 0 goes back to 120%, wherever the pointer is. What does not fit in the dialog scrolls, with **Close** always in view.
 
 **Updates** (*Refactor slice 52, 2026-12-31, [D114](DECISIONS.md#d114-packages-releases-and-updates)*), above Backups: the version you have, **Look for a new version at start**, and **Also offer beta versions**, which is grey while the first is off. A change counts at once. A StarVizion that was built by hand has no such section.
 

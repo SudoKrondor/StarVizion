@@ -42,21 +42,16 @@ pub fn show(ui: &mut Ui, plugin: &mut dyn Control, state: &mut ConnectionState) 
     let id = egui::Id::unique(("plugin_connection", description.id.clone()));
     ui.strong(&description.name);
     status_line(ui, &plugin.status());
-    egui::ScrollArea::vertical()
-        .id_salt(id)
-        .auto_shrink([false, true])
-        .show(ui, |ui| {
-            if !connection.tries.is_empty() || !connection.forms.is_empty() {
-                ui.separator();
-                ui.label(RichText::new("TRY WITHOUT A STREAM").small().weak());
-                try_buttons(ui, plugin, &connection);
-                forms(ui, id, plugin, &connection.forms, state);
-            }
-            if !connection.boxes.is_empty() || connection.signs_in {
-                ui.separator();
-                go_live(ui, id, plugin, &connection, state);
-            }
-        });
+    if !connection.tries.is_empty() || !connection.forms.is_empty() {
+        ui.separator();
+        ui.label(RichText::new("TRY WITHOUT A STREAM").small().weak());
+        try_buttons(ui, plugin, &connection);
+        forms(ui, id, plugin, &connection.forms, state);
+    }
+    if !connection.boxes.is_empty() || connection.signs_in {
+        ui.separator();
+        go_live(ui, id, plugin, &connection, state);
+    }
     if plugin.is_counting() {
         // WHY: an `age` counts with nothing else happening; a tenth of a second is enough to read.
         ui.ctx().request_repaint_after(Duration::from_millis(100));

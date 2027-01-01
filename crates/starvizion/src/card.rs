@@ -4,7 +4,7 @@
 
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, CursorIcon, FontId, Id, Key, Pos2, Rect, Response, Role,
-    Sense, Shape, StrokeKind, TextureHandle, TextureId, Ui, UiBuilder, Vec2, WidgetInfo,
+    Sense, Shape, StrokeKind, TextStyle, TextureHandle, TextureId, Ui, UiBuilder, Vec2, WidgetInfo,
     epaint::RectShape, pos2, vec2,
 };
 
@@ -118,7 +118,7 @@ pub fn state_words(is_on: bool, is_hidden: bool) -> (&'static str, Color32) {
 
 /// A word in the top left corner of the picture. Returns where it is.
 pub fn paint_badge(ui: &Ui, poster: Rect, text: &str, colour: Color32, back: Color32) -> Rect {
-    let font = FontId::proportional(10.0);
+    let font = TextStyle::Small.resolve(ui.style());
     let painter = ui.painter();
     let text = painter.layout_no_wrap(text.to_owned(), font, colour);
     let padding = vec2(5.0, 1.0);

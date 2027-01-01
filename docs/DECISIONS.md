@@ -4317,3 +4317,22 @@ There were two gaps, both closed in 31d: names that differ only in capitals coun
 - **The command has nothing in it that the device says of itself but its vendor and product number,** as it runs as root. StarVizion never runs it. A keyboard or a mouse with the same numbers stays as it is.
 - **One entry for each model,** under DEVICES in Input sources, with **Copy**. Once the command has run, the entry goes and the device is there, without a restart. It is an error with its fix, and so no explanatory note of [D80](#d80-rules-for-the-whole-interface).
 - **Windows** has no such thing, and nothing is looked for there.
+
+## D115. Small text is larger, and the whole application has a text size
+
+*Krondor, 2026-12-31, who approved the sources and the five picks. Built in Refactor slice 54. It changes what Alan sees too.*
+
+- **Small text is 11 points,** where egui has 9. Normal text stays 13.
+- **Everything starts at 120%.**
+- **Seven buttons under Theme in Settings,** from 90 to 150% in steps of ten ([D80](#d80-rules-for-the-whole-interface)). The size is saved with the other settings.
+- **Ctrl and + or − go one step, and Ctrl and 0 goes back to 120%,** also over the graph. The graph's own zoom stays on Ctrl and the wheel.
+- **The smallest window stays 960 × 600.** That every button can be reached at 150% is checked in a window of 1400 × 860.
+
+**How it is built**
+
+- **It enlarges everything, not only the text** (egui's `zoom_factor`): rows, icons and nodes keep their proportions. Larger text alone would have moved every row that counts on its height.
+- **The window does not follow it.** Its place and size are saved as they would be at 100%, so another text size neither moves nor resizes it, and it opens again where it was.
+- **A Vizlet's window does not follow it,** nor the larger small text. What is in it is the user's own. egui's own Ctrl and + is off in every window: it would have enlarged a Vizlet that has the focus, and was forgotten at a restart.
+- **What no longer fits scrolls:** the left pane, and the settings in the dialog, with **Close** always in view. In the Engram editor the settings also scroll sideways.
+- **In the Engram and the Synapse editor each pane stops where the others would have too little left.** In a small window PREVIEW lay over TRY IT, and StarCalc had no room for its text.
+- **Some nodes are a little wider** ([D82](#d82-every-node-on-the-graph-can-be-resized)), as their small text is larger: a Kinesis starts at 290 points, which is also its smallest, and a Glia's smallest is 272.

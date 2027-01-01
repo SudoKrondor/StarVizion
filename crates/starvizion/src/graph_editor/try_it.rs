@@ -28,6 +28,8 @@ pub struct TryIt {
 
 /// How tall it gets before it scrolls.
 const HEIGHT: f32 = 110.0;
+/// The most it takes of what it shares with PREVIEW.
+const MOST_OF_ROOM: f32 = 0.25;
 
 impl TryIt {
     /// Runs `act` with what the preview reads: what is tried, and the rest as it is.
@@ -94,7 +96,8 @@ impl TryIt {
             return;
         }
         let on_graph = graph.device_identities();
-        let list = ScrollArea::vertical().max_height(HEIGHT);
+        let room = HEIGHT.min(ui.available_height() * MOST_OF_ROOM);
+        let list = ScrollArea::vertical().max_height(room);
         list.id_salt("try_it").show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new("TRY IT").small().strong());

@@ -147,14 +147,14 @@ fn entry_id(template: ItemId) -> Id {
 
 #[cfg(test)]
 mod tests {
-    use eframe::egui::{Context, Event, Modifiers, PointerButton, RawInput, Shape, pos2};
+    use eframe::egui::{Event, Modifiers, PointerButton, RawInput, Shape, pos2};
     use starvizion_model::SavedKind;
 
     use super::*;
 
     /// The list, opened with its button, in a window of `size`: where each template is, and every text with its place.
     fn drawn(size: Vec2, vizlets: &[TemplateSummary]) -> (Vec<Rect>, Vec<(String, Rect)>) {
-        let context = Context::default();
+        let context = crate::theme::main_window_context();
         let mut texts = Vec::new();
         let at = pos2(30.0, 15.0);
         let press = |pressed| Event::PointerButton {

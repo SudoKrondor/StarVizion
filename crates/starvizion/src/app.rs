@@ -153,6 +153,10 @@ pub struct StarVizionApp {
     /// The main window's place and size when not maximised; kept while it is maximised, so it
     /// opens there again when un-maximised after a restart.
     main_window: Option<MainWindow>,
+    /// The text size as egui had it on the last frame, 1 at the start.
+    zoom: f32,
+    /// Where the main window is, as egui says it, is in points of the text size there is now.
+    is_window_measured: bool,
     panel_widths: PanelWidths,
     drawer_height: Option<f32>,
     /// The monitors, to move the main window onto one if it opened off screen; `None` once that
@@ -229,9 +233,10 @@ impl StarVizionApp {
         (layout_file, layout): (LayoutFile, UiLayout),
         (own_windows, monitors, off_screen): Links,
     ) -> StarVizionApp {
-        theme::shared_look(context);
+        theme::main_window_look(context);
         let settings = SettingsDialog::load(&folders);
         settings.settings().theme.apply(context);
+        settings.settings().text_size.apply(context);
         colour_picker::set_palette(context, settings.settings().palette.clone());
         let tabs: Vec<VizletId> = layout
             .tabs
@@ -297,6 +302,8 @@ impl StarVizionApp {
             evaluations: PerSecond::default(),
             redraws: PerSecond::default(),
             main_window: layout.placement.window,
+            zoom: 1.0,
+            is_window_measured: false,
             panel_widths: PanelWidths {
                 left: layout.placement.signals_width,
                 right: layout.placement.right_width,
@@ -1276,7 +1283,11 @@ impl StarVizionApp {
         });
         if let (Some(outer), Some(inner)) = (outer, inner)
             && !minimized
+            && self.is_window_measured
         {
+            // WHY: the window opens before the text size counts, so its place is kept in points of 100%. Otherwise it
+            // would open smaller after every restart.
+            let (outer, inner) = (outer * self.zoom, inner * self.zoom);
             self.main_window = Some(main_window(self.main_window, outer, inner, maximized));
         }
         let placement = Placement {
@@ -1308,10 +1319,29 @@ impl StarVizionApp {
         }
     }
 
+    /// Notes whether the main window was measured with the text size there is now.
+    ///
+    /// WHY: egui takes in a new one at the start of a frame, after the window was measured with the one before.
+    fn follow_zoom(&mut self, context: &egui::Context) {
+        // WHY: egui may run the pass again, with the window measured as in the first.
+        if context.current_pass_index() != 0 {
+            return;
+        }
+        let zoom = context.zoom_factor();
+        self.is_window_measured = zoom == self.zoom;
+        self.zoom = zoom;
+        if !self.is_window_measured {
+            context.request_repaint();
+        }
+    }
+
     /// Moves the main window onto a monitor if it opened where none is: its saved place was on
     /// a monitor since unplugged, or on a dock since left (D46). Checked once, on the first frame
     /// that knows where the window is.
     fn keep_on_screen(&mut self, context: &egui::Context) {
+        if !self.is_window_measured {
+            return;
+        }
         let Some(monitors) = self.monitors.as_ref().and_then(|link| link.get()) else {
             return;
         };
@@ -1401,6 +1431,7 @@ fn main_window(
 
 impl eframe::App for StarVizionApp {
     fn logic(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
+        self.follow_zoom(context);
         self.keep_on_screen(context);
         self.drain_input();
         self.save_serials();
@@ -1424,6 +1455,7 @@ impl eframe::App for StarVizionApp {
             self.gestures.frame(doing(ui.ctx()));
         }
         self.files_dropped(ui.ctx());
+        self.settings.text_size_keys(ui.ctx());
         let before = self.shell.view;
         let keys = self.undo_keys(ui.ctx());
         let clicked = egui::Panel::top("top_bar")
@@ -1752,6 +1784,7 @@ fn level_colour(ui: &Ui, level: Level) -> Color32 {
 #[cfg(test)]
 mod tests {
     mod holoframes;
+    mod text_size;
     mod updates;
 
     use eframe::App as _;
@@ -1783,6 +1816,10 @@ mod tests {
         texts: Vec<(String, Pos2)>,
         /// The app asked for its window to be closed, in the last frame.
         closes: bool,
+        /// And to be moved.
+        moves: bool,
+        /// The main window on the desktop, in pixels, if its size there matters. Measured by egui as on a real one.
+        window: Option<Rect>,
     }
 
     fn folders(data: PathBuf) -> Folders {
@@ -1809,8 +1846,10 @@ mod tests {
                 time: 0.0,
                 texts: Vec::new(),
                 closes: false,
+                moves: false,
+                window: None,
             };
-            bench.frame(Vec::new());
+            bench.first_frames();
             bench
         }
 
@@ -1818,7 +1857,7 @@ mod tests {
         fn restart(&mut self) {
             self.close();
             self.app = started(&self.context, &self.folder);
-            self.frame(Vec::new());
+            self.first_frames();
         }
 
         /// Closes the database and the settings files, with everything saved in them.
@@ -1832,14 +1871,30 @@ mod tests {
             self.app.streams = Streams::load(&nowhere);
         }
 
+        /// The first two: egui takes in the text size on the first, for which it makes the screen smaller.
+        fn first_frames(&mut self) {
+            self.frame(Vec::new());
+            self.frame(Vec::new());
+        }
+
         fn frame(&mut self, events: Vec<Event>) {
             self.time += 0.05;
             // WHY: tall enough for a new Engram's node with its sections open, corners included.
+            let mut size = vec2(1600.0, 1200.0);
+            let mut input = RawInput::default();
+            if let Some(window) = self.window {
+                let measured = window / self.context.zoom_factor();
+                size = measured.size();
+                let root = input.viewports.get_mut(&ViewportId::ROOT).unwrap();
+                root.native_pixels_per_point = Some(1.0);
+                root.inner_rect = Some(measured);
+                root.outer_rect = Some(measured);
+            }
             let input = RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 1200.0))),
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
                 time: Some(self.time),
                 events,
-                ..RawInput::default()
+                ..input
             };
             let (app, context) = (&mut self.app, self.context.clone());
             let mut output = context.run_ui(input, |ui| {
@@ -1850,6 +1905,9 @@ mod tests {
             output.textures_delta.clear();
             let root = &output.viewport_output[&ViewportId::ROOT];
             self.closes = root.commands.contains(&ViewportCommand::Close);
+            let is_move =
+                |command: &ViewportCommand| matches!(command, ViewportCommand::OuterPosition(_));
+            self.moves = root.commands.iter().any(is_move);
             let texts = output.shapes.iter().filter_map(|clipped| {
                 let Shape::Text(text) = &clipped.shape else {
                     return None;
@@ -1991,7 +2049,7 @@ mod tests {
             let read = read.collect();
             drop(database);
             self.app = started(&self.context, &self.folder);
-            self.frame(Vec::new());
+            self.first_frames();
             read
         }
 
