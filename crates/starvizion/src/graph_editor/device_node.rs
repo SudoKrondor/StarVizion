@@ -26,8 +26,6 @@ use crate::graph_view::{GraphNode, Piece, PinRole, Source, signal_nib};
 use crate::input_sources::paint_status;
 use crate::{pieces, theme};
 
-/// The room the tag and the × take in the title bar beside the device's name.
-pub(super) const BESIDE_TITLE: f32 = 126.0;
 const SPACING: Vec2 = vec2(6.0, 4.0);
 const BAR: Vec2 = vec2(80.0, 8.0);
 pub(super) const LAMP: f32 = 5.0;
@@ -60,7 +58,7 @@ impl Viewer<'_> {
         let Source::Node(id) = snarl[node].source else {
             return;
         };
-        // WHY: taken off with its × this frame, the graph does not have it any more.
+        // WHY: taken off with Remove this frame, the graph does not have it any more.
         let Some(NodeKind::Device(device)) = self.graph.node(id).map(|node| node.kind.clone())
         else {
             return;
@@ -598,18 +596,11 @@ mod tests {
     }
 
     #[test]
-    fn its_cross_takes_it_off_the_graph_and_out_of_the_selection() {
+    fn remove_takes_it_off_the_graph_and_out_of_the_selection() {
         let (mut bench, node) = bench();
-        let frame = Id::unique(("node_frame", bench.document.vizlet.id(), Source::Node(node)));
-        let frame: Rect = (bench.context.data(|data| data.get_temp(frame))).expect("it was drawn");
-        // WHY: where the × is depends on how wide the title is; this finds it as a pointer would.
-        let is_gone = (0..60).any(|step| {
-            let at = pos2(frame.left() + 5.0 * step as f32, frame.top() + 14.0);
-            let at = bench.document.view.to_screen() * at;
-            bench.click_screen(at);
-            bench.document.vizlet.graph.node(node).is_none()
-        });
-        assert!(is_gone, "no × on the title bar");
+        let button = super::super::remove::tests::remove_button(&bench, Source::Node(node));
+        bench.click_screen(button.expect("it has Remove").center());
+        assert!(bench.document.vizlet.graph.node(node).is_none());
         bench.frame(Vec::new());
         assert_eq!(bench.document.selected.last(), None);
     }

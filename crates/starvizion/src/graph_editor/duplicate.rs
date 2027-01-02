@@ -473,6 +473,7 @@ impl Viewer<'_> {
 
     /// The menu of the node or the Cortex `source`.
     pub(super) fn menu(&mut self, ui: &mut Ui, source: Source) {
+        self.edit_in_menu(ui, source);
         let duplicate = egui::Button::new("Duplicate").shortcut_text(KEYS);
         if ui.add(duplicate).clicked() {
             self.edits.duplicate = Some(source);
@@ -488,6 +489,7 @@ impl Viewer<'_> {
                     self.edits.save = Some(ToSave::Cortex(vizlet, cortex));
                     ui.close();
                 }
+                self.remove_in_menu(ui, source);
                 return;
             }
             Source::Vizlet => return,
@@ -501,6 +503,7 @@ impl Viewer<'_> {
             self.edits.save = part.map(|part| ToSave::Part(Box::new(part)));
             ui.close();
         }
+        self.remove_in_menu(ui, source);
     }
 }
 

@@ -24,6 +24,7 @@ use starvizion_model::{
 use starvizion_starcalc::VIZLET_HEIGHT;
 
 use super::engram_node::{self, section_id};
+use super::title_bar::Needs;
 use super::when_pressed_box::Pictures;
 use super::{
     DraggedPiece, Dropped, Edits, NameField, Viewer, collapse, synapse_at, when_pressed_box,
@@ -222,41 +223,30 @@ impl Viewer<'_> {
         }
     }
 
-    /// The draw piece in a drawing Synapse's title bar, at its right end: dragged by its name it
-    /// takes the drawing, clicked it renames the Synapse. An Engram and a collapsed node have their own piece there.
-    ///
-    /// Also notes how wide the title bar needs to be, from its left at `left`, without the `button` on
-    /// it, which a narrow node leaves out.
+    /// The piece of a node at the right end of its title bar: dragged by its name it plugs in, clicked it renames the
+    /// node. The row it is on starts at `left`. Returns how wide that row has to be; `None` without a piece there.
     pub(super) fn draw_piece(
         &mut self,
         ui: &mut Ui,
         snarl: &Snarl<GraphNode>,
         node: SnarlId,
-        (left, button): (f32, f32),
-    ) {
+        left: f32,
+    ) -> Option<Needs> {
         let shown = &snarl[node];
         let Source::Node(model) = shown.source else {
-            return;
+            return None;
         };
+        let index = collapse::header_piece(shown)?;
         let used = ui.cursor().min.x - left;
-        let index = collapse::header_piece(shown, self.is_collapsed(shown));
-        let needed = used - button + index.map_or(0.0, |_| SMALLEST_PIECE);
-        self.title_needs(ui, shown.source, needed);
-        let Some(index) = index else {
-            return;
-        };
         let pin = shown.outputs[index].clone();
-        let font = egui::TextStyle::Body.resolve(ui.style());
-        let natural = ui
-            .painter()
-            .layout_no_wrap(pin.label.clone(), font, Color32::PLACEHOLDER)
-            .size()
-            .x
-            + 12.0
-            + NIB_SIZE;
+        let natural = pieces::natural_width(ui, &pin.label).ceil();
+        let needs = Needs {
+            least: used + SMALLEST_PIECE,
+            names: used + natural.max(SMALLEST_PIECE),
+        };
         // WHY: at the right end of the node's width, not of the space left in the title bar,
         // which is as wide as the node was last frame: filling that kept a node from narrowing.
-        let room = self.node_width(shown).unwrap_or(needed) - used;
+        let room = self.node_width(shown).unwrap_or(needs.least) - used;
         let width = natural.min(room).max(SMALLEST_PIECE);
         ui.add_space((room - width).max(0.0));
         let out_pin = OutPinId {
@@ -275,10 +265,15 @@ impl Viewer<'_> {
             let id = self.id("piece", field);
             let (body, look) =
                 pieces::show_within(ui, id, &pin.label, pin.nib, PinState::Piece, width);
+            let mut hint = Vec::new();
+            if width < natural {
+                hint.push(pin.label.as_str());
+            }
             if shown.synapse.is_some() {
-                body.clone().on_hover_text(
-                    "Drag onto the Vizlet node, or onto another Synapse's Engram notches",
-                );
+                hint.push("Drag onto the Vizlet node, or onto another Synapse's Engram notches");
+            }
+            if !hint.is_empty() {
+                body.clone().on_hover_text(hint.join("\n"));
             }
             if body.clicked()
                 && let Some(of) = pin.name_of.clone()
@@ -304,6 +299,7 @@ impl Viewer<'_> {
             // WHY: the wire was laid from last frame's place, before the title was drawn.
             ui.ctx().request_repaint();
         }
+        Some(needs)
     }
 
     /// The formula errors of the Synapse at `model`, checked again only when it or its Engrams

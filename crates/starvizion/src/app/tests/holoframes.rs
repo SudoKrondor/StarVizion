@@ -106,7 +106,7 @@ impl Bench {
 
     /// Clicks what has the id `id` on the graph.
     fn click_on_graph(&mut self, id: Id) {
-        // WHY: the × of a node is found by an id that leads to its own.
+        // WHY: Remove on a node is found by an id that leads to its own.
         let own = self.context.data(|data| data.get_temp::<Id>(id));
         let id = own.unwrap_or(id);
         let button = self.context.read_response(id).expect("it is in view");
@@ -501,6 +501,37 @@ fn the_node_says_what_the_holoframe_is_in_badges_and_keeps_its_width() {
     bench.frame(Vec::new());
     assert_eq!(badges(&bench), ["ON", "hidden"]);
     assert_eq!(bench.node_width(racing), width);
+}
+
+#[test]
+fn a_drag_that_starts_on_a_button_of_its_node_moves_nothing() {
+    let (mut bench, [stick]) = Bench::with_vizlets("holoframe-held", ["Stick"]);
+    let racing = bench.holoframe_of(&["Stick"]);
+    bench.open("New HoloFrame");
+    bench
+        .app
+        .holoframe_action(HoloFrameAction::Switch(racing, true));
+    bench.frame(Vec::new());
+    bench.frame(Vec::new());
+    let before = bench.app.library.holoframe(racing).unwrap().clone();
+    let on_graph = |bench: &Bench, id: Id| {
+        let own = bench.context.data(|data| data.get_temp::<Id>(id));
+        let button = bench.context.read_response(own.unwrap_or(id)).unwrap();
+        let to_screen = bench.context.layer_transform_to_global(button.layer_id);
+        to_screen.unwrap_or_default() * button.rect.center()
+    };
+    let buttons = [
+        Id::unique(("holoframe_on_off", racing)),
+        Id::unique(("holoframe_start", racing)),
+        Id::unique(("holoframe_take_out", racing, stick)),
+    ];
+    let mut held = buttons.map(|id| on_graph(&bench, id)).to_vec();
+    held.push(bench.place_of("Hide"));
+    for at in held {
+        bench.drag_from(at, at + vec2(70.0, 50.0));
+        assert_eq!(*bench.app.library.holoframe(racing).unwrap(), before);
+        assert!(bench.is_on(racing));
+    }
 }
 
 #[test]

@@ -28,7 +28,7 @@ use crate::{example_picture, synapse_rows};
 
 /// Which set of templates this is. Raise it with every change to one of them: only then are those in a database
 /// that has an older set replaced.
-pub const NUMBER: u32 = 14;
+pub const NUMBER: u32 = 15;
 
 /// A Vizlet that comes with StarVizion.
 #[derive(Debug, Clone)]
@@ -267,15 +267,15 @@ fn from_the_left(name: &str, down: f64) -> Kinesis {
 fn throttle_gauge(name: &str) -> VizletTemplate {
     let mut making = Making::new(name, (140.0, 300.0));
     let bar = making.engram(i_bar(), 0.0);
-    let marker = making.engram(shape("Marker", "Triangle", ORANGE, (18.0, 18.0)), 760.0);
-    let throttle = making.device("Throttle", &["Throttle"], 0, 1180.0);
+    let marker = making.engram(shape("Marker", "Triangle", ORANGE, (18.0, 18.0)), 800.0);
+    let throttle = making.device("Throttle", &["Throttle"], 0, 1220.0);
     let turn = making.kinesis(driven("Turn I-Bar", &[FIELD_ROTATION]), 0.0);
     let mut moves = driven(
         "Move Marker",
         &[FIELD_POSITION_X, FIELD_POSITION_Y, FIELD_ROTATION],
     );
     (moves.x_units, moves.y_units) = (Units::Pixels, Units::Pixels);
-    let moves = making.kinesis(moves, 760.0);
+    let moves = making.kinesis(moves, 800.0);
 
     let mut fit = Synapse::new("Fit I-Bar");
     fit.locals = vec![local("Reach", "max(VizletWidth, VizletHeight) * 0.4")];
@@ -291,7 +291,7 @@ fn throttle_gauge(name: &str) -> VizletTemplate {
 
     let mut follow = Synapse::new("Follow Throttle");
     follow.locals = vec![local("Lying", "VizletWidth > VizletHeight")];
-    let follow = making.synapse(follow, 880.0);
+    let follow = making.synapse(follow, 920.0);
     making.attach(&[marker, moves], follow);
     making.axis((throttle, 1, "Throttle"), (follow, FIELD_POSITION_Y));
     making.formula(
@@ -960,7 +960,7 @@ mod tests {
         });
         assert_eq!(
             (NUMBER, format!("{fingerprint:x}")),
-            (14, "daca0462ab476ae4".to_owned()),
+            (15, "abbb688df336a65e".to_owned()),
             "The templates, or what they are made of, changed. Raise NUMBER so they are replaced, and put both here"
         );
     }

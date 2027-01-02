@@ -330,12 +330,12 @@ mod tests {
         }
 
         fn bar_of(&self, node: NodeId) -> Pos2 {
-            let cross = remove::tests::cross(self, Source::Node(node));
-            // WHY: nothing is drawn between the × and the piece at the end of the bar.
-            cross.expect("it has a ×").right_center() + vec2(6.0, 0.0)
+            let remove = remove::tests::remove_button(self, Source::Node(node));
+            // WHY: nothing is drawn between Remove and the piece at the end of the bar.
+            remove.expect("it has Remove").right_center() + vec2(6.0, 0.0)
         }
 
-        /// Clicks beside the × of `nodes` with `modifiers` held.
+        /// Clicks beside Remove on `nodes` with `modifiers` held.
         fn click_with(&mut self, modifiers: Modifiers, nodes: &[NodeId]) {
             self.hold(modifiers);
             for &node in nodes {

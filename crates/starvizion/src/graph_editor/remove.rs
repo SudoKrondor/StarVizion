@@ -1,20 +1,18 @@
-//! The × on a node, which takes it off its graph (D118), and what Delete does, which is the same. It is the last
-//! on the title bar after the name, the kind and a button, before the piece at the bar's right end.
+//! Remove on a node, which takes it off its graph (D118, D123), and what Delete does, which is the same. It is on the
+//! second row of the title bar, after Edit and before the piece at the bar's right end.
 
-use eframe::egui::{self, Id, Response, Sense, Ui};
+use eframe::egui::{Id, Response, Ui};
 use starvizion_model::{Graph, HoloFrame, Library, NodeKind};
 
-use super::{DrawnIn, Edits, Viewer, selection};
+use super::{DrawnIn, Edits, Viewer, selection, title_bar};
 use crate::graph_view::{GraphNode, Source};
 use crate::plugins::Plugins;
 
-/// The × of a node, here and in the HoloFrame Editor. A test finds it by `id`.
+const HINT: &str = "Remove from this graph";
+
+/// Remove on a node, here and in the HoloFrame Editor. A test finds it by `id`.
 pub(super) fn button(ui: &mut Ui, id: Id) -> Response {
-    // WHY: it takes drags too, or one that starts on it would move the node under it.
-    let cross = egui::Button::new("×")
-        .small()
-        .sense(Sense::click_and_drag());
-    let button = ui.add(cross).on_hover_text("Remove from this graph");
+    let button = title_bar::held(&ui.small_button("Remove").on_hover_text(HINT));
     // WHY: where it is, for a test to read; nothing else reads it.
     #[cfg(test)]
     ui.data_mut(|data| data.insert_temp(id, button.id));
@@ -73,10 +71,10 @@ pub(super) fn ticked_plugin(
 }
 
 impl Viewer<'_> {
-    /// The × on the title bar of `shown`. The node a graph belongs to has none: the Vizlet's, and the Synapse in
+    /// Remove on the title bar of `shown`. The node a graph belongs to has none: the Vizlet's, and the Synapse in
     /// its own editor.
     pub(super) fn remove_button(&mut self, ui: &mut Ui, shown: &GraphNode) {
-        if !self.has_remove(shown) {
+        if !self.has_remove(shown.source) {
             return;
         }
         let id = Id::unique(("remove", self.vizlet, shown.source));
@@ -87,8 +85,22 @@ impl Viewer<'_> {
         }
     }
 
-    pub(super) fn has_remove(&self, shown: &GraphNode) -> bool {
-        matches!(self.drawn_in, DrawnIn::Graph(_)) && shown.source != Source::Vizlet
+    fn has_remove(&self, source: Source) -> bool {
+        let is_a_node = match source {
+            Source::Vizlet => false,
+            Source::Node(_) => true,
+            // WHY: an open one is a frame around its nodes.
+            Source::Cortex(id) => self.graph.cortex(id).is_some_and(|cortex| !cortex.open),
+        };
+        is_a_node && matches!(self.drawn_in, DrawnIn::Graph(_))
+    }
+
+    /// Remove in the menu of `source`, the same as the button.
+    pub(super) fn remove_in_menu(&mut self, ui: &mut Ui, source: Source) {
+        if self.has_remove(source) && ui.button("Remove").on_hover_text(HINT).clicked() {
+            self.edits.remove = Some(source);
+            ui.close();
+        }
     }
 }
 
@@ -104,8 +116,8 @@ pub(super) mod tests {
 
     const SAID: &str = "Undo brings it back until StarVizion closes";
 
-    /// Where the × of `source` is, on screen.
-    pub(in crate::graph_editor) fn cross(bench: &Bench, source: Source) -> Option<Rect> {
+    /// Where the Remove button of `source` is, on screen.
+    pub(in crate::graph_editor) fn remove_button(bench: &Bench, source: Source) -> Option<Rect> {
         let vizlet = bench.document.vizlet.id();
         let of = Id::unique(("remove", vizlet, source));
         let button = bench.context.data(|data| data.get_temp::<Id>(of))?;
@@ -113,8 +125,8 @@ pub(super) mod tests {
         Some(bench.document.view.to_screen() * button.rect)
     }
 
-    fn cross_of(bench: &Bench, node: NodeId) -> Rect {
-        cross(bench, Source::Node(node)).expect("it has a ×")
+    fn remove_button_of(bench: &Bench, node: NodeId) -> Rect {
+        remove_button(bench, Source::Node(node)).expect("it has Remove")
     }
 
     /// Presses at `at`, goes `by` from there and lets go. Returns what came of all of it.
@@ -153,9 +165,9 @@ pub(super) mod tests {
     }
 
     /// The piece on the title bar of `node`, on screen, if it has one there.
-    fn piece(bench: &Bench, node: NodeId, folded: bool) -> Option<Rect> {
+    fn piece(bench: &Bench, node: NodeId) -> Option<Rect> {
         let at = out_pin(bench, Source::Node(node), 0).node;
-        let output = collapse::header_piece(&bench.document.snarl[at], folded)?;
+        let output = collapse::header_piece(&bench.document.snarl[at])?;
         let pin = egui_snarl::OutPinId { node: at, output };
         Some(bench.piece_rect(NameField::Piece(pin)))
     }
@@ -186,7 +198,7 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn every_node_has_a_cross_on_its_title_bar_folded_or_open_and_it_covers_no_piece() {
+    fn every_node_has_remove_on_its_title_bar_folded_or_open_and_it_covers_no_piece() {
         let (mut bench, nodes) = every_kind();
         // WHY: a Synapse has a piece once it draws something.
         plug_engram(&mut bench, nodes[0]);
@@ -194,21 +206,20 @@ pub(super) mod tests {
             for folded in [false, true] {
                 alone(&mut bench, node, folded);
                 let kind = bench.document.vizlet.graph.node(node).unwrap().kind.clone();
-                let cross = cross_of(&bench, node);
+                let remove = remove_button_of(&bench, node);
                 let frame = node_rect(&bench.context, &bench.document, Source::Node(node));
-                assert!(frame.contains_rect(cross), "{kind:?}: {cross:?} {frame:?}");
-                assert!(cross.bottom() < frame.top() + 40.0, "{kind:?}: on the bar");
-                let has_piece = match kind {
-                    NodeKind::Synapse(_) | NodeKind::Engram(_) => true,
-                    NodeKind::Device(_) => false,
-                    _ => folded,
-                };
-                let piece = piece(&bench, node, folded);
+                assert!(
+                    frame.contains_rect(remove),
+                    "{kind:?}: {remove:?} {frame:?}"
+                );
+                assert!(remove.bottom() < frame.top() + 70.0, "{kind:?}: on the bar");
+                let has_piece = !matches!(kind, NodeKind::Device(_));
+                let piece = piece(&bench, node);
                 assert_eq!(piece.is_some(), has_piece, "{kind:?}");
                 if let Some(piece) = piece {
                     assert!(
-                        cross.right() <= piece.left(),
-                        "{kind:?}: {cross:?} {piece:?}"
+                        remove.right() <= piece.left(),
+                        "{kind:?}: {remove:?} {piece:?}"
                     );
                 }
             }
@@ -216,16 +227,16 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn a_node_as_narrow_as_it_goes_keeps_its_cross_beside_its_piece() {
+    fn a_node_as_narrow_as_it_goes_keeps_remove_beside_its_piece() {
         let mut bench = Bench::new();
         let [synapse, ..] = bench_nodes(&bench);
         plug_engram(&mut bench, synapse);
         alone(&mut bench, synapse, false);
         bench.set_width(synapse, Some(10.0));
-        let cross = cross_of(&bench, synapse);
-        let piece = piece(&bench, synapse, false).expect("it draws");
+        let remove = remove_button_of(&bench, synapse);
+        let piece = piece(&bench, synapse).expect("it draws");
         let frame = node_rect(&bench.context, &bench.document, Source::Node(synapse));
-        assert!(cross.right() <= piece.left() && piece.right() <= frame.right() + 8.0);
+        assert!(remove.right() <= piece.left() && piece.right() <= frame.right() + 8.0);
     }
 
     #[test]
@@ -240,7 +251,7 @@ pub(super) mod tests {
             let mut expected = graph.clone();
             expected.remove_node(node).unwrap();
 
-            let at = cross_of(&bench, node).center();
+            let at = remove_button_of(&bench, node).center();
             let edits = press_and_let_go(&mut bench, at, vec2(0.0, 0.0));
 
             assert!(edits.graph_changed && edits.refused.is_none(), "{name}");
@@ -264,12 +275,12 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn a_drag_that_starts_on_the_cross_moves_and_removes_nothing() {
+    fn a_drag_that_starts_on_remove_moves_and_removes_nothing() {
         let (mut bench, nodes) = every_kind();
         for node in nodes {
             alone(&mut bench, node, false);
             let before = bench.document.vizlet.graph.clone();
-            let from = cross_of(&bench, node).center();
+            let from = remove_button_of(&bench, node).center();
             bench.drag(from, from + vec2(120.0, 90.0));
             assert_eq!(bench.document.vizlet.graph, before);
         }
@@ -278,19 +289,22 @@ pub(super) mod tests {
     #[test]
     fn the_vizlet_node_and_an_open_cortex_have_none() {
         let (bench, id, _) = with_cortex();
-        assert!(cross(&bench, Source::Vizlet).is_none());
-        assert!(cross(&bench, Source::Cortex(id)).is_none(), "it is open");
+        assert!(remove_button(&bench, Source::Vizlet).is_none());
+        assert!(
+            remove_button(&bench, Source::Cortex(id)).is_none(),
+            "it is open"
+        );
     }
 
     #[test]
-    fn the_cross_of_a_closed_cortex_takes_all_that_is_in_it() {
+    fn remove_on_a_closed_cortex_takes_all_that_is_in_it() {
         let (mut bench, id, [first, engram, glia, second]) = with_cortex();
         let at = GraphPosition { x: -300.0, y: 0.0 };
         assert!(bench.document.vizlet.graph.close_cortex(id, at));
         for _ in 0..6 {
             bench.frame(Vec::new());
         }
-        let at = cross(&bench, Source::Cortex(id)).expect("it has a ×");
+        let at = remove_button(&bench, Source::Cortex(id)).expect("it has Remove");
 
         let edits = press_and_let_go(&mut bench, at.center(), vec2(0.0, 0.0));
 

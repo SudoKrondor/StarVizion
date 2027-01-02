@@ -55,6 +55,7 @@ mod synapse_node;
 pub mod synapse_preview;
 pub mod synapse_text;
 mod template_list;
+mod title_bar;
 mod try_it;
 mod when_pressed_box;
 pub mod window_controls;
@@ -246,7 +247,7 @@ struct Document {
     resizing: Option<Resizing>,
     /// How wide each node's title bar needs to be, as last drawn. The rows are drawn before the
     /// title, so they go by the frame before.
-    titles: HashMap<Source, f32>,
+    titles: HashMap<Source, title_bar::Needs>,
     /// A line of a list being dragged into its place.
     list_drag: Option<ListDrag>,
     /// What its devices' nodes keep between frames.
@@ -1838,7 +1839,7 @@ impl Document {
         edits.merge(self.copy_asked(ui, library, asked, copied));
         let asked = (edits.paste.take(), takes_keys);
         edits.merge(self.paste_asked(ui, (library, devices.table), asked, copied.as_ref()));
-        // WHY: the × takes a node off, and the click on it selects the node.
+        // WHY: Remove takes a node off, and the click on it selects the node.
         self.drop_gone_from_selection();
         self.ask_about_second_one(ui, library, &mut edits);
         if edits.graph_changed || !edits.items.is_empty() {
@@ -1962,7 +1963,7 @@ impl Document {
         edits.graph_changed = true;
     }
 
-    /// Removes the selected nodes from this Vizlet, and those of a selected Cortex, as their × does.
+    /// Removes the selected nodes from this Vizlet, and those of a selected Cortex, as their Remove button does.
     fn delete_selected(&mut self, library: &Library) -> Edits {
         let selected = self.selected.all();
         self.selected.pick(None);
@@ -2194,9 +2195,9 @@ struct Edits {
     card: Option<(SavedSummary, GraphPosition)>,
     /// What to do next, about an edit that was not refused.
     hint: Option<String>,
-    /// What the × or Delete took off the graph, to be said.
+    /// What Remove or Delete took off the graph, to be said.
     removed: Option<String>,
-    /// The × of this node or closed Cortex was clicked.
+    /// Remove on this node or closed Cortex was clicked.
     remove: Option<Source>,
     /// Names typed in place, to be given to what they name.
     renamed: Vec<(NameOf, String)>,
@@ -2733,7 +2734,7 @@ struct Viewer<'a> {
     /// A node being resized by an edge or a corner.
     resizing: &'a mut Option<Resizing>,
     /// How wide each node's title bar needs to be, as last drawn.
-    titles: &'a mut HashMap<Source, f32>,
+    titles: &'a mut HashMap<Source, title_bar::Needs>,
     /// A line of a list being dragged into its place.
     list_drag: &'a mut Option<ListDrag>,
     /// What the devices' nodes keep between frames.
@@ -2885,12 +2886,12 @@ impl Viewer<'_> {
     }
 
     /// The field for the name being typed on a title bar.
-    fn type_title(&mut self, ui: &mut Ui, field: NameField) {
+    fn type_title(&mut self, ui: &mut Ui, field: NameField, width: f32) {
         let id = self.id("name_field", field);
         let naming = self.naming.as_mut().expect("a name is being typed here");
         let output = egui::TextEdit::singleline(&mut naming.text)
             .id(id)
-            .desired_width(TITLE_FIELD_WIDTH)
+            .desired_width(width)
             .show(ui);
         self.typed(ui, field, output);
     }
@@ -3317,17 +3318,23 @@ impl Viewer<'_> {
 }
 
 impl Viewer<'_> {
-    /// The Vizlet node's window controls: On/Off, which is the app's to do, the switches (Always on top,
-    /// Click-through, Locked, Open when StarVizion starts, Show outline) and the size and position boxes.
+    /// The Vizlet node's round buttons, on its title bar: On/Off, which is the app's to do, and the switches
+    /// (Always on top, Click-through, Locked, Open when StarVizion starts, Show outline).
     /// A change goes into the Vizlet's window settings at once, to be saved, shown in the Vizlet Window tab
     /// and given to its window.
-    fn window_controls(&mut self, ui: &mut Ui) {
+    fn window_switches(&mut self, ui: &mut Ui) {
         let row = Id::unique(("window_controls", self.vizlet));
-        let done = window_controls::show(ui, row, self.window, self.is_on);
+        let done = window_controls::buttons(ui, row, self.window, self.is_on);
         self.edits.window_changed |= done.changed;
         if done.turn.is_some() {
             self.edits.turn = done.turn;
         }
+    }
+
+    /// The Vizlet node's X and Y boxes, above its first slot.
+    fn place_boxes(&mut self, ui: &mut Ui) {
+        let row = Id::unique(("window_controls", self.vizlet));
+        self.edits.window_changed |= window_controls::place_boxes(ui, row, self.window);
     }
 
     /// The Vizlet node's width and height boxes, under its last slot.
@@ -3448,7 +3455,7 @@ impl Viewer<'_> {
             // controls drawn with it stay just under the title however many layers there are.
             return ui
                 .vertical(|ui| {
-                    self.window_controls(ui);
+                    self.place_boxes(ui);
                     let look = ui
                         .horizontal(|ui| self.slot(ui, snarl, pin.id, width))
                         .inner;
@@ -3642,71 +3649,9 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
         ui: &mut Ui,
         snarl: &mut Snarl<GraphNode>,
     ) {
-        let shown = &snarl[node];
-        let (source, kind) = (shown.source, shown.kind);
-        // WHY: the title bar's left, before the collapse arrow at its start.
         let left = ui.min_rect().left();
-        self.widen_title(ui, shown, left);
-        self.collapse_arrow(ui, snarl, node);
-        let shown = &snarl[node];
-        let width = self.node_width(shown).unwrap_or(0.0);
-        let field = NameField::Title(source);
-        if self.naming_at(field) {
-            self.type_title(ui, field);
-        } else {
-            let of = title_name_of(shown);
-            let text = RichText::new(&shown.title).strong().color(Color32::WHITE);
-            let label = egui::Label::new(text).sense(egui::Sense::click());
-            let mark_width = shown
-                .mark
-                .as_deref()
-                .map(|mark| device_match::mark_width(ui, mark));
-            let title = if kind == Kind::Device {
-                // WHY: what a device calls itself can be long, and must not widen its node.
-                ui.scope(|ui| {
-                    ui.set_max_width(width - device_node::BESIDE_TITLE - mark_width.unwrap_or(0.0));
-                    ui.add(label.truncate())
-                })
-                .inner
-            } else {
-                ui.add(label)
-            };
-            let title = title.on_hover_text("Double-click to rename");
-            if self.has_menu(kind) {
-                // WHY: the name takes the clicks on it, so the node's own menu does not open there.
-                title.context_menu(|ui| self.menu(ui, source));
-            }
-            if title.clicked() && self.click.is_some_and(|click| click.adds) {
-                self.clicked = Some(source);
-            }
-            if title.double_clicked() {
-                self.start_naming(field, of);
-            }
-        }
-        ui.add_space(KIND_GAP);
-        ui.label(kind_tag(kind, ui));
-        if kind == Kind::Device
-            && let Some(mark) = &shown.mark
-        {
-            device_match::mark(ui, kind, mark);
-        }
-        if let Source::Cortex(id) = source {
-            if let Some(mark) = &shown.mark {
-                device_match::mark(ui, kind, mark);
-            }
-            self.expand_button(ui, id);
-        }
-        let button = self.edit_synapse_button(ui, &snarl[node], left);
-        self.edit_engram_button(ui, &snarl[node]);
-        self.remove_button(ui, &snarl[node]);
-        let collapsed = self.is_collapsed(&snarl[node]);
-        if collapse::header_piece(&snarl[node], collapsed).is_some() {
-            self.draw_piece(ui, snarl, node, (left, button));
-        } else if kind != Kind::Device {
-            // WHY: a device's name is cut to fit its node, so it never holds the node wide.
-            let needed = ui.min_rect().right().min(ui.cursor().min.x) - left - button;
-            self.title_needs(ui, source, needed);
-        }
+        self.widen_title(ui, &snarl[node], left);
+        self.title_rows(ui, snarl, node, left);
         let bar = ui.min_rect().with_min_x(left);
         self.bar = bar;
         self.double_click_on_bar(ui, (node, &snarl[node]), bar);
@@ -3766,7 +3711,7 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
     }
 
     /// A slot or socket; on a Synapse, its first input draws the node and the rest are where that
-    /// put them. On the Vizlet node, the first draws the window controls above
+    /// put them. On the Vizlet node, the first draws the X and Y boxes above
     /// itself.
     fn show_input(
         &mut self,
@@ -4003,7 +3948,7 @@ fn tint_colour(tint: Tint) -> Color32 {
     }
 }
 
-/// How wide a new node's title field is while its name is typed.
+/// How wide the title field of a node is while its name is typed, if the node has room for it.
 const TITLE_FIELD_WIDTH: f32 = 160.0;
 /// The space between a title and its kind tag, beyond the usual space between items (Mockup E:
 /// 8 points in all).
@@ -5730,6 +5675,14 @@ mod tests {
 
     /// Clicks × beside the notch `pin`, as the user does.
     fn click_notch_close(bench: &mut Bench, pin: InPinId) {
+        // WHY: the notches are at the bottom of a tall node, which may be below the screen.
+        if let Source::Node(node) = bench.document.snarl[pin.node].source {
+            let GraphPosition { x, y } = bench.document.vizlet.graph.node(node).unwrap().position;
+            let up = GraphPosition { x, y: y - 200.0 };
+            bench.document.vizlet.graph.move_node(node, up).unwrap();
+            bench.frame(Vec::new());
+            bench.frame(Vec::new());
+        }
         let notch = bench.piece_rect(NameField::Slot(pin));
         bench.click_screen(pos2(notch.right() + 14.0, notch.center().y));
         bench.frame(Vec::new());
@@ -7328,7 +7281,7 @@ mod tests {
             let (_, shown) = (bench.document.snarl.node_ids())
                 .find(|(_, node)| node.source == source)
                 .unwrap();
-            let title = bench.document.titles.get(&source).copied().unwrap_or(0.0);
+            let title = (bench.document.titles.get(&source)).map_or(0.0, |needs| needs.least);
             // WHY: a new Engram's sections are folded, and so are the Glia's here.
             let folded = matches!(shown.kind, Kind::Engram | Kind::Glia);
             let least = node_resize::smallest_width(shown.kind, folded).max(title.ceil());

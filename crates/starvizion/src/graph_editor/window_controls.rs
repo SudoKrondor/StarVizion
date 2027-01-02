@@ -1,7 +1,8 @@
-//! The Vizlet node's window controls. Just under the title bar and above the lines of what it
-//! shows: the On/Off button, which opens and closes the window (D116), and a row of switches
+//! The Vizlet node's window controls. On the second row of its title bar (D123): the On/Off button,
+//! which opens and closes the window (D116), and a row of switches
 //! (Always on top, Click-through, Locked, Open when StarVizion starts,
-//! Show outline), one round button each, then number boxes for the window's place on screen. Below the slots:
+//! Show outline), one round button each. Above the lines of what it shows: number boxes for the window's place on
+//! screen. Below the slots:
 //! a box each for its width and height. All but On/Off change
 //! the same `WindowSettings` as the Vizlet Window tab, so a change in either shows in the other,
 //! and a moved window shows its new place in the boxes. On/Off is no setting: the app keeps what is on.
@@ -17,6 +18,7 @@ use starvizion_model::{WindowPosition, WindowSize};
 
 pub use super::synapse_node::ROUND;
 use super::synapse_node::{committed_text, paint_round_switch};
+use super::title_bar;
 use crate::{card, own_window, window_panel};
 
 /// Space between two switches, and between a number box and the next label.
@@ -183,7 +185,7 @@ impl Number {
     }
 }
 
-/// What was done with the controls under the title.
+/// What was done with the buttons on the title bar.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Done {
     /// A setting changed, already in the window settings given.
@@ -192,25 +194,30 @@ pub struct Done {
     pub turn: Option<bool>,
 }
 
-/// The controls under the title for `window`, of a Vizlet that is on or not: On/Off and the switches,
-/// then X and Y. Their ids are under `row`.
-pub fn show(ui: &mut Ui, row: Id, window: &mut WindowSettings, is_on: bool) -> Done {
+/// The round buttons on the title bar for `window`, of a Vizlet that is on or not: On/Off and the switches. Their ids
+/// are under `row`. Sets the gap between them on `ui`, so also for what is drawn after them on that row.
+pub fn buttons(ui: &mut Ui, row: Id, window: &mut WindowSettings, is_on: bool) -> Done {
     let mut done = Done::default();
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = GAP;
-        let (rect, _) = ui.allocate_exact_size(vec2(ROUND, ROUND), Sense::hover());
-        if power_button(ui, rect, on_off_id(row), is_on, on_off_hint(is_on)).clicked() {
-            done.turn = Some(!is_on);
-        }
-        done.changed = switches(ui, row, window);
-    });
+    ui.spacing_mut().item_spacing.x = GAP;
+    let (rect, _) = ui.allocate_exact_size(vec2(ROUND, ROUND), Sense::hover());
+    let on_off = power_button(ui, rect, on_off_id(row), is_on, on_off_hint(is_on));
+    if title_bar::held(&on_off).clicked() {
+        done.turn = Some(!is_on);
+    }
+    done.changed = switches(ui, row, window);
+    done
+}
+
+/// The boxes for X and Y. Returns whether one changed `window`.
+pub fn place_boxes(ui: &mut Ui, row: Id, window: &mut WindowSettings) -> bool {
+    let mut changed = false;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = GAP;
         for number in Number::PLACE {
-            done.changed |= number_box(ui, row, number, window);
+            changed |= number_box(ui, row, number, window);
         }
     });
-    done
+    changed
 }
 
 /// The id of the On/Off button on the Vizlet node whose controls are under `row`.
@@ -281,7 +288,8 @@ fn switches(ui: &mut Ui, row: Id, window: &mut WindowSettings) -> bool {
 /// gives its `meaning`.
 fn button(ui: &mut Ui, id: Id, switch: Switch, on: bool, meaning: &str) -> Response {
     let (rect, _) = ui.allocate_exact_size(vec2(ROUND, ROUND), Sense::hover());
-    let response = ui.interact(rect, id, Sense::click());
+    // WHY: it takes drags too, or one that starts on it would move the node under it.
+    let response = ui.interact(rect, id, Sense::click_and_drag());
     paint_round_switch(ui, rect, &response, on, |painter, icon, ink| {
         switch.paint(painter, icon, ink, on);
     });
@@ -438,7 +446,7 @@ mod tests {
                 .window
             };
             let on_the_node = faces(|ui| {
-                show(ui, Id::unique("row"), &mut window, is_on);
+                buttons(ui, Id::unique("row"), &mut window, is_on);
             });
             let of_a_holoframe = faces(|ui| {
                 let rect = Rect::from_min_size(Pos2::new(40.0, 40.0), vec2(ROUND, ROUND));

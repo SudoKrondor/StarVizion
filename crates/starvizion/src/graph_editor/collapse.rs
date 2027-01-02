@@ -47,7 +47,8 @@ impl Viewer<'_> {
             ui.allocate_exact_size(vec2(size, size), Sense::hover());
             return;
         };
-        let (_, arrow) = ui.allocate_exact_size(vec2(size, size), Sense::click());
+        // WHY: it takes drags too, or one that starts on it would move the node under it.
+        let (_, arrow) = ui.allocate_exact_size(vec2(size, size), Sense::click_and_drag());
         let openness = if self.is_collapsed(shown) { 0.0 } else { 1.0 };
         collapsing_header::paint_default_icon(ui, openness, &arrow);
         if arrow.on_hover_text(ARROW_TIP).clicked() {
@@ -127,7 +128,7 @@ impl Viewer<'_> {
             Side::Out => shown.outputs[index].nib,
         };
         if side == Side::Out
-            && header_piece(shown, true) == Some(index)
+            && header_piece(shown) == Some(index)
             && let Source::Node(model) = shown.source
             && let Some(offset) = self.synapse_ui.header_piece(model)
         {
@@ -185,19 +186,21 @@ pub(super) fn open_again(title: &str) -> Edits {
     Edits::refused(format!("{title} is open again: drop it where it goes"))
 }
 
-/// The output of `shown` its title bar draws: a Synapse's draw piece and an Engram's piece always, and the one
-/// piece of a Kinesis, a Glia or a plugin while it is `collapsed`.
-pub(super) fn header_piece(shown: &GraphNode, collapsed: bool) -> Option<usize> {
+/// The output of `shown` its title bar draws, folded or open: a Synapse's draw piece, and the one piece of an Engram,
+/// a Kinesis, a Glia or a plugin.
+pub(super) fn header_piece(shown: &GraphNode) -> Option<usize> {
     if shown.synapse.is_some() {
         return shown
             .outputs
             .iter()
             .position(|pin| pin.role == PinRole::Port(starvizion_model::Port::Fixed));
     }
+    let has_one = matches!(
+        shown.kind,
+        Kind::Engram | Kind::Kinesis | Kind::Glia | Kind::Plugin
+    );
     // WHY: a plugin's own piece comes before those of its triggers.
-    let one =
-        shown.kind == Kind::Plugin || (shown.outputs.len() == 1 && shown.kind != Kind::Device);
-    (one && (collapsed || shown.kind == Kind::Engram)).then_some(0)
+    (has_one && !shown.outputs.is_empty()).then_some(0)
 }
 
 #[cfg(test)]
@@ -263,7 +266,7 @@ mod tests {
 
         assert!(is_collapsed(&bench, second));
         let collapsed = frame(&bench, second);
-        assert!(collapsed.height() < 40.0, "{open:?} to {collapsed:?}");
+        assert!(collapsed.height() < 70.0, "{open:?} to {collapsed:?}");
         assert!(
             (collapsed.top() - open.top()).abs() < 1.0,
             "it stays where it was"

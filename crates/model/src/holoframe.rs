@@ -7,7 +7,7 @@ use crate::{GraphPosition, HoloFrameId, ShowKind, ShowWhen, VizletId, WholeVizle
 /// between them (D117).
 const BESIDE: f32 = 280.0;
 /// From one Vizlet or plugin to the next one under it: a node's height there, and a gap.
-const NEXT: f32 = 200.0;
+const NEXT: f32 = 230.0;
 
 /// A named group of Vizlets. It holds nothing of the Vizlets themselves, such as where their windows are.
 #[derive(Debug, Clone, PartialEq)]

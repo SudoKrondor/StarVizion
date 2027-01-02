@@ -312,6 +312,13 @@ pub fn switches(
 ) -> Option<HoloFrameAction> {
     let size = vec2(switches_width(ui, false), HEADER);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let mut buttons = rect;
+    if state == HoloFrameState::Off {
+        buttons.max.x = rect.left() + round_width(ui, false);
+    }
+    // WHY: behind the buttons, which take only clicks, or a drag that starts on one would move the node under it.
+    let id = Id::unique(("holoframe_buttons", holoframe.id()));
+    ui.interact(buttons, id, Sense::drag());
     switches_in(ui, rect, holoframe, state, false)
 }
 

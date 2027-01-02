@@ -59,6 +59,15 @@ impl Place {
         }
     }
 
+    /// The same at `zoom`.
+    #[cfg(test)]
+    pub fn at_zoom(at: Vec2, zoom: f32) -> Place {
+        Place {
+            zoom,
+            ..Place::full_size(at)
+        }
+    }
+
     /// Graph space to screen, for a graph drawn in `area`.
     fn to_screen(self, area: Rect) -> TSTransform {
         TSTransform::new(area.min.to_vec2() + vec2(self.x, self.y), self.zoom)

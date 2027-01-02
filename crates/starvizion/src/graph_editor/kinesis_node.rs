@@ -12,6 +12,7 @@ use starvizion_model::{
 };
 
 use super::second_one::{OneEach, plug_one};
+use super::synapse_node::Side;
 use super::{DraggedPiece, Edits, Viewer};
 use crate::engram_rows::Place;
 use crate::graph_view::{GraphNode, Kind, Nib, Source};
@@ -24,33 +25,24 @@ const SYNAPSES_ONLY: &str =
 const NOT_AN_ENGRAM: &str = "An Engram does not plug into a Kinesis. Plug both into a Synapse.";
 
 impl Viewer<'_> {
-    /// All of a Kinesis's node under its title. Returns its piece.
+    /// All of a Kinesis's node under its title. Returns its piece, which is on the title bar.
     pub(super) fn kinesis_body(
         &mut self,
         ui: &mut Ui,
         snarl: &Snarl<GraphNode>,
         pin: OutPinId,
     ) -> PieceLook {
+        let look = self.placed_pin(snarl, pin.node, Side::Out, pin.output);
         let width = self.inner_width(ui, &snarl[pin.node]);
         let Some((node, before)) = self.kinesis_at(snarl[pin.node].source) else {
-            return self.output_piece(ui, snarl, pin, width);
+            return look;
         };
         let mut kinesis = before.clone();
         let layout = Layout::top_down(Align::Min);
-        let look = ui
-            .allocate_ui_with_layout(vec2(width, 0.0), layout, |ui| {
-                ui.set_width(width);
-                let piece = Layout::right_to_left(Align::Center);
-                let size = vec2(width, ui.spacing().interact_size.y);
-                let look = ui
-                    .allocate_ui_with_layout(size, piece, |ui| {
-                        self.output_piece(ui, snarl, pin, width)
-                    })
-                    .inner;
-                self.kinesis_sections(ui, node, &mut kinesis);
-                look
-            })
-            .inner;
+        ui.allocate_ui_with_layout(vec2(width, 0.0), layout, |ui| {
+            ui.set_width(width);
+            self.kinesis_sections(ui, node, &mut kinesis);
+        });
         self.kinesis_changed(&before, kinesis);
         look
     }

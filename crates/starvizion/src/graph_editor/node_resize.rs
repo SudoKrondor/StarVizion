@@ -4,7 +4,7 @@
 //!
 //! egui-snarl fits each node to what it shows and has no size of its own. The title bar and the
 //! rows are drawn at [`Viewer::node_width`], and room under the last row makes the node as tall.
-//! Dragged smaller than its title and rows need, its edge stops there, as a window's does at its
+//! Dragged smaller than its buttons and rows need, its edge stops there, as a window's does at its
 //! smallest. A new kind of node says how wide it is in [`usual_width`] and [`smallest_width`], and
 //! draws its rows [`Viewer::inner_width`] wide.
 
@@ -14,6 +14,7 @@ use egui_snarl::{NodeId as SnarlId, Snarl};
 use starvizion_model::{GLIA_GROUPS, GraphSize, Section};
 
 use super::Viewer;
+use super::title_bar::Needs;
 use crate::graph_view::{GraphNode, Kind, Source};
 
 /// How far into a node's frame its edges can be grabbed. The frame's margin is wider, so no
@@ -42,7 +43,7 @@ fn usual_width(kind: Kind) -> Option<f32> {
 /// fits.
 pub(super) fn smallest_width(kind: Kind, folded: bool) -> f32 {
     match kind {
-        Kind::Synapse => 180.0,
+        Kind::Synapse => 200.0,
         Kind::Engram | Kind::Kinesis | Kind::Glia if folded => 180.0,
         Kind::Engram => 278.0,
         Kind::Kinesis => 318.0,
@@ -184,15 +185,21 @@ fn dragged(
 }
 
 impl Viewer<'_> {
-    /// How wide `shown` is inside its frame: the width it was dragged to, or its kind's usual one,
-    /// and never narrower than its title or its rows need. `None` for one that fits its names.
+    /// How wide `shown` is inside its frame: the width it was dragged to, or else its kind's usual one or what its
+    /// names need, and never narrower than its buttons or its rows need. `None` for one that fits its names.
     pub(super) fn node_width(&self, shown: &GraphNode) -> Option<f32> {
-        let asked = shown.size.width.or(usual_width(shown.kind))?;
+        let of_names = || Some(usual_width(shown.kind)?.max(self.title_of(shown).names));
+        let asked = shown.size.width.or_else(of_names)?;
         // WHY: at a width with a part of a point, its rows end between two pixels, and egui warns of that.
         Some(asked.ceil().max(self.least_width(shown)))
     }
 
-    /// The narrowest `shown` can be: what its title and its rows need.
+    /// What the title bar of `shown` needed when it was drawn last.
+    fn title_of(&self, shown: &GraphNode) -> Needs {
+        self.titles.get(&shown.source).copied().unwrap_or_default()
+    }
+
+    /// The narrowest `shown` can be: what the buttons on its title bar and its rows need.
     fn least_width(&self, shown: &GraphNode) -> f32 {
         let sections = match shown.kind {
             Kind::Engram => &[Section::Draws, Section::Look, Section::StarCalc][..],
@@ -211,8 +218,7 @@ impl Viewer<'_> {
         };
         let folded =
             folded.is_some_and(|folded| sections.iter().all(|section| folded.contains(section)));
-        let title = self.titles.get(&shown.source).copied().unwrap_or(0.0);
-        smallest_width(shown.kind, folded).max(title.ceil())
+        smallest_width(shown.kind, folded).max(self.title_of(shown).least.ceil())
     }
 
     /// How wide the rows of `shown` are; infinite for a node that fits its names.
@@ -233,9 +239,9 @@ impl Viewer<'_> {
         }
     }
 
-    /// Notes that the title bar of `source`'s node needs `width`, for the rows of the next frame.
-    pub(super) fn title_needs(&mut self, ui: &Ui, source: Source, width: f32) {
-        if self.titles.insert(source, width) != Some(width) {
+    /// Notes what the title bar of `source`'s node needs, for the rows of the next frame.
+    pub(super) fn title_needs(&mut self, ui: &Ui, source: Source, needs: Needs) {
+        if self.titles.insert(source, needs) != Some(needs) {
             // WHY: the rows were drawn before the title, at the width from the frame before.
             ui.ctx().request_repaint();
         }

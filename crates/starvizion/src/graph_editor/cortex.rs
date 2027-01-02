@@ -12,6 +12,7 @@ use starvizion_model::{
     free_name,
 };
 
+use super::title_bar::{self, Needs};
 use super::wires::OverFrame;
 use super::{Document, Edits, NameField, Naming, Viewer};
 use crate::graph_view::{GraphNode, Kind, NameOf, Nib, Source};
@@ -21,7 +22,10 @@ use crate::theme;
 /// The mockup's title bar and the words on it. As a node's, they are the same in every theme.
 pub(super) const BAR: Color32 = Color32::from_rgb(0x6B, 0x27, 0x47);
 pub(super) const TAG: Color32 = Color32::from_rgb(0xFF, 0xC4, 0xDC);
-const BAR_HEIGHT: f32 = 28.0;
+/// The room between the edge of the title bar and its two rows.
+const BAR_MARGIN: Vec2 = egui::vec2(8.0, 4.0);
+const BAR_HEIGHT: f32 =
+    title_bar::NAME_ROW + title_bar::BETWEEN_ROWS + title_bar::BUTTON_ROW + 2.0 * BAR_MARGIN.y;
 /// The room between the frame and the nodes in it.
 const MARGIN: f32 = 14.0;
 const ROUNDING: u8 = 8;
@@ -165,7 +169,7 @@ impl Viewer<'_> {
         let mut frame = nodes.expand(MARGIN);
         frame.min.y -= BAR_HEIGHT;
         let title = self.titles.get(&Source::Cortex(cortex.id()));
-        let needed = title.copied().unwrap_or(0.0);
+        let needed = title.map_or(0.0, |needs| needs.least);
         frame.max.x = frame.max.x.max(frame.min.x + needed);
         Some(frame)
     }
@@ -198,8 +202,7 @@ impl Viewer<'_> {
         // WHY: made here and not by a node, so what is on it lies under the nodes on the frame.
         let builder = UiBuilder::new()
             .layer_id(painter.layer_id())
-            .max_rect(bar.shrink2(egui::vec2(8.0, 0.0)))
-            .layout(egui::Layout::left_to_right(egui::Align::Center))
+            .max_rect(bar.shrink2(BAR_MARGIN))
             .style(style.clone());
         let mut ui = Ui::new(painter.ctx().clone(), id, builder);
         ui.set_clip_rect(painter.clip_rect());
@@ -240,17 +243,32 @@ impl Viewer<'_> {
         }
     }
 
-    /// The name, the tag, Collapse and Ungroup. Returns whether the name was clicked, and whether Collapse was.
+    /// The name and the tag, and under them Collapse and Ungroup. Returns whether the name was clicked, and whether
+    /// Collapse was.
     fn cortex_title(&mut self, ui: &mut Ui, cortex: &Cortex) -> (bool, bool) {
+        let source = Source::Cortex(cortex.id());
+        let (clicked, closes, width) = title_bar::rows(ui, |ui| {
+            let clicked =
+                title_bar::row(ui, title_bar::NAME_ROW, |ui| self.cortex_name(ui, cortex));
+            let closes = title_bar::row(ui, title_bar::BUTTON_ROW, |ui| {
+                self.cortex_buttons(ui, cortex.id())
+            });
+            (clicked, closes, ui.min_rect().width())
+        });
+        self.title_needs(ui, source, Needs::fixed(width + 2.0 * BAR_MARGIN.x));
+        (clicked, closes)
+    }
+
+    fn cortex_name(&mut self, ui: &mut Ui, cortex: &Cortex) -> bool {
         let source = Source::Cortex(cortex.id());
         let field = NameField::Title(source);
         let mut clicked = false;
         if self.naming_at(field) {
-            self.type_title(ui, field);
+            self.type_title(ui, field, super::TITLE_FIELD_WIDTH);
         } else {
             let text = RichText::new(&cortex.name).strong().color(Color32::WHITE);
             let name = ui
-                .add(egui::Label::new(text).sense(Sense::click()))
+                .add(egui::Label::new(text).sense(Sense::click()).extend())
                 .on_hover_text("Double-click to rename");
             // WHY: the name takes the clicks on it, so the bar's own menu does not open there.
             self.cortex_menu(&name, source);
@@ -261,18 +279,16 @@ impl Viewer<'_> {
         }
         ui.add_space(super::KIND_GAP);
         ui.label(super::tag_text("CORTEX", TAG, ui));
-        ui.add_space(super::KIND_GAP);
+        clicked
+    }
+
+    fn cortex_buttons(&mut self, ui: &mut Ui, cortex: CortexId) -> bool {
         let collapse = ui.small_button("Collapse").on_hover_text(COLLAPSE_HINT);
-        if ui
-            .small_button("Ungroup")
-            .on_hover_text(UNGROUP_HINT)
-            .clicked()
-        {
-            self.edits.graph_changed |= self.graph.ungroup(cortex.id());
+        let ungroup = ui.small_button("Ungroup").on_hover_text(UNGROUP_HINT);
+        if title_bar::held(&ungroup).clicked() {
+            self.edits.graph_changed |= self.graph.ungroup(cortex);
         }
-        let needed = ui.min_rect().width() + 2.0 * 8.0;
-        self.title_needs(ui, source, needed);
-        (clicked, collapse.clicked())
+        title_bar::held(&collapse).clicked()
     }
 }
 
@@ -493,7 +509,7 @@ pub(super) mod tests {
     #[test]
     fn a_double_click_on_the_name_opens_it_for_typing_and_a_blank_name_is_not_taken() {
         let (mut bench, id, _) = with_cortex();
-        let name = bar(&bench, id).left_center() + vec2(14.0, 0.0);
+        let name = bar(&bench, id).left_top() + vec2(14.0, 14.0);
         bench.click_screen(name);
         bench.click_screen(name);
         let naming = bench.document.naming.as_ref().expect("it is open");

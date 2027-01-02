@@ -12,6 +12,7 @@ use starvizion_model::{Cortex, CortexId, Endpoint, GraphPosition, Library, NodeI
 
 use super::engram_editor::{Fitted, MOST_ENLARGED};
 use super::synapse_preview::{MadeFrom, Run};
+use super::title_bar;
 use super::{DraggedInput, DraggedItem, Edits, Viewer, cortex, synapse_rows, wires};
 use crate::devices::Devices;
 use crate::graph_view::{GraphNode, GraphPin, Nib, PinRole, Source};
@@ -115,9 +116,8 @@ impl Viewer<'_> {
 
     /// Expand, on the title bar of the box of `id`.
     pub(super) fn expand_button(&mut self, ui: &mut Ui, id: CortexId) {
-        ui.add_space(super::KIND_GAP);
         let button = ui.small_button("Expand").on_hover_text(EXPAND_HINT);
-        if button.clicked() {
+        if title_bar::held(&button).clicked() {
             self.open_cortex(ui, id);
         }
     }

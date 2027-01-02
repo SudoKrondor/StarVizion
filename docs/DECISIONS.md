@@ -2879,7 +2879,7 @@ A Vizlet that does little still fills the graph with big nodes, and the setup lo
   again, anywhere but on the name, where a double-click still renames (D43). The arrow at the bar's left does the same
   with one click, so it can be found.
 - **A collapsed node keeps its piece at the right end of its bar,** as a Synapse's draw piece always is. A collapsed
-  Engram, Kinesis, Glia, plugin or NeuroNode still plugs in.
+  Engram, Kinesis, Glia, plugin or NeuroNode still plugs in. *Since 2027-01-01 the bar has two rows, which stay as they are, and the piece is always there ([D123](#d123-the-title-bar-of-every-node-has-two-rows)).*
 - **Its wires stay.** Those into it end at the bar's left edge, those out of it start at its right edge.
 - **Something let go on a collapsed node opens it,** and a message says to drop it where it goes, as "Filled only" on
   a Synapse already does. Nothing is plugged in until it is dropped again.
@@ -4354,7 +4354,7 @@ There were two gaps, both closed in 31d: names that differ only in capitals coun
 
 - **The HoloFrame is on the right of its graph, and its Vizlets are on the left,** as in a Vizlet's graph, where everything flows from left to right. A line goes from the right side of each Vizlet to the left side of the HoloFrame.
 - **Plugins stay on the left,** in one column with the Vizlets. What is put in without a place goes left of the HoloFrame, under the lowest one there.
-- **The title bar of its node says what the HoloFrame is, in badges:** OFF, or ON, with "hidden" beside it while it is hidden. The buttons are on a line of their own below it, which leaves room for plugins to be attached to the node later.
+- **The title bar of its node says what the HoloFrame is, in badges:** OFF, or ON, with "hidden" beside it while it is hidden. The buttons are on a line of their own below it, which leaves room for plugins to be attached to the node later. *Since 2027-01-01 that line is the second row of the title bar ([D123](#d123-the-title-bar-of-every-node-has-two-rows)). The room is under it.*
 - **Nothing moves when it is turned on or off, hidden or shown,** neither on the node nor on the card in LIBRARY. There is always room for the longest label and for the wider of "Show" and "Hide", measured from the text.
 - **HoloFrames there were before are turned round once,** by the script `0045__holoframe_on_the_right`, also those in files. The Vizlets stay where they are. The HoloFrame goes to the right of them, and its plugins go under the lowest. One that was right of its Vizlets is left as it is.
 
@@ -4364,7 +4364,7 @@ There were two gaps, both closed in 31d: names that differ only in capitals coun
 
 - **The × that a device's node had is on every node of a Vizlet's graph,** folded or open: Engram, Synapse, Kinesis, Glia, plugin and device, and the box of a closed Cortex. The Vizlets and plugins in a HoloFrame's graph have the same one.
 - **The node a graph belongs to has none:** the Vizlet, the HoloFrame, and the Synapse in its own editor. Nor has an open Cortex, which is a frame and not a node.
-- **It is the last on the title bar** after the name, the kind and a button. The piece stays at the bar's right end, with the × left of it.
+- **It is the last on the title bar** after the name, the kind and a button. The piece stays at the bar's right end, with the × left of it. *Since 2027-01-01 it is a button that says Remove, on the second row, and the last item of the node's menu ([D123](#d123-the-title-bar-of-every-node-has-two-rows)).*
 - **It does what Delete does,** to its own node only: the node goes with its wires, a Cortex with all its nodes, and nothing in the User Library changes. Like Delete, it does not ask ([D80](#d80-rules-for-the-whole-interface)).
 - **A line above the graph says that Undo brings it back until StarVizion closes,** after the × and after Delete. A node that was not saved to the Library is nowhere else ([D77](#d77-everything-the-user-makes-is-in-one-database)). It is not said of a device, nor of a Vizlet taken out of a HoloFrame: neither loses settings.
 - **A press on it that is dragged away does nothing.** It neither removes nor moves the node.
@@ -4404,7 +4404,7 @@ There were two gaps, both closed in 31d: names that differ only in capitals coun
 
 *Alan, 2027-01-01.*
 
-- **Edit and the piece are on the Engram's title bar:** its name, ENGRAM, Edit, the × and the piece at the right end. The piece stays there when the node is folded or opened.
+- **Edit and the piece are on the Engram's title bar:** its name, ENGRAM, Edit, the × and the piece at the right end. The piece stays there when the node is folded or opened. *Since 2027-01-01 in two rows, and a Synapse too keeps Edit however narrow it is ([D123](#d123-the-title-bar-of-every-node-has-two-rows)).*
 - **Visible is the first row of WHAT IT DRAWS,** with its In Synapse switch in the column of the others. So it is on the node, in Selected Node and in the Engram's editor.
 - **"Synapse properties" is as far under the title bar** as the first line of an Engram.
 
@@ -4423,3 +4423,20 @@ There were two gaps, both closed in 31d: names that differ only in capitals coun
 **How it is built:** in the text styles and colours of the main window (`theme.rs`), not on each label, so LIBRARY, Settings and the panels have them too. A Vizlet's window has neither. Nodes start a little wider and stop a little wider: a Synapse and an Engram start at 350 points, a Kinesis at 318. `graph_editor/readable.rs` checks the words as they are drawn. Some nodes of four templates stand lower, so the template set is number 14.
 
 **Left as it is:** egui's red for errors in Dark, which has 4.3 to 1.
+
+## D123. The title bar of every node has two rows
+
+*Alan, 2027-01-01.*
+
+- **The first row has the collapse arrow, the name and the kind.** The name gets all the room that is left. On one row, a name such as "Left Stick Buttons" pushed Edit off the node.
+- **The second has the buttons, and the piece at its right end:** Edit, for an Engram and a Synapse, then Remove, which is the × of [D118](#d118-every-node-that-can-be-removed-has-a-cross) as a word. Both are always there in full.
+- **It is the same for every node,** on a Vizlet's graph and on a HoloFrame's, folded or open. A closed Cortex has Expand there, an open one Collapse and Ungroup, the Vizlet its six round buttons, and the HoloFrame power, play, and Hide or Show. The piece of a Kinesis, a Glia and a plugin is there too, where an open one had it on a line of its own. Unplugged, missing and to match are said after Remove.
+- **The HoloFrame's ON and OFF stay on the first row,** after the name, where other nodes have their kind.
+- **A node is as wide as its name needs until the user resizes it,** as before. Made narrower, a name ends in "…", on the bar and on the piece, and the pointer on it shows it whole. A device's name is always cut to its node.
+- **Both rows drag the node,** but not from a button, the arrow or the piece: a press on a button that is dragged away does nothing.
+- **The menu of a right-click has Edit first,** for an Engram and a Synapse, and Remove last.
+- **No node of a saved graph is moved.** Most are one row taller, about 28 points, so nodes that were close together can overlap. An open Cortex's bar grows upwards.
+
+**Chosen while building:** a width the user set is kept also where a long name made the node wider before. A Synapse stops at 200 points, where its rows still fit; its title held it wider. Vizlets put in a HoloFrame without a place are 230 points apart, where they were 200. Some nodes of one template stand lower, so the template set is number 15.
+
+**How it is built:** `graph_editor/title_bar.rs` draws both rows of every node of a Vizlet's graph, and gives `holoframe_editor.rs` the heights and Remove.

@@ -98,7 +98,7 @@ fn a_new_synapse_has_room_for_edit_and_for_the_names_of_its_rows() {
 }
 
 /// What is wrong with the words on the node of `source`.
-fn wrong_on(bench: &mut Bench, source: Source) -> Vec<String> {
+pub(super) fn wrong_on(bench: &mut Bench, source: Source) -> Vec<String> {
     let (frame, words) = drawn(bench, source);
     let mut wrong = Vec::new();
     for (index, one) in words.iter().enumerate() {
@@ -124,7 +124,7 @@ fn wrong_on(bench: &mut Bench, source: Source) -> Vec<String> {
 
 /// A node of every kind, each open and far from the others, the Vizlet's and the box of a closed Cortex. The first is
 /// a Synapse with axes and buttons on its rows, and the second the Engram on it.
-fn every_kind() -> (Bench, Vec<Source>) {
+pub(super) fn every_kind() -> (Bench, Vec<Source>) {
     let mut bench = Bench::new();
     let [synapse, engram, glia, spare] = bench_nodes(&bench);
     plug_engram(&mut bench, synapse);
@@ -228,7 +228,7 @@ fn move_to(bench: &mut Bench, node: NodeId, x: f32) {
     graph.move_node(node, GraphPosition { x, y: 0.0 }).unwrap();
 }
 
-fn set_width(bench: &mut Bench, source: Source, width: Option<f32>) {
+pub(super) fn set_width(bench: &mut Bench, source: Source, width: Option<f32>) {
     let graph = &mut bench.document.vizlet.graph;
     let size = GraphSize {
         width,
@@ -255,7 +255,7 @@ fn drawn(bench: &mut Bench, source: Source) -> (Rect, Vec<Words>) {
     (frame, looking.words)
 }
 
-fn shapes_of(bench: &mut Bench, source: Source) -> (Rect, Vec<ClippedShape>) {
+pub(super) fn shapes_of(bench: &mut Bench, source: Source) -> (Rect, Vec<ClippedShape>) {
     let graph = &bench.document.vizlet.graph;
     let at = match source {
         Source::Node(node) => graph.node(node).unwrap().position,
