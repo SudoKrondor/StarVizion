@@ -10,8 +10,8 @@ use crate::{
     CaptureBackground, DeviceNode, Endpoint, Engram, FIELD_COLOUR, FIELD_TEXT, Glia, Graph,
     GraphPosition, GraphSize, HoloFrame, HoloFrameNode, ItemId, Kinesis, Node, NodeKind, Part,
     PluginNode, PluginState, Port, RowsView, Saved, SavedCortex, SavedKind, SettingValue, Shape,
-    ShowWhen, Size, SizeLock, SoundFile, SwitchedOn, Synapse, Template, TurnedOnBy, Vizlet,
-    WholeHoloFrame, WholeVizlet,
+    ShowWhen, Size, SizeLock, SoundFile, SwitchedOn, Synapse, Template, Vizlet, WholeHoloFrame,
+    WholeVizlet,
 };
 
 /// The number of the one node of a saved part.
@@ -46,11 +46,9 @@ pub(super) fn park_name(transaction: &Transaction<'_>, id: ItemId) -> Written {
 pub(super) fn switched_on(transaction: &Transaction<'_>, on: &SwitchedOn) -> Written {
     transaction.execute("DELETE FROM shown_vizlets", [])?;
     for (position, &id) in on.vizlets().iter().enumerate() {
-        let by_user = on.turned_on_by(id) == Some(TurnedOnBy::User);
         transaction.execute(
-            "INSERT INTO shown_vizlets (item_id, position, by_user) \
-             SELECT id, ?2, ?3 FROM items WHERE id = ?1",
-            (id.to_string(), position, by_user),
+            "INSERT INTO shown_vizlets (item_id, position) SELECT id, ?2 FROM items WHERE id = ?1",
+            (id.to_string(), position),
         )?;
     }
     transaction.execute("UPDATE holoframes SET is_on = 0", [])?;
@@ -79,6 +77,7 @@ pub(super) fn holoframe(
     show_states(transaction, item, &holoframe.show_when)?;
     transaction.execute("DELETE FROM holoframe_plugins WHERE item_id = ?1", [item])?;
     transaction.execute("DELETE FROM holoframe_vizlets WHERE item_id = ?1", [item])?;
+    let followers: HashSet<_> = holoframe.followers().collect();
     for (position, (node, GraphPosition { x, y })) in holoframe.nodes().enumerate() {
         match node {
             HoloFrameNode::HoloFrame => transaction.execute(
@@ -90,9 +89,9 @@ pub(super) fn holoframe(
                 (item, plugin, position, x, y),
             )?,
             HoloFrameNode::Vizlet(vizlet) => transaction.execute(
-                "INSERT INTO holoframe_vizlets (item_id, vizlet, position, x, y) \
-                 SELECT ?1, id, ?3, ?4, ?5 FROM items WHERE id = ?2",
-                (item, vizlet.to_string(), position, x, y),
+                "INSERT INTO holoframe_vizlets (item_id, vizlet, follows, position, x, y) \
+                 SELECT ?1, id, ?3, ?4, ?5, ?6 FROM items WHERE id = ?2",
+                (item, vizlet.to_string(), followers.contains(&vizlet), position, x, y),
             )?,
         };
     }

@@ -1,14 +1,14 @@
 //! What is on: the Vizlets that have a window, and the HoloFrames that are running
 //! (`docs/holoframes-and-persistence.md`, HoloFrames; D113).
 //!
-//! A Vizlet is on because the user turned it on, or because a HoloFrame did. A HoloFrame turned off
-//! turns off only what HoloFrames turned on, and only if no other HoloFrame that is on has it. A Vizlet
-//! taken out of a HoloFrame stays on: OBS and Desktop+ lose a window that closes, and do not find it again.
+//! A Vizlet that follows its HoloFrames is on exactly while one of them is (D125). Any other is on or off by its own
+//! buttons, also if it is in a HoloFrame. One taken out of its last HoloFrame stays as it is: OBS and Desktop+ lose a
+//! window that closes, and do not find it again.
 //!
 //! On is not shown: a Vizlet that is on can be hidden, which leaves its window where it is, completely transparent.
 //! [`SwitchedOn::hidden`] says which are.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use crate::{HoloFrame, HoloFrameId, Library, VizletId};
 
@@ -17,38 +17,13 @@ use crate::{HoloFrame, HoloFrameId, Library, VizletId};
 pub struct SwitchedOn {
     /// In the order they were turned on.
     vizlets: Vec<VizletId>,
-    /// Those of `vizlets` that the user turned on.
-    by_the_user: HashSet<VizletId>,
-    /// Those of `vizlets` that are on only since they were taken out of this HoloFrame. They count as the
-    /// user's, until they are put back in.
-    left_on: HashMap<VizletId, HoloFrameId>,
     holoframes: HashSet<HoloFrameId>,
-}
-
-/// Who turned a Vizlet on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TurnedOnBy {
-    /// The user, on its card or in the Editor, by taking it out of the HoloFrame that did, or with its setting to
-    /// open when StarVizion starts.
-    User,
-    /// A HoloFrame it is in.
-    HoloFrame,
 }
 
 impl SwitchedOn {
     /// The Vizlets that are on, in the order they were turned on.
     pub fn vizlets(&self) -> &[VizletId] {
         &self.vizlets
-    }
-
-    /// Who turned a Vizlet on; `None` if it is off.
-    pub fn turned_on_by(&self, vizlet: VizletId) -> Option<TurnedOnBy> {
-        if self.by_the_user.contains(&vizlet) || self.left_on.contains_key(&vizlet) {
-            return Some(TurnedOnBy::User);
-        }
-        self.vizlets
-            .contains(&vizlet)
-            .then_some(TurnedOnBy::HoloFrame)
     }
 
     /// The HoloFrames that are on, in no particular order.
@@ -60,67 +35,70 @@ impl SwitchedOn {
         self.holoframes.contains(&id)
     }
 
-    /// Turns a Vizlet on. One the user turned on stays the user's when a HoloFrame does it too.
-    pub fn turn_on(&mut self, vizlet: VizletId, by: TurnedOnBy) {
+    /// Turns a Vizlet on. One that follows its HoloFrames is as they are again after [`SwitchedOn::follow`].
+    pub fn turn_on(&mut self, vizlet: VizletId) {
         if !self.vizlets.contains(&vizlet) {
             self.vizlets.push(vizlet);
         }
-        if by == TurnedOnBy::User {
-            self.left_on.remove(&vizlet);
-            self.by_the_user.insert(vizlet);
-        }
     }
 
-    /// Turns on a Vizlet that was put into `holoframe`, which is on. One that is on since it was taken out of the
-    /// same HoloFrame is the HoloFrame's again.
-    pub fn put_into(&mut self, vizlet: VizletId, holoframe: HoloFrameId) {
-        if self.left_on.get(&vizlet) == Some(&holoframe) {
-            self.left_on.remove(&vizlet);
-        }
-        self.turn_on(vizlet, TurnedOnBy::HoloFrame);
-    }
-
-    /// A Vizlet was taken out of `holoframe`. It stays on if it is, as the user's if nothing else keeps it on.
-    pub fn taken_out_of(&mut self, vizlet: VizletId, holoframe: HoloFrameId, library: &Library) {
-        if self.vizlets.contains(&vizlet) && !self.kept_on(library).contains(&vizlet) {
-            self.left_on.insert(vizlet, holoframe);
-        }
-    }
-
-    /// Turns a Vizlet off, whoever turned it on. The HoloFrames it is in stay as they are.
+    /// Turns a Vizlet off. One that follows its HoloFrames is as they are again after [`SwitchedOn::follow`].
     pub fn turn_off(&mut self, vizlet: VizletId) {
         self.vizlets.retain(|&other| other != vizlet);
-        self.by_the_user.remove(&vizlet);
-        self.left_on.remove(&vizlet);
     }
 
-    /// Turns a HoloFrame on, and every Vizlet in it.
+    /// Turns a HoloFrame on, and every Vizlet that follows it.
     pub fn turn_holoframe_on(&mut self, holoframe: &HoloFrame) {
         self.mark_holoframe_on(holoframe.id());
-        for vizlet in holoframe.vizlets() {
-            self.turn_on(vizlet, TurnedOnBy::HoloFrame);
+        for vizlet in holoframe.followers() {
+            self.turn_on(vizlet);
         }
     }
 
-    /// Notes that a HoloFrame is on, and leaves its Vizlets as they are: they were read from the database too.
-    pub(crate) fn mark_holoframe_on(&mut self, id: HoloFrameId) {
+    /// Notes that a HoloFrame is on. Its Vizlets stay as they are until [`SwitchedOn::follow`].
+    pub fn mark_holoframe_on(&mut self, id: HoloFrameId) {
         self.holoframes.insert(id);
     }
 
-    /// Turns a HoloFrame off, and the Vizlets that nothing keeps on then.
+    /// Turns a HoloFrame off, and the Vizlets that follow it and no other that is on.
     pub fn turn_holoframe_off(&mut self, id: HoloFrameId, library: &Library) {
         self.holoframes.remove(&id);
-        self.turn_off_what_nothing_keeps_on(library);
+        self.follow(library);
     }
 
-    /// Turns off every Vizlet that is not the user's and that is in no HoloFrame that is on.
-    pub fn turn_off_what_nothing_keeps_on(&mut self, library: &Library) {
-        let kept = self.kept_on(library);
-        self.vizlets.retain(|vizlet| kept.contains(vizlet));
+    /// Makes every Vizlet that follows its HoloFrames as they are, on while one of them is, and leaves the others.
+    pub fn follow(&mut self, library: &Library) {
+        let mut on: Vec<&HoloFrame> = library
+            .holoframes()
+            .filter(|holoframe| self.holoframes.contains(&holoframe.id()))
+            .collect();
+        on.sort_unstable_by_key(|holoframe| &holoframe.name);
+        let on: Vec<VizletId> = on.into_iter().flat_map(HoloFrame::followers).collect();
+        self.vizlets
+            .retain(|vizlet| on.contains(vizlet) || !library.follows_holoframes(*vizlet));
+        for vizlet in on {
+            self.turn_on(vizlet);
+        }
+    }
+
+    /// Those of `vizlets` that are on and would go off if they were put into one more HoloFrame, which is off: they
+    /// follow every HoloFrame they are in then.
+    pub fn would_go_off(
+        &self,
+        vizlets: impl Iterator<Item = VizletId>,
+        library: &Library,
+    ) -> Vec<VizletId> {
+        let is_kept = |vizlet| {
+            let with_it = library.holoframes_with(vizlet);
+            with_it.iter().any(|it| self.has_holoframe(it.id()))
+        };
+        vizlets
+            .filter(|&vizlet| self.vizlets.contains(&vizlet) && !is_kept(vizlet))
+            .collect()
     }
 
     /// The Vizlets that are on and hidden while the HoloFrames `hiding` say "hide": those that every HoloFrame that
-    /// is on and has them hides, whoever turned them on. One that is in none is shown.
+    /// is on and that they follow hides. One that follows none is shown.
     pub fn hidden(&self, library: &Library, hiding: &HashSet<HoloFrameId>) -> HashSet<VizletId> {
         let (mut hidden, mut shown) = (HashSet::new(), HashSet::new());
         for id in self.holoframes() {
@@ -129,26 +107,11 @@ impl SwitchedOn {
             } else {
                 &mut shown
             };
-            says.extend(
-                library
-                    .holoframe(id)
-                    .into_iter()
-                    .flat_map(HoloFrame::vizlets),
-            );
+            let holoframe = library.holoframe(id).into_iter();
+            says.extend(holoframe.flat_map(HoloFrame::followers));
         }
         hidden.retain(|vizlet| self.vizlets.contains(vizlet) && !shown.contains(vizlet));
         hidden
-    }
-
-    /// The Vizlets that are the user's, or in a HoloFrame that is on.
-    fn kept_on(&self, library: &Library) -> HashSet<VizletId> {
-        library
-            .holoframes()
-            .filter(|holoframe| self.holoframes.contains(&holoframe.id()))
-            .flat_map(HoloFrame::vizlets)
-            .chain(self.by_the_user.iter().copied())
-            .chain(self.left_on.keys().copied())
-            .collect()
     }
 }
 
@@ -156,7 +119,7 @@ impl SwitchedOn {
 mod tests {
     use super::*;
 
-    /// "Racing" with the first and second Vizlet and "Flight" with the second and third, all off.
+    /// "Racing" with the first and second Vizlet and "Flight" with the second and third, all off. All follow.
     struct Bench {
         library: Library,
         on: SwitchedOn,
@@ -190,28 +153,41 @@ mod tests {
             self.on.turn_holoframe_off(holoframe, &self.library);
         }
 
-        fn take_out_of_racing(&mut self, vizlet: VizletId) {
-            self.racing.take_out(vizlet);
+        /// Changes Racing as the user does.
+        fn edit_racing(&mut self, edit: impl FnOnce(&mut HoloFrame)) {
+            edit(&mut self.racing);
             self.library.insert_holoframe(self.racing.clone());
-            let racing = self.racing.id();
-            self.on.taken_out_of(vizlet, racing, &self.library);
+            self.on.follow(&self.library);
         }
     }
 
     #[test]
-    fn a_holoframe_turns_off_only_what_it_turned_on() {
+    fn a_holoframe_turns_off_every_vizlet_that_follows_it_however_it_was_turned_on() {
         let mut bench = Bench::new();
         let [first, second, _] = bench.vizlets;
-        bench.on.turn_on(first, TurnedOnBy::User);
+        bench.on.turn_on(first);
 
         bench.on.turn_holoframe_on(&bench.racing);
         assert_eq!(bench.on.vizlets(), [first, second]);
-        assert_eq!(bench.on.turned_on_by(first), Some(TurnedOnBy::User));
-        assert_eq!(bench.on.turned_on_by(second), Some(TurnedOnBy::HoloFrame));
-
         bench.off(bench.racing.id());
-        assert_eq!(bench.on.vizlets(), [first], "it was on before");
-        assert!(!bench.on.has_holoframe(bench.racing.id()));
+        assert_eq!(bench.on, SwitchedOn::default());
+    }
+
+    #[test]
+    fn a_vizlet_that_does_not_follow_is_left_as_it_is_and_never_hidden() {
+        let mut bench = Bench::new();
+        let [first, second, _] = bench.vizlets;
+        bench.edit_racing(|racing| racing.set_follows(first, false));
+        bench.on.turn_holoframe_on(&bench.racing);
+        assert_eq!(bench.on.vizlets(), [second], "it stays off");
+
+        bench.on.turn_on(first);
+        bench.on.follow(&bench.library);
+        let hiding = HashSet::from([bench.racing.id()]);
+        let hidden = bench.on.hidden(&bench.library, &hiding);
+        assert_eq!(hidden, HashSet::from([second]));
+        bench.off(bench.racing.id());
+        assert_eq!(bench.on.vizlets(), [first], "it stays on");
     }
 
     #[test]
@@ -229,59 +205,62 @@ mod tests {
     }
 
     #[test]
-    fn a_vizlet_turned_off_and_on_by_hand_is_the_users() {
+    fn one_that_begins_to_follow_is_as_its_holoframe_is_and_one_that_stops_stays() {
+        let mut bench = Bench::new();
+        let [first, _, _] = bench.vizlets;
+        for holoframe_is_on in [true, false] {
+            bench.edit_racing(|racing| racing.set_follows(first, false));
+            if holoframe_is_on {
+                bench.on.turn_holoframe_on(&bench.racing);
+                bench.on.turn_off(first);
+            } else {
+                bench.off(bench.racing.id());
+                assert!(bench.on.vizlets().contains(&first), "it stayed on");
+            }
+            bench.edit_racing(|racing| racing.set_follows(first, true));
+            assert_eq!(bench.on.vizlets().contains(&first), holoframe_is_on);
+        }
+    }
+
+    #[test]
+    fn a_vizlet_taken_out_stays_as_it_is_or_follows_the_other_it_is_in() {
         let mut bench = Bench::new();
         let [first, second, _] = bench.vizlets;
         bench.on.turn_holoframe_on(&bench.racing);
 
-        bench.on.turn_off(first);
-        assert!(bench.on.has_holoframe(bench.racing.id()));
-        assert_eq!(bench.on.vizlets(), [second]);
-
-        bench.on.turn_on(first, TurnedOnBy::User);
+        bench.edit_racing(|racing| racing.take_out(first));
+        assert_eq!(bench.on.vizlets(), [first, second], "it is in no other");
+        bench.edit_racing(|racing| racing.take_out(second));
+        assert_eq!(bench.on.vizlets(), [first], "Flight is off");
         bench.off(bench.racing.id());
         assert_eq!(bench.on.vizlets(), [first]);
     }
 
     #[test]
-    fn a_vizlet_taken_out_stays_on_and_is_the_users_unless_another_holoframe_has_it() {
+    fn what_was_on_when_it_was_saved_is_put_right() {
         let mut bench = Bench::new();
         let [first, second, third] = bench.vizlets;
-        bench.on.turn_holoframe_on(&bench.racing);
-        bench.on.turn_holoframe_on(&bench.flight);
-
-        for vizlet in [first, second] {
-            bench.take_out_of_racing(vizlet);
+        let alone = VizletId::generate();
+        for vizlet in [alone, first, third] {
+            bench.on.turn_on(vizlet);
         }
-        assert_eq!(bench.on.vizlets(), [first, second, third]);
-        assert_eq!(bench.on.turned_on_by(first), Some(TurnedOnBy::User));
-        let by = bench.on.turned_on_by(second);
-        assert_eq!(by, Some(TurnedOnBy::HoloFrame), "Flight has it");
-
-        bench.off(bench.racing.id());
-        bench.off(bench.flight.id());
-        assert_eq!(bench.on.vizlets(), [first]);
-        bench.on.turn_off(first);
-        assert_eq!(bench.on, SwitchedOn::default());
+        bench.on.mark_holoframe_on(bench.flight.id());
+        bench.on.follow(&bench.library);
+        assert_eq!(bench.on.vizlets(), [alone, third, second]);
     }
 
     #[test]
-    fn a_vizlet_put_back_is_the_holoframes_again_unless_the_user_turned_it_on() {
+    fn what_would_go_off_in_one_more_holoframe_is_on_and_in_none_that_is_on() {
         let mut bench = Bench::new();
-        let [first, second, _] = bench.vizlets;
-        bench.on.turn_holoframe_on(&bench.racing);
-        for vizlet in [first, second] {
-            bench.take_out_of_racing(vizlet);
-        }
-        bench.on.turn_on(second, TurnedOnBy::User);
-
-        for vizlet in [first, second] {
-            bench.racing.put_in(vizlet);
-            bench.on.put_into(vizlet, bench.racing.id());
-        }
-        bench.library.insert_holoframe(bench.racing.clone());
-        bench.off(bench.racing.id());
-        assert_eq!(bench.on.vizlets(), [second]);
+        let [first, second, third] = bench.vizlets;
+        let alone = VizletId::generate();
+        bench.edit_racing(|racing| racing.set_follows(first, false));
+        bench.on.turn_on(first);
+        bench.on.turn_on(alone);
+        bench.on.turn_holoframe_on(&bench.flight);
+        let asked = [first, second, third, alone, VizletId::generate()];
+        let would = bench.on.would_go_off(asked.into_iter(), &bench.library);
+        assert_eq!(would, [first, alone]);
     }
 
     #[test]
@@ -289,7 +268,6 @@ mod tests {
         let mut bench = Bench::new();
         let [first, second, third] = bench.vizlets;
         let (racing, flight) = (bench.racing.id(), bench.flight.id());
-        bench.on.turn_on(first, TurnedOnBy::User);
         bench.on.turn_holoframe_on(&bench.racing);
         let hidden = |bench: &Bench, hiding: &[HoloFrameId]| {
             let hiding = hiding.iter().copied().collect();
@@ -299,8 +277,7 @@ mod tests {
 
         assert_eq!(hidden(&bench, &[]), [false; 3]);
         assert_eq!(hidden(&bench, &[flight]), [false; 3], "Flight is off");
-        let by_racing = hidden(&bench, &[racing]);
-        assert_eq!(by_racing, [true, true, false], "the user's too");
+        assert_eq!(hidden(&bench, &[racing]), [true, true, false]);
 
         bench.on.turn_holoframe_on(&bench.flight);
         assert_eq!(hidden(&bench, &[racing]), [true, false, false]);
@@ -309,8 +286,8 @@ mod tests {
         bench.on.turn_off(third);
         let without_third = hidden(&bench, &[racing, flight]);
         assert_eq!(without_third, [true, true, false], "it is off");
-        bench.take_out_of_racing(first);
-        assert_eq!(hidden(&bench, &[racing, flight]), [false, true, false]);
+        bench.edit_racing(|racing| racing.take_out(first));
+        assert_eq!(hidden(&bench, &[racing, flight]), [false, true, true]);
         assert!(bench.on.vizlets().contains(&second));
     }
 }

@@ -1,24 +1,28 @@
 //! The Vizlet node's window controls. On the second row of its title bar (D123): the On/Off button,
-//! which opens and closes the window (D116), and a row of switches
-//! (Always on top, Click-through, Locked, Open when StarVizion starts,
-//! Show outline), one round button each. Above the lines of what it shows: number boxes for the window's place on
+//! which opens and closes the window (D116), between Follow HoloFrame, which leaves that to its HoloFrames (D125), and
+//! Open when StarVizion starts. After a line come the other switches (Always on top, Click-through, Locked, Show
+//! outline), one round button each. Above the lines of what it shows: number boxes for the window's place on
 //! screen. Below the slots:
-//! a box each for its width and height. All but On/Off change
+//! a box each for its width and height. All but Follow HoloFrame and On/Off change
 //! the same `WindowSettings` as the Vizlet Window tab, so a change in either shows in the other,
-//! and a moved window shows its new place in the boxes. On/Off is no setting: the app keeps what is on.
+//! and a moved window shows its new place in the boxes. On/Off is no setting: the app keeps what is on. Follow
+//! HoloFrame is saved with the HoloFrames.
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use eframe::egui::{
-    Color32, Id, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui, vec2,
+    Color32, Id, Painter, Pos2, Rect, Response, Role, Sense, Shape, Stroke, StrokeKind, Ui,
+    WidgetInfo, vec2,
 };
 use starvizion_model::WindowSettings;
 
 use starvizion_model::{WindowPosition, WindowSize};
 
 pub use super::synapse_node::ROUND;
-use super::synapse_node::{committed_text, paint_round_switch};
+use super::synapse_node::{committed_text, paint_round_grayed, paint_round_switch};
 use super::title_bar;
+use crate::follow::Follow;
+use crate::theme::POSTER;
 use crate::{card, own_window, window_panel};
 
 /// Space between two switches, and between a number box and the next label.
@@ -37,12 +41,12 @@ pub enum Switch {
 }
 
 impl Switch {
-    /// The switches, left to right.
+    /// The switches, left to right. The first is beside On/Off, and the line is after it.
     pub const ALL: [Switch; 5] = [
+        Switch::OpenAtStart,
         Switch::OnTop,
         Switch::ClickThrough,
         Switch::Locked,
-        Switch::OpenAtStart,
         Switch::Outline,
     ];
 
@@ -192,19 +196,34 @@ pub struct Done {
     pub changed: bool,
     /// The Vizlet is to be turned on or off.
     pub turn: Option<bool>,
+    /// The Vizlet is to follow its HoloFrames, or not to.
+    pub follow: Option<bool>,
 }
 
-/// The round buttons on the title bar for `window`, of a Vizlet that is on or not: On/Off and the switches. Their ids
-/// are under `row`. Sets the gap between them on `ui`, so also for what is drawn after them on that row.
-pub fn buttons(ui: &mut Ui, row: Id, window: &mut WindowSettings, is_on: bool) -> Done {
+/// The round buttons on the title bar for `window`, of a Vizlet that is on or not: Follow HoloFrame, On/Off and the
+/// switches. Their ids are under `row`. Sets the gap between them on `ui`, so also for what is drawn after them on that
+/// row.
+pub fn buttons(
+    ui: &mut Ui,
+    row: Id,
+    window: &mut WindowSettings,
+    is_on: bool,
+    follow: &Follow,
+) -> Done {
     let mut done = Done::default();
     ui.spacing_mut().item_spacing.x = GAP;
-    let (rect, _) = ui.allocate_exact_size(vec2(ROUND, ROUND), Sense::hover());
-    let on_off = power_button(ui, rect, on_off_id(row), is_on, on_off_hint(is_on));
-    if title_bar::held(&on_off).clicked() {
+    let place = |ui: &mut Ui| ui.allocate_exact_size(vec2(ROUND, ROUND), Sense::hover()).0;
+    let is_clicked =
+        |button: Option<Response>| button.is_some_and(|button| title_bar::held(&button).clicked());
+    let rect = place(ui);
+    if is_clicked(follow_button(ui, rect, follow_id(row), follow)) {
+        done.follow = Some(!follow.is_on());
+    }
+    let rect = place(ui);
+    if is_clicked(vizlet_power_button(ui, rect, on_off_id(row), is_on, follow)) {
         done.turn = Some(!is_on);
     }
-    done.changed = switches(ui, row, window);
+    done.changed = switches(ui, row, window, follow);
     done
 }
 
@@ -220,9 +239,75 @@ pub fn place_boxes(ui: &mut Ui, row: Id, window: &mut WindowSettings) -> bool {
     changed
 }
 
+/// The id of the Follow HoloFrame button on the Vizlet node whose controls are under `row`.
+pub fn follow_id(row: Id) -> Id {
+    row.with("Follow HoloFrame")
+}
+
 /// The id of the On/Off button on the Vizlet node whose controls are under `row`.
 pub fn on_off_id(row: Id) -> Id {
     row.with("On/Off")
+}
+
+/// The round Follow HoloFrame button of a Vizlet at `rect`: here, and on its card in LIBRARY (D125). `None` while it is
+/// in no HoloFrame, when it is grayed out.
+pub fn follow_button(ui: &Ui, rect: Rect, id: Id, follow: &Follow) -> Option<Response> {
+    let state = if follow.is_on() { "on" } else { "off" };
+    let hint = format!("Follow HoloFrame: {state}\n{}", follow.meaning());
+    if !follow.can_change() {
+        grayed(ui, rect, id, (false, &hint), paint_follow);
+        return None;
+    }
+    Some(round_switch(
+        ui,
+        rect,
+        id,
+        (follow.is_on(), &hint),
+        paint_follow,
+    ))
+}
+
+/// The round button at `rect` that turns a Vizlet on or off: here, and on its card in LIBRARY. `None` while it follows
+/// its HoloFrames, when it is grayed out and only says whether the Vizlet is on.
+pub fn vizlet_power_button(
+    ui: &Ui,
+    rect: Rect,
+    id: Id,
+    is_on: bool,
+    follow: &Follow,
+) -> Option<Response> {
+    if follow.is_on() {
+        grayed(
+            ui,
+            rect,
+            id,
+            (is_on, &follow.power_hint(is_on)),
+            paint_power,
+        );
+        return None;
+    }
+    Some(power_button(ui, rect, id, is_on, on_off_hint(is_on)))
+}
+
+/// A round button at `rect` that cannot be used, and still says whether what it is for is on.
+fn grayed(
+    ui: &Ui,
+    rect: Rect,
+    id: Id,
+    (is_on, hint): (bool, &str),
+    paint: impl FnOnce(&Painter, Rect, Color32),
+) {
+    // WHY: it takes the mouse, or a press would be one on the node or the card under it, but not the keyboard.
+    let response = ui.interact(rect, id, Sense::CLICK | Sense::DRAG);
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, false, hint));
+    paint_round_grayed(ui.painter(), rect, is_on, paint);
+    response.on_hover_text(hint);
+}
+
+/// The line between the buttons for when the window is there and the others.
+fn divider(ui: &mut Ui) {
+    let (rect, _) = ui.allocate_exact_size(vec2(1.0, ROUND - 4.0), Sense::hover());
+    ui.painter().rect_filled(rect, 0.0, POSTER.off);
 }
 
 /// The round button at `rect` that turns a Vizlet or a HoloFrame on or off: here, and on the cards in LIBRARY (D120).
@@ -269,10 +354,19 @@ pub fn number_box(ui: &mut Ui, row: Id, number: Number, window: &mut WindowSetti
     number.set(window, value)
 }
 
-/// The switches, side by side. Returns whether one was flipped.
-fn switches(ui: &mut Ui, row: Id, window: &mut WindowSettings) -> bool {
+/// The switches, side by side, with the line after the first. Returns whether one was flipped.
+fn switches(ui: &mut Ui, row: Id, window: &mut WindowSettings, follow: &Follow) -> bool {
     let mut flipped = false;
     for switch in Switch::ALL {
+        if switch == Switch::OnTop {
+            divider(ui);
+        }
+        if switch == Switch::OpenAtStart && follow.is_on() {
+            let (rect, _) = ui.allocate_exact_size(vec2(ROUND, ROUND), Sense::hover());
+            let says = (follow.opens_at_start(), follow.start_hint());
+            grayed(ui, rect, switch.id(row), (says.0, &says.1), paint_play);
+            continue;
+        }
         let on = *switch.setting(window);
         let meaning = switch.meaning(window);
         if button(ui, switch.id(row), switch, on, meaning).clicked() {
@@ -295,6 +389,23 @@ fn button(ui: &mut Ui, id: Id, switch: Switch, on: bool, meaning: &str) -> Respo
     });
     let state = if on { "on" } else { "off" };
     response.on_hover_text(format!("{}: {state}\n{}", switch.name(), meaning))
+}
+
+/// A small square with a line from under it to another, open one: what is in something, as in a tree of folders.
+fn paint_follow(painter: &Painter, rect: Rect, ink: Color32) {
+    let rect = rect.scale_from_center(0.84);
+    let (size, stroke) = (rect.width(), Stroke::new(1.5, ink));
+    let above = Rect::from_min_size(rect.min, rect.size() * 0.4);
+    painter.rect_filled(above, 0.0, ink);
+    let below = Rect::from_min_max(rect.max - rect.size() * 0.45, rect.max);
+    painter.rect_stroke(below, 0.0, stroke, StrokeKind::Inside);
+    let (x, y) = (rect.left() + size * 0.2, below.center().y);
+    let bend = vec![
+        Pos2::new(x, above.bottom()),
+        Pos2::new(x, y),
+        Pos2::new(below.left(), y),
+    ];
+    painter.add(Shape::line(bend, stroke));
 }
 
 /// The power sign: a ring open at the top, with a line down into it.
@@ -408,6 +519,8 @@ fn paint_square(painter: &Painter, rect: Rect, ink: Color32) {
 
 #[cfg(test)]
 mod tests {
+    use eframe::egui::epaint::CircleShape;
+
     use super::*;
 
     #[test]
@@ -422,8 +535,10 @@ mod tests {
         let mut output = context.run_ui(eframe::egui::RawInput::default(), |ui| draw(ui));
         output.textures_delta.clear();
         let shapes = output.shapes.into_iter();
+        let dimmed = card::state_words(true, false).1.gamma_multiply(0.6);
+        let is_face = |it: &CircleShape| it.stroke != Stroke::NONE || it.fill == dimmed;
         let faces = shapes.filter_map(|clipped| match clipped.shape {
-            Shape::Circle(circle) if circle.stroke != Stroke::NONE => Some(circle.fill),
+            Shape::Circle(circle) if is_face(&circle) => Some(circle.fill),
             _ => None,
         });
         faces.collect()
@@ -432,6 +547,9 @@ mod tests {
     #[test]
     fn every_round_button_has_the_green_of_the_on_label_while_it_is_on_and_is_white_while_off() {
         let green = card::state_words(true, false).1;
+        // Nothing follows while it is off, so none of the others is grayed out.
+        let vizlet = starvizion_model::VizletId::generate();
+        let follow = |_| Follow::of(&in_a_holoframe(vizlet, false), vizlet);
         for is_on in [false, true] {
             let mut window = WindowSettings {
                 always_on_top: is_on,
@@ -446,19 +564,62 @@ mod tests {
                 .window
             };
             let on_the_node = faces(|ui| {
-                buttons(ui, Id::unique("row"), &mut window, is_on);
+                buttons(ui, Id::unique("row"), &mut window, is_on, &follow(is_on));
             });
             let of_a_holoframe = faces(|ui| {
                 let rect = Rect::from_min_size(Pos2::new(40.0, 40.0), vec2(ROUND, ROUND));
                 power_button(ui, rect, Id::unique("power"), is_on, "");
                 start_button(ui, rect, Id::unique("start"), is_on, "");
             });
-            assert_eq!((on_the_node.len(), of_a_holoframe.len()), (6, 2));
-            for face in on_the_node.into_iter().chain(of_a_holoframe) {
+            assert_eq!((on_the_node.len(), of_a_holoframe.len()), (7, 2));
+            let follows = on_the_node[0];
+            assert!(follows != green, "Follow HoloFrame is off");
+            for face in on_the_node.into_iter().skip(1).chain(of_a_holoframe) {
                 assert_eq!(face == green, is_on, "{face:?}");
                 let is_white = [face.r(), face.g(), face.b()].iter().all(|&c| c >= 0xF0);
                 assert_eq!(is_white, !is_on, "{face:?}");
             }
+        }
+    }
+
+    /// A library with a HoloFrame that starts with StarVizion and has `vizlet`.
+    fn in_a_holoframe(
+        vizlet: starvizion_model::VizletId,
+        follows: bool,
+    ) -> starvizion_model::Library {
+        let mut racing = starvizion_model::HoloFrame::new("Racing");
+        racing.put_in(vizlet);
+        racing.set_follows(vizlet, follows);
+        racing.open_at_start = true;
+        let mut library = starvizion_model::Library::default();
+        library.insert_holoframe(racing);
+        library
+    }
+
+    #[test]
+    fn a_vizlet_that_follows_has_its_power_and_start_button_dimmed_and_an_empty_ring_while_off() {
+        let vizlet = starvizion_model::VizletId::generate();
+        let follow = Follow::of(&in_a_holoframe(vizlet, true), vizlet);
+        let green = card::state_words(true, false).1;
+        let dimmed = green.gamma_multiply(0.6);
+        for is_on in [false, true] {
+            let mut window = crate::graph_editor::new_vizlet(
+                &starvizion_model::Library::default(),
+                WindowPosition::default(),
+            )
+            .window;
+            window.open_at_start = false;
+            let drawn = faces(|ui| {
+                buttons(ui, Id::unique("row"), &mut window, is_on, &follow);
+            });
+            assert_eq!(drawn[0], green, "it follows");
+            let (power, start) = (drawn[1], drawn[2]);
+            assert_eq!(power == dimmed, is_on);
+            assert_eq!(power == Color32::TRANSPARENT, !is_on);
+            assert_eq!(
+                start, dimmed,
+                "as its HoloFrame is, and not as its own setting"
+            );
         }
     }
 }

@@ -401,6 +401,19 @@ impl Library {
         self.holoframes.get(&id)
     }
 
+    /// The HoloFrames a Vizlet is in, by name.
+    pub fn holoframes_with(&self, vizlet: VizletId) -> Vec<&HoloFrame> {
+        let mut with_it: Vec<&HoloFrame> = self.holoframes().filter(|it| it.has(vizlet)).collect();
+        with_it.sort_unstable_by_key(|holoframe| &holoframe.name);
+        with_it
+    }
+
+    /// Whether a Vizlet follows the HoloFrames it is in (D125). One that is in none does not.
+    pub fn follows_holoframes(&self, vizlet: VizletId) -> bool {
+        let mut holoframes = self.holoframes();
+        holoframes.any(|holoframe| holoframe.followers().any(|other| other == vizlet))
+    }
+
     /// Adds a HoloFrame, replacing one with the same id.
     pub fn insert_holoframe(&mut self, holoframe: HoloFrame) {
         self.holoframes.insert(holoframe.id(), holoframe);

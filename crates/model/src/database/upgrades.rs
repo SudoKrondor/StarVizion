@@ -203,6 +203,10 @@ const UPGRADES: &[Upgrade] = &[
         name: "0046__holoframe_start",
         sql: include_str!("upgrades/0046__holoframe_start.sql"),
     },
+    Upgrade {
+        name: "0047__follow_holoframe",
+        sql: include_str!("upgrades/0047__follow_holoframe.sql"),
+    },
 ];
 
 /// What the name of every copy starts with.

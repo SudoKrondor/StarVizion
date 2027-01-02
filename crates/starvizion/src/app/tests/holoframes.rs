@@ -4,6 +4,7 @@ use starvizion_model::{GraphPosition, HoloFrame, HoloFrameId, HoloFrameNode};
 
 use super::*;
 
+mod follow;
 mod hidden;
 mod start;
 mod triggers;
@@ -62,6 +63,14 @@ impl Bench {
 
     fn click_power_of_vizlet(&mut self, id: VizletId) {
         self.click_id(Id::unique(("vizlet_on_off", id)));
+    }
+
+    fn click_follow(&mut self, id: VizletId) {
+        self.click_id(Id::unique(("vizlet_follow", id)));
+    }
+
+    fn follows(&self, id: VizletId) -> bool {
+        self.app.library.follows_holoframes(id)
     }
 
     fn take_out(&mut self, id: HoloFrameId, vizlet: VizletId) {
@@ -179,7 +188,7 @@ fn a_holoframe_is_made_with_the_button_and_filled_by_dragging_cards() {
 }
 
 #[test]
-fn a_holoframe_turns_on_its_vizlets_and_off_only_those_it_turned_on() {
+fn a_holoframe_turns_on_its_vizlets_and_off_all_but_those_another_keeps_on() {
     let (mut bench, [chat, stick, throttle]) =
         Bench::with_vizlets("holoframe-on", ["Chat", "Stick", "Throttle"]);
     let racing = bench.holoframe_of(&["Chat", "Stick"]);
@@ -193,24 +202,27 @@ fn a_holoframe_turns_on_its_vizlets_and_off_only_those_it_turned_on() {
     assert!(bench.is_on(racing) && bench.is_on(flight), "both at once");
 
     bench.click_power(racing);
-    assert_eq!(bench.on(), [chat, stick, throttle], "Flight has Stick");
+    assert_eq!(bench.on(), [stick, throttle], "Flight has Stick");
     bench.click_power(flight);
-    assert_eq!(bench.on(), [chat], "it was on before");
+    assert_eq!(bench.on(), []);
 }
 
 #[test]
-fn a_vizlet_of_a_running_holoframe_can_be_turned_off_and_on_by_hand() {
+fn a_vizlet_of_a_running_holoframe_is_turned_off_and_on_by_hand_only_without_following_it() {
     let (mut bench, [stick, throttle]) =
         Bench::with_vizlets("holoframe-by-hand", ["Stick", "Throttle"]);
     let racing = bench.holoframe_of(&["Stick", "Throttle"]);
     bench.click_power(racing);
+    bench.click_power_of_vizlet(stick);
+    assert_eq!(bench.on(), [stick, throttle], "grayed out");
 
+    bench.click_follow(stick);
     bench.click_power_of_vizlet(stick);
     assert_eq!(bench.on(), [throttle]);
     assert!(bench.is_on(racing));
     bench.click_power_of_vizlet(stick);
     bench.click_power(racing);
-    assert_eq!(bench.on(), [stick], "it is the user's now");
+    assert_eq!(bench.on(), [stick], "it does not follow");
 }
 
 #[test]
@@ -227,12 +239,12 @@ fn a_vizlet_put_in_a_running_holoframe_goes_on_and_one_taken_out_stays_on() {
     bench.undo();
     assert_eq!(bench.members(racing), [stick, throttle]);
     bench.click_power(racing);
-    assert_eq!(bench.on(), [], "it was the HoloFrame's again");
+    assert_eq!(bench.on(), [], "it follows again");
 
     bench.click_power(racing);
     bench.take_out(racing, stick);
     bench.click_power(racing);
-    assert_eq!(bench.on(), [stick], "it is the user's now");
+    assert_eq!(bench.on(), [stick], "it is in none");
 }
 
 #[test]
@@ -260,7 +272,7 @@ fn a_deleted_vizlet_is_back_in_its_holoframes_with_one_undo() {
     assert_eq!(bench.members(flight), []);
     assert_eq!(bench.vizlets(), 1);
 
-    // It had been turned on by a HoloFrame that is off when it comes back.
+    // It follows HoloFrames that are off when it comes back.
     bench.click_power(racing);
     bench.undo();
     assert_eq!(bench.members(racing), [stick, throttle]);
@@ -268,11 +280,12 @@ fn a_deleted_vizlet_is_back_in_its_holoframes_with_one_undo() {
 }
 
 #[test]
-fn a_vizlet_that_was_off_when_deleted_comes_back_off_into_a_running_holoframe() {
+fn a_vizlet_without_follow_that_was_off_when_deleted_comes_back_off_into_a_running_holoframe() {
     let (mut bench, [stick, throttle]) =
         Bench::with_vizlets("holoframe-vizlet-off", ["Stick", "Throttle"]);
     let racing = bench.holoframe_of(&["Stick", "Throttle"]);
     bench.click_power(racing);
+    bench.click_follow(stick);
     bench.click_power_of_vizlet(stick);
 
     bench.delete_from_menu(stick, "HoloFrame \"New HoloFrame\".");
@@ -295,7 +308,9 @@ fn a_deleted_holoframe_goes_off_and_comes_back_off_and_its_vizlets_stay() {
     bench.click("Delete…");
     bench.frame(Vec::new());
     assert!(bench.has_text("Delete this HoloFrame?"));
-    assert!(bench.has_text("The Vizlets it turned on go off."));
+    let closes =
+        "the windows of the Vizlets that follow it close, unless another HoloFrame keeps them on.";
+    assert!(bench.has_text(closes), "{:?}", bench.texts);
     bench.click("Cancel");
     assert!(bench.is_on(racing));
     bench.click_at(menu(&bench));
@@ -352,7 +367,7 @@ fn holoframes_are_there_after_a_restart_and_on_if_they_were() {
     assert_eq!(bench.on(), before);
 
     bench.click_power(racing);
-    assert_eq!(bench.on(), [chat], "the user had turned it on");
+    assert_eq!(bench.on(), [], "also the one the user had turned on");
 }
 
 #[test]

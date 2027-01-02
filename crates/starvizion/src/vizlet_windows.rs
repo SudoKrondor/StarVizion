@@ -33,10 +33,11 @@ use eframe::egui::{
 use crate::own_window::{OwnWindowsLink, Wanted};
 use starvizion_model::{
     BlendMode, HoloFrame, HoloFrameId, Library, ShowWhen, SwitchedOn, Transition, TransitionKind,
-    TurnedOnBy, Vizlet, VizletId, WindowPosition,
+    Vizlet, VizletId, WindowPosition,
 };
 use starvizion_render::{Cut, Face, Layer, Part, TextFont};
 
+use crate::follow::StaysOpen;
 use crate::fonts::{self, SystemFonts};
 use crate::gpu_effects::{self, Mark};
 use crate::plugins::Plugins;
@@ -96,6 +97,8 @@ pub struct VizletWindows {
     /// How visible each Vizlet that is on and loaded is.
     visible: HashMap<VizletId, Visible>,
     open: HashMap<VizletId, OpenWindow>,
+    /// The windows that cannot be closed by themselves, and why.
+    stays_open: StaysOpen,
     /// The windows `own_window.rs` should have open, and what each draws.
     own: OwnWindowsLink,
     /// The installed fonts the windows' Texts are drawn in.
@@ -127,6 +130,8 @@ struct Frame {
     locked: bool,
     visible: Visible,
     transition: TransitionKind,
+    /// Why the window cannot be closed: the HoloFrames the Vizlet follows do that (D125).
+    stays_open: Option<Arc<str>>,
 }
 
 /// What a window and the main window share. Neither holds a lock while drawing.
@@ -230,6 +235,7 @@ impl VizletWindows {
             trying: HashMap::new(),
             visible: HashMap::new(),
             open: HashMap::new(),
+            stays_open: StaysOpen::default(),
             own,
             fonts,
         }
@@ -259,15 +265,21 @@ impl VizletWindows {
         std::mem::take(&mut self.on_changed).then(|| self.on.clone())
     }
 
-    /// Switches a Vizlet's window on or off for the user.
+    /// Switches a Vizlet's window on or off.
     pub fn switch(&mut self, id: VizletId, on: bool) {
         self.change_on(|now_on| {
             if on {
-                now_on.turn_on(id, TurnedOnBy::User);
+                now_on.turn_on(id);
             } else {
                 now_on.turn_off(id);
             }
         });
+    }
+
+    /// What Alt+F4 in the window of a Vizlet that is on does.
+    #[cfg(test)]
+    pub fn press_alt_f4(&self, id: VizletId) {
+        self.open[&id].shared.close_requested();
     }
 
     /// Changes what is switched on.
@@ -310,7 +322,7 @@ impl VizletWindows {
             return None;
         }
         let with_it = self.on.holoframes().filter_map(|id| library.holoframe(id));
-        let with_it = with_it.filter(|holoframe| holoframe.has(id));
+        let with_it = with_it.filter(|it| it.followers().any(|other| other == id));
         let hide = |holoframe: &&HoloFrame| self.holoframe(holoframe.id()).is_hidden();
         let (hiding, showing): (Vec<_>, Vec<_>) = with_it.partition(hide);
         let mut by: Vec<&str> = Vec::new();
@@ -390,6 +402,7 @@ impl VizletWindows {
         let now = Instant::now();
         self.hear_triggers(library, plugins, now);
         self.show_and_hide(context, library, now);
+        self.stays_open.update(library);
         let mut redrawn = 0;
         self.open.retain(|id, _| self.visible.contains_key(id));
         let mut own = HashMap::new();
@@ -414,7 +427,8 @@ impl VizletWindows {
                     capture: vizlet.window.capture_window,
                 },
             );
-            redrawn += u32::from(window.publish(vizlet, picture, visible, now));
+            let stays_open = self.stays_open.why(id);
+            redrawn += u32::from(window.publish(vizlet, picture, visible, stays_open, now));
         }
         *lock(&self.own) = own;
         redrawn
@@ -474,6 +488,7 @@ impl OpenWindow {
         vizlet: &Vizlet,
         picture: &Picture,
         visible: Visible,
+        stays_open: Option<&Arc<str>>,
         now: Instant,
     ) -> bool {
         let (outline, locked) = (vizlet.window.outline, vizlet.window.locked);
@@ -485,7 +500,8 @@ impl OpenWindow {
                     || (frame.picture == *picture
                         && frame.outline == outline
                         && frame.locked == locked
-                        && frame.transition == transition))
+                        && frame.transition == transition
+                        && frame.stays_open.as_ref() == stays_open))
         };
         if self.published.as_ref().is_some_and(same) {
             return false;
@@ -496,6 +512,7 @@ impl OpenWindow {
             locked,
             visible,
             transition,
+            stays_open: stays_open.cloned(),
         };
         *lock(&self.shared.frame) = Some(frame.clone());
         self.published = Some(frame);
@@ -576,7 +593,7 @@ pub(crate) fn draw(ui: &mut Ui, shared: &Shared) -> f32 {
     };
     shared.report_lines(lines_go_by);
     if frame.visible.is_shown() {
-        interact(ui, shared, whole_window, frame.locked);
+        interact(ui, shared, whole_window, &frame);
     }
     match frame.transition {
         TransitionKind::Fade => level,
@@ -616,16 +633,16 @@ fn paint_frame(ui: &Ui, shared: &Shared, whole_window: Rect, frame: &Frame) -> b
 }
 
 /// Lets the pilot drag the window, and gives it its menu.
-fn interact(ui: &Ui, shared: &Shared, whole_window: Rect, locked: bool) {
+fn interact(ui: &Ui, shared: &Shared, whole_window: Rect, frame: &Frame) {
     let response = ui.interact(
         whole_window,
         ui.scope_id().with("window"),
         Sense::click_and_drag(),
     );
-    if !locked && response.drag_started_by(PointerButton::Primary) {
+    if !frame.locked && response.drag_started_by(PointerButton::Primary) {
         ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
     }
-    response.context_menu(|ui| menu(ui, shared, locked));
+    response.context_menu(|ui| menu(ui, shared, frame));
 }
 
 /// Paints the line around the window's edge, wholly inside it: a dark one and a light one inside
@@ -730,14 +747,20 @@ fn paint_soft(
     }
 }
 
-fn menu(ui: &mut Ui, shared: &Shared, locked: bool) {
-    let lock_label = if locked { "Unlock" } else { "Lock" };
+fn menu(ui: &mut Ui, shared: &Shared, frame: &Frame) {
+    let lock_label = if frame.locked { "Unlock" } else { "Lock" };
     for (label, action) in [
         ("Edit", WindowAction::Edit),
         (lock_label, WindowAction::ToggleLock),
         ("Close", WindowAction::Close),
     ] {
-        if ui.button(label).clicked() {
+        let why_not = frame.stays_open.as_deref();
+        let why_not = why_not.filter(|_| action == WindowAction::Close);
+        let mut button = ui.add_enabled(why_not.is_none(), egui::Button::new(label));
+        if let Some(why_not) = why_not {
+            button = button.on_disabled_hover_text(why_not);
+        }
+        if button.clicked() {
             shared.push(action);
         }
     }
@@ -819,6 +842,7 @@ mod tests {
                 locked: false,
                 visible: Visible::at_once(true, Instant::now()),
                 transition: TransitionKind::Fade,
+                stays_open: None,
             });
             let context = egui::Context::default();
             let mut output = context.run_ui(egui::RawInput::default(), |ui| {
@@ -878,6 +902,7 @@ mod tests {
             locked: false,
             visible: Visible::at_once(true, Instant::now()),
             transition: TransitionKind::Fade,
+            stays_open: None,
         });
         let context = egui::Context::default();
         context.set_pixels_per_point(scale);
@@ -1309,6 +1334,7 @@ mod tests {
             locked: false,
             visible,
             transition,
+            stays_open: None,
         });
         let context = egui::Context::default();
         let input = egui::RawInput {
@@ -1431,5 +1457,96 @@ mod tests {
         let title = builder(&vizlet, Pos2::ZERO, Visible::at_once(true, Instant::now())).title;
 
         assert_eq!(title.as_deref(), Some("Left Stick"));
+    }
+
+    #[test]
+    fn the_menu_says_what_controls_the_vizlet_now_and_the_text_is_made_only_after_a_change() {
+        let mut bench = Racing::new(Transition::default());
+        let id = bench.vizlet.id();
+        let said = |bench: &Racing| {
+            let frame = lock(&bench.windows.open[&id].shared.frame);
+            frame.as_ref().unwrap().stays_open.clone()
+        };
+        let first = said(&bench).unwrap();
+        assert!(first.contains("The HoloFrame \"Racing\""), "{first}");
+
+        bench.change(|vizlet| vizlet.window.locked = true);
+        bench.run();
+        assert!(Arc::ptr_eq(&first, &said(&bench).unwrap()), "the same text");
+
+        let mut racing = bench.library.holoframe(bench.holoframe).unwrap().clone();
+        racing.name = "Flight".to_owned();
+        bench.library.insert_holoframe(racing.clone());
+        bench.run();
+        let renamed = said(&bench).unwrap();
+        assert!(renamed.contains("The HoloFrame \"Flight\""), "{renamed}");
+
+        // Another with the same Vizlet, which then goes again.
+        let mut other = starvizion_model::HoloFrame::new("Chat");
+        other.put_in(id);
+        bench.library.insert_holoframe(other.clone());
+        bench.run();
+        let both = said(&bench).unwrap();
+        assert!(both.contains("\"Chat\" and \"Flight\""), "{both}");
+        bench.library.remove_holoframe(other.id());
+        bench.run();
+        assert_eq!(said(&bench).unwrap(), renamed);
+
+        racing.set_follows(id, false);
+        bench.library.insert_holoframe(racing);
+        bench.run();
+        assert_eq!(said(&bench), None, "it can be closed");
+    }
+
+    #[test]
+    fn the_menu_closes_a_window_unless_the_vizlet_follows_its_holoframes() {
+        for follows in [false, true] {
+            let shared = Shared::default();
+            let frame = Frame {
+                picture: Picture {
+                    layers: Vec::new(),
+                    background: Color32::TRANSPARENT,
+                    effects: Vec::new(),
+                    soft: Vec::new(),
+                },
+                outline: false,
+                locked: false,
+                visible: Visible::at_once(true, Instant::now()),
+                transition: TransitionKind::Fade,
+                stays_open: follows.then(|| "The HoloFrame controls this".into()),
+            };
+            let context = egui::Context::default();
+            let mut area = Rect::NOTHING;
+            let mut run = |events: Vec<egui::Event>| {
+                let input = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::splat(300.0))),
+                    events,
+                    ..egui::RawInput::default()
+                };
+                let mut output = context.run_ui(input, |ui| {
+                    area = ui.scope(|ui| menu(ui, &shared, &frame)).response.rect;
+                });
+                output.textures_delta.clear();
+                area
+            };
+            run(Vec::new());
+            // Close is the last of the three.
+            let close = run(Vec::new()).left_bottom() + Vec2::new(8.0, -8.0);
+            let button = |pressed| egui::Event::PointerButton {
+                pos: close,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            for event in [
+                egui::Event::PointerMoved(close),
+                button(true),
+                button(false),
+            ] {
+                run(vec![event]);
+            }
+            let closes = lock(&shared.actions).contains(&WindowAction::Close);
+            assert_eq!(closes, !follows);
+        }
     }
 }

@@ -3,15 +3,16 @@
 //! window on or off, a click selects it, a double-click opens it in the Editor, and its "···" menu renames, duplicates,
 //! saves, exports or deletes it. A Vizlet card dragged from the Library (`library_panel.rs`) onto the Vizlets makes one
 //! there, and a HoloFrame card dragged onto the HoloFrames one there. The HoloFrames in the middle are in
-//! `holoframe_cards.rs`; a Vizlet's card dragged there goes into one.
+//! `holoframe_cards.rs`; a Vizlet's card dragged there goes into one. Follow HoloFrame is beside On/Off (D125).
 
 use eframe::egui::{
-    self, Id, Rect, Response, Role, Sense, StrokeKind, TextureHandle, Ui, Vec2, WidgetInfo, vec2,
+    self, Id, Rect, Role, Sense, StrokeKind, TextureHandle, Ui, Vec2, WidgetInfo, vec2,
 };
 use starvizion_model::{Library, SavedKind, SavedSummary, UserLibrary, VizletId};
 
 use crate::card::{self, CARD, GAP, NAME, Renaming};
 use crate::card_pictures::{PictureOf, Shown};
+use crate::follow::{self, Follow};
 use crate::graph_editor::window_controls::{self, ROUND};
 use crate::holoframe_cards::{DraggedVizlet, HoloFrameAction, HoloFrameCards};
 use crate::library_panel::{LibraryPanel, PanelAction};
@@ -68,6 +69,7 @@ struct Card<'a> {
     id: VizletId,
     name: &'a str,
     on: bool,
+    follow: Follow,
     /// What hides it, while it is on and hidden.
     hidden: Option<String>,
     selected: bool,
@@ -208,6 +210,7 @@ impl LibraryView {
                                 id,
                                 name,
                                 on: windows.is_on(id),
+                                follow: Follow::of(library, id),
                                 hidden: windows.why_hidden(id, library),
                                 selected: self.selected == Some(id),
                                 picture: picture_of(Shown::Item(id.into())),
@@ -253,9 +256,7 @@ impl LibraryView {
         } else if clicked {
             self.selected = (!card.selected).then_some(card.id);
         }
-        if on_off_button(ui, poster, card).clicked() {
-            action = Some(LibraryAction::Switch(card.id, !card.on));
-        }
+        action = on_off_buttons(ui, poster, card).or(action);
         self.menu(ui, poster, card).or(action)
     }
 
@@ -322,20 +323,10 @@ impl LibraryView {
 
 /// Which HoloFrames a Vizlet that is to be deleted is in, for the question before that; nothing if it is in none.
 fn in_holoframes(library: &Library, vizlet: VizletId) -> String {
-    let with_it = library.holoframes().filter(|it| it.has(vizlet));
-    let mut names: Vec<&str> = with_it.map(|it| it.name.as_str()).collect();
-    names.sort_unstable();
-    let mut names: Vec<String> = names.iter().map(|name| format!("\"{name}\"")).collect();
-    let Some(last) = names.pop() else {
-        return String::new();
-    };
-    if names.is_empty() {
-        return format!("It is also taken out of the HoloFrame {last}. ");
-    }
-    format!(
-        "It is also taken out of the HoloFrames {} and {last}. ",
-        names.join(", ")
-    )
+    let with_it = follow::named(&library.holoframes_with(vizlet));
+    with_it.map_or_else(String::new, |holoframes| {
+        format!("It is also taken out of the {holoframes}. ")
+    })
 }
 
 fn heading(ui: &mut Ui, title: &str) {
@@ -368,13 +359,29 @@ fn dropped(ui: &Ui, columns: [(Column, Rect); 2]) -> Option<LibraryAction> {
     Some(LibraryAction::Dropped((*card).clone(), column))
 }
 
-/// The round button that turns the Vizlet on or off.
-fn on_off_button(ui: &Ui, poster: Rect, card: &Card<'_>) -> Response {
-    let id = Id::unique(("vizlet_on_off", card.id));
+/// Space between the two round buttons on a card.
+const BETWEEN: f32 = 6.0;
+
+/// The round buttons for whether the Vizlet follows its HoloFrames and whether it is on.
+fn on_off_buttons(ui: &Ui, poster: Rect, card: &Card<'_>) -> Option<LibraryAction> {
     let middle = card::round_button_rect(poster).center();
-    let rect = Rect::from_center_size(middle, Vec2::splat(ROUND));
-    let hint = window_controls::on_off_hint(card.on);
-    window_controls::power_button(ui, rect, id, card.on, hint)
+    let power = Rect::from_center_size(middle, Vec2::splat(ROUND));
+    let follow = power.translate(vec2(-ROUND - BETWEEN, 0.0));
+    // WHY: the picture can have any colour, and one that is grayed out lets it through.
+    let behind = power.union(follow).expand(BETWEEN / 2.0);
+    ui.painter().rect_filled(behind, 4.0, POSTER.back);
+
+    let id = Id::unique(("vizlet_follow", card.id));
+    if window_controls::follow_button(ui, follow, id, &card.follow)
+        .is_some_and(|button| button.clicked())
+    {
+        let action = HoloFrameAction::Follow(card.id, !card.follow.is_on());
+        return Some(LibraryAction::HoloFrame(action));
+    }
+    let id = Id::unique(("vizlet_on_off", card.id));
+    let button = window_controls::vizlet_power_button(ui, power, id, card.on, &card.follow);
+    let is_clicked = button.is_some_and(|button| button.clicked());
+    is_clicked.then_some(LibraryAction::Switch(card.id, !card.on))
 }
 
 #[cfg(test)]

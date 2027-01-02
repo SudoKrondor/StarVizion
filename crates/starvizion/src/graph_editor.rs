@@ -91,6 +91,7 @@ use crate::device_names::DeviceNames;
 use crate::devices::Devices;
 use crate::editor_tab::EditorTab;
 use crate::engram_rows::Edge;
+use crate::follow::Follow;
 use crate::fonts::SystemFonts;
 use crate::graph_view::{
     self, DropEdit, GraphNode, Kind, NameOf, Nib, Piece, PinRole, Source, Tint, Unwire,
@@ -600,6 +601,10 @@ impl GraphEditor {
             }
             if let Some(on) = edits.turn.take() {
                 self.turn_asked = Some((id, on));
+            }
+            if let Some(follows) = edits.follow.take() {
+                let follow = HoloFrameAction::Follow(id, follows);
+                self.holoframe_actions.push(follow);
             }
             for (from, to) in std::mem::take(&mut edits.moved) {
                 names.moved(&from, &to);
@@ -2186,6 +2191,8 @@ struct Edits {
     window_changed: bool,
     /// The On/Off button on the Vizlet node was clicked: the Vizlet is to be on, or off.
     turn: Option<bool>,
+    /// The Vizlet is to follow its HoloFrames, or not to.
+    follow: Option<bool>,
     /// New Synapses, Engrams, Kineses and Glias, already in the library, to be saved.
     items: Vec<Item>,
     refused: Option<String>,
@@ -2229,6 +2236,9 @@ impl Edits {
         self.moved.extend(other.moved);
         if other.turn.is_some() {
             self.turn = other.turn;
+        }
+        if other.follow.is_some() {
+            self.follow = other.follow;
         }
         if other.second_one.is_some() {
             self.second_one = other.second_one;
@@ -3318,14 +3328,18 @@ impl Viewer<'_> {
 }
 
 impl Viewer<'_> {
-    /// The Vizlet node's round buttons, on its title bar: On/Off, which is the app's to do, and the switches
-    /// (Always on top, Click-through, Locked, Open when StarVizion starts, Show outline).
+    /// The Vizlet node's round buttons, on its title bar: Follow HoloFrame and On/Off, which are the app's to do, and
+    /// the switches (Open when StarVizion starts, Always on top, Click-through, Locked, Show outline).
     /// A change goes into the Vizlet's window settings at once, to be saved, shown in the Vizlet Window tab
     /// and given to its window.
     fn window_switches(&mut self, ui: &mut Ui) {
         let row = Id::unique(("window_controls", self.vizlet));
-        let done = window_controls::buttons(ui, row, self.window, self.is_on);
+        let follow = Follow::of(self.library, self.vizlet);
+        let done = window_controls::buttons(ui, row, self.window, self.is_on, &follow);
         self.edits.window_changed |= done.changed;
+        if done.follow.is_some() {
+            self.edits.follow = done.follow;
+        }
         if done.turn.is_some() {
             self.edits.turn = done.turn;
         }

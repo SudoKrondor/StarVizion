@@ -8,7 +8,7 @@ use eframe::egui::{self, Align, Color32, Id, Layout, Ui, vec2};
 use serde::{Deserialize, Serialize};
 use starvizion_model::{Backup, BackupKind, Rgba};
 
-use crate::backup_page::{self, Now, PageAction};
+use crate::backup_page::{self, Asks, Now, PageAction};
 use crate::backups::{BackupMaker, State};
 use crate::folders::Folders;
 use crate::settings_file::{self, LatestSave};
@@ -94,8 +94,8 @@ pub struct SettingsDialog {
     settings: AppSettings,
     save: LatestSave<AppSettings>,
     is_open: bool,
-    /// The user is asked whether to put everything back from the backup opened.
-    asks_about_everything: bool,
+    /// What the user is asked about putting back from the backup opened.
+    asks: Option<Asks>,
 }
 
 /// Which settings there are only in some StarVizions: one built for oneself has neither.
@@ -131,7 +131,7 @@ impl SettingsDialog {
             settings,
             save: LatestSave::new(Ok(path), "settings"),
             is_open: false,
-            asks_about_everything: false,
+            asks: None,
         }
     }
 
@@ -224,7 +224,7 @@ impl SettingsDialog {
         // WHY: while everything is put back a change made meanwhile would be lost, so the window waits.
         if is_closed || (dialog.should_close() && !is_busy) {
             self.is_open = false;
-            self.asks_about_everything = false;
+            self.asks = None;
             backups.close();
         }
         if self.settings == before {
@@ -249,11 +249,11 @@ impl SettingsDialog {
     ) -> Option<SettingsAction> {
         let opened = state.opened.as_ref()?;
         let title = line_of(&opened.backup);
-        let asks = &mut self.asks_about_everything;
+        let asks = &mut self.asks;
         match backup_page::show(ui, (&title, opened), state.said.as_ref(), asks, with)? {
             PageAction::PutEverythingBack => Some(SettingsAction::PutEverythingBack),
             PageAction::Back => {
-                *asks = false;
+                *asks = None;
                 with.0.close();
                 None
             }
@@ -262,7 +262,7 @@ impl SettingsDialog {
 
     /// Everything was put back, or could not be: the question is answered.
     pub fn everything_answered(&mut self) {
-        self.asks_about_everything = false;
+        self.asks = None;
     }
 }
 

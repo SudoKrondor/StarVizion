@@ -27,6 +27,8 @@ pub enum HoloFrameAction {
     Switch(HoloFrameId, bool),
     /// Turn it on whenever StarVizion starts (`true`) or not. Nothing opens or closes now.
     SetOpenAtStart(HoloFrameId, bool),
+    /// Let a Vizlet follow every HoloFrame it is in, or none of them.
+    Follow(VizletId, bool),
     /// Hide it (`true`) or show it, while it is on.
     Hide(HoloFrameId, bool),
     /// Give it this name, already checked and not its name now.
@@ -261,7 +263,7 @@ impl HoloFrameCards {
             return None;
         };
         let go_off = if windows.holoframe(id) != HoloFrameState::Off {
-            "The Vizlets it turned on go off. "
+            "It is on: the windows of the Vizlets that follow it close, unless another HoloFrame keeps them on. "
         } else {
             ""
         };
@@ -389,9 +391,9 @@ fn round_buttons(
     let power = start.translate(vec2(-ROUND - INSET, 0.0));
 
     let hint = if is_on {
-        "Turn off (closes the windows of the Vizlets it turned on)"
+        "Turn off (closes the windows of the Vizlets that follow it)"
     } else {
-        "Turn on (opens the windows of all its Vizlets)"
+        "Turn on (opens the windows of the Vizlets that follow it)"
     };
     let of_power = Id::unique(("holoframe_on_off", id));
     if window_controls::power_button(ui, power, of_power, is_on, hint).clicked() {

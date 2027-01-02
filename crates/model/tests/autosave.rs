@@ -10,7 +10,7 @@ use std::time::Duration;
 use common::{StickDot, TempFolder};
 use rusqlite::Connection;
 use starvizion_model::{
-    Autosave, Database, Delays, HoloFrame, Kinesis, Part, SaveStatus, Saved, SwitchedOn, TurnedOnBy,
+    Autosave, Database, Delays, HoloFrame, Kinesis, Part, SaveStatus, Saved, SwitchedOn,
 };
 
 /// Long enough that nothing is written before the test drops the Autosave.
@@ -39,7 +39,7 @@ fn the_latest_change_is_written_when_it_stops_and_nothing_before_its_time() {
     stick.synapse.name = "XY Pos".to_owned();
     autosave.vizlet_changed(stick.whole());
     let mut on = SwitchedOn::default();
-    on.turn_on(id, TurnedOnBy::User);
+    on.turn_on(id);
     autosave.switched_on_changed(on.clone());
     let other = Database::open(&folder.database()).unwrap();
     assert!(other.summaries().unwrap().is_empty());

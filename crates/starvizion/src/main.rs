@@ -35,6 +35,7 @@ mod engram_starcalc;
 mod example_picture;
 mod exchange;
 mod folders;
+mod follow;
 mod fonts;
 mod glia_rows;
 mod gpu_effects;
