@@ -2,11 +2,12 @@
 //! second row of the title bar, after Edit and before the piece at the bar's right end.
 
 use eframe::egui::{Id, Response, Ui};
-use starvizion_model::{Graph, HoloFrame, Library, NodeKind};
+use starvizion_model::{Graph, HoloFrame, Item, Library, NodeKind};
 
 use super::{DrawnIn, Edits, Viewer, selection, title_bar};
 use crate::graph_view::{GraphNode, Source};
 use crate::plugins::Plugins;
+use crate::synapse_rows;
 
 const HINT: &str = "Remove from this graph";
 
@@ -27,14 +28,23 @@ fn is_removed(name: &str) -> String {
 }
 
 /// Takes `sources` off `graph` with their wires, a Cortex with all its nodes. The Vizlet node stays: it is the
-/// window. Nothing in the User Library changes.
-pub(super) fn from_graph(graph: &mut Graph, library: &Library, sources: &[Source]) -> Edits {
+/// window. The Signals of a device and a plugin go off the Synapses that stay (D124). Nothing in the User Library
+/// changes.
+pub(super) fn from_graph(graph: &mut Graph, library: &mut Library, sources: &[Source]) -> Edits {
     let names: Vec<String> = sources
         .iter()
         .filter_map(|&source| own_name(graph, library, source))
         .collect();
     let mut edits = Edits::default();
-    for node in selection::nodes_of(graph, sources) {
+    let mut nodes = selection::nodes_of(graph, sources);
+    // WHY: a Synapse that goes too keeps its rows as they are.
+    nodes.sort_by_key(|&node| {
+        let kind = graph.node(node).map(|node| &node.kind);
+        !matches!(kind, Some(NodeKind::Synapse(_)))
+    });
+    for node in nodes {
+        let changed = synapse_rows::unplug_source(graph, library, node);
+        edits.keep_newest(changed.into_iter().map(Item::Synapse).collect());
         edits.graph_changed |= graph.remove_node(node).is_ok();
     }
     edits.removed = match names.as_slice() {
@@ -107,7 +117,7 @@ impl Viewer<'_> {
 #[cfg(test)]
 pub(super) mod tests {
     use eframe::egui::{Event, Modifiers, PointerButton, Pos2, Rect, vec2};
-    use starvizion_model::{GraphPosition, NodeId, PluginNode, Section};
+    use starvizion_model::{Endpoint, GraphPosition, NodeId, PluginNode, Port, Section};
 
     use super::super::cortex::tests::with_cortex;
     use super::super::tests::{Bench, bench_nodes, node_rect, out_pin, plug_engram, stick};
@@ -326,5 +336,121 @@ pub(super) mod tests {
         let edits = bench.press(eframe::egui::Key::Delete);
         let said = edits.removed.expect("it is said");
         assert!(said.contains("with 1 more, is removed") && said.ends_with(SAID));
+    }
+
+    /// A bench whose first Synapse has an axis of each of two sticks on one row. Returns the Synapse and the sticks.
+    fn two_sticks_on_a_row() -> (Bench, [NodeId; 3]) {
+        let mut bench = Bench::new();
+        let [synapse, engram, ..] = bench_nodes(&bench);
+        plug_engram(&mut bench, synapse);
+        let NodeKind::Engram(id) = bench.document.vizlet.graph.node(engram).unwrap().kind else {
+            panic!("not an Engram");
+        };
+        let mut drawn = bench.library.engram(id).unwrap().clone();
+        drawn.set_in_synapse("FillAlpha", true);
+        bench.library.insert_engram(drawn);
+        let sticks = ["Mine", "Other"].map(|name| {
+            let at = GraphPosition::default();
+            let (graph, library) = (&mut bench.document.vizlet.graph, &mut bench.library);
+            let kind = NodeKind::Device(stick());
+            let node = graph.add_node(kind, at, library).unwrap();
+            let from = super::super::tests::axis_of(node, 1);
+            synapse_rows::plug_row(graph, library, (synapse, "FillAlpha"), from, name).unwrap();
+            node
+        });
+        bench.frame(Vec::new());
+        (bench, [synapse, sticks[0], sticks[1]])
+    }
+
+    /// The names of the Signals the Synapse at `node` has.
+    fn signals_on(bench: &Bench, node: NodeId) -> Vec<String> {
+        let graph = &bench.document.vizlet.graph;
+        let synapse = synapse_rows::synapse_at(graph, &bench.library, node).unwrap();
+        let inputs = synapse.inputs().iter();
+        inputs.map(|input| input.name.clone()).collect()
+    }
+
+    #[test]
+    fn a_device_takes_its_signals_along_however_it_is_removed() {
+        for way in ["button", "Delete", "Backspace", "Cortex"] {
+            let (mut bench, [synapse, mine, other]) = two_sticks_on_a_row();
+            assert_eq!(signals_on(&bench, synapse), ["Mine", "Other"]);
+            alone(&mut bench, mine, false);
+            let edits = match way {
+                "button" => {
+                    let at = remove_button_of(&bench, mine).center();
+                    press_and_let_go(&mut bench, at, vec2(0.0, 0.0))
+                }
+                "Cortex" => {
+                    let graph = &mut bench.document.vizlet.graph;
+                    let at = GraphPosition { x: -300.0, y: 0.0 };
+                    let cortex = graph
+                        .add_cortex("Stick", vec![mine], at, &bench.library)
+                        .unwrap();
+                    graph.close_cortex(cortex, at);
+                    bench.frame(Vec::new());
+                    bench.document.selected.add(Source::Cortex(cortex));
+                    bench.press(eframe::egui::Key::Delete)
+                }
+                key => {
+                    bench.document.selected.add(Source::Node(mine));
+                    bench.press(eframe::egui::Key::from_name(key).unwrap())
+                }
+            };
+            assert!(edits.graph_changed, "{way}");
+            let saved = edits
+                .items
+                .iter()
+                .filter(|item| matches!(item, Item::Synapse(_)));
+            assert_eq!(saved.count(), 1, "{way}: the Synapse is saved once");
+            assert_eq!(signals_on(&bench, synapse), ["Other"], "{way}");
+            let graph = &bench.document.vizlet.graph;
+            assert!(graph.node(mine).is_none() && graph.node(other).is_some());
+        }
+    }
+
+    #[test]
+    fn remove_in_the_menu_of_a_plugin_takes_its_trigger_off_the_synapse() {
+        let (mut bench, [synapse, ..]) = two_sticks_on_a_row();
+        let mut plugin = PluginNode::new("youtube", "YouTube");
+        plugin.add_trigger("superchat.showing");
+        let (trigger, _) = plugin.triggers().next().unwrap();
+        let (graph, library) = (&mut bench.document.vizlet.graph, &mut bench.library);
+        let at = GraphPosition::default();
+        let node = graph
+            .add_node(NodeKind::Plugin(plugin), at, library)
+            .unwrap();
+        let from = Endpoint {
+            node,
+            port: Port::Trigger(trigger),
+        };
+        synapse_rows::plug_row(graph, library, (synapse, "FillAlpha"), from, "Chat").unwrap();
+        assert_eq!(signals_on(&bench, synapse).len(), 3);
+        alone(&mut bench, node, false);
+
+        let beside = remove_button_of(&bench, node).right_center() + vec2(12.0, 0.0);
+        let texts = bench.right_click(beside);
+        let in_menu = texts.iter().rfind(|(text, _)| text == "Remove").unwrap();
+        press_and_let_go(&mut bench, in_menu.1, vec2(0.0, 0.0));
+
+        assert!(bench.document.vizlet.graph.node(node).is_none());
+        assert_eq!(signals_on(&bench, synapse), ["Mine", "Other"]);
+    }
+
+    #[test]
+    fn several_devices_go_at_once_and_a_synapse_that_goes_too_keeps_its_rows() {
+        let (mut bench, [synapse, mine, other]) = two_sticks_on_a_row();
+        for node in [mine, other] {
+            bench.document.selected.add(Source::Node(node));
+        }
+        let edits = bench.press(eframe::egui::Key::Delete);
+        assert_eq!(edits.items.len(), 1, "{:?}", edits.items);
+        assert!(signals_on(&bench, synapse).is_empty());
+
+        let (mut bench, [synapse, mine, _]) = two_sticks_on_a_row();
+        for node in [mine, synapse] {
+            bench.document.selected.add(Source::Node(node));
+        }
+        assert_eq!(bench.press(eframe::egui::Key::Delete).items, []);
     }
 }

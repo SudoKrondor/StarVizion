@@ -1081,6 +1081,41 @@ pub fn unplug_signal(
     node: NodeId,
     input: PinId,
 ) -> Option<Synapse> {
+    take_signal_off(graph, library, (node, input), true)
+}
+
+/// Takes every Signal of the node `source`, a device's or a plugin's triggers, off the Synapses it is wired to, as × on
+/// each does (D124). It goes also where another formula reads it, as its source is to leave the graph. Returns every
+/// Synapse changed, each once and already in the library.
+pub fn unplug_source(graph: &mut Graph, library: &mut Library, source: NodeId) -> Vec<Synapse> {
+    let is_signal = |port| matches!(port, Port::Signal(..) | Port::Old(_) | Port::Trigger(_));
+    let wires = graph.wires().iter();
+    let from_it = wires.filter(|wire| wire.from.node == source && is_signal(wire.from.port));
+    let inputs: Vec<(NodeId, PinId)> = from_it
+        .filter_map(|wire| match wire.to.port {
+            Port::Pin(input) => Some((wire.to.node, input)),
+            _ => None,
+        })
+        .collect();
+    let mut changed: Vec<Synapse> = Vec::new();
+    for at in inputs {
+        let Some(synapse) = take_signal_off(graph, library, at, false) else {
+            continue;
+        };
+        changed.retain(|old| old.id() != synapse.id());
+        changed.push(synapse);
+    }
+    changed
+}
+
+/// [`unplug_signal`], for the Signal on an input of the Synapse at a node. Only if it `can_move` does it go onto a
+/// row whose formula reads it.
+fn take_signal_off(
+    graph: &mut Graph,
+    library: &mut Library,
+    (node, input): (NodeId, PinId),
+    can_move: bool,
+) -> Option<Synapse> {
     let mut synapse = synapse_at(graph, library, node).ok()?;
     let at = synapse
         .slots
@@ -1088,14 +1123,25 @@ pub fn unplug_signal(
         .iter()
         .position(|row| row.input == input)?;
     let field = synapse.slots.rows[at].field.clone();
+    let readers = |graph: &Graph, library: &Library, synapse: &Synapse| {
+        let mut shown = if can_move {
+            shown_fields(graph, library, node, synapse)
+        } else {
+            Vec::new()
+        };
+        shown.retain(|other| *other != field);
+        shown
+    };
     if field == WHEN_PRESSED {
         if synapse.slots.row(&field).count() == 1 {
-            return take_rows_off(graph, library, node, &[field]);
+            let others = readers(graph, library, &synapse);
+            clear_row(graph, &mut synapse, node, &field, &others);
+        } else {
+            synapse.slots.rows.remove(at);
+            when_pressed::follow_lost_button(&mut synapse);
+            let others = readers(graph, library, &synapse);
+            move_or_unplug(graph, &mut synapse, node, input, &others);
         }
-        synapse.slots.rows.remove(at);
-        when_pressed::follow_lost_button(&mut synapse);
-        let shown = shown_fields(graph, library, node, &synapse);
-        move_or_unplug(graph, &mut synapse, node, input, &shown);
         library.insert_synapse(synapse.clone());
         return Some(synapse);
     }
@@ -1126,8 +1172,7 @@ pub fn unplug_signal(
         });
         synapse.slots.set_formula(&field, formula.as_deref());
     }
-    let shown = shown_fields(graph, library, node, &synapse);
-    let others: Vec<String> = shown.into_iter().filter(|other| *other != field).collect();
+    let others = readers(graph, library, &synapse);
     move_or_unplug(graph, &mut synapse, node, input, &others);
     library.insert_synapse(synapse.clone());
     Some(synapse)
@@ -2607,6 +2652,105 @@ mod tests {
         assert!(!bench.row("PositionX").in_use());
         let (graph, library) = (&mut bench.graph, &mut bench.library);
         assert!(unplug_signal(graph, library, bench.synapse, input).is_none());
+    }
+
+    impl Bench {
+        /// A second stick on the graph, and its axis.
+        fn other_axis(&mut self) -> Endpoint {
+            let device = DeviceIdentity::new(0x231d, 0x0201, None, "other");
+            let other = NodeKind::Device(DeviceNode::new(device, "Other", 1, 1));
+            let at = GraphPosition::default();
+            let node = self.graph.add_node(other, at, &self.library).unwrap();
+            Endpoint { node, ..self.axis }
+        }
+
+        fn inputs_from(&self, source: NodeId) -> Vec<PinId> {
+            let wires = self.graph.wires().iter();
+            wires
+                .filter(|wire| wire.from.node == source)
+                .filter_map(|wire| match wire.to.port {
+                    Port::Pin(input) => Some(input),
+                    _ => None,
+                })
+                .collect()
+        }
+    }
+
+    #[test]
+    fn a_source_taken_off_leaves_what_unplugging_each_of_its_signals_leaves() {
+        let mut bench = bench(&[("New Circle", "Circle")]);
+        let other = bench.other_axis();
+        bench.plug("PositionX", bench.axis, "Axis1").unwrap();
+        bench.plug("PositionX", other, "Other").unwrap();
+        bench.plug("PositionY", other, "Other").unwrap();
+        bench.plug("PositionY", bench.button, "Button1").unwrap();
+        bench.plug("Rotation", bench.axis, "Axis1").unwrap();
+        let (graph, library) = (bench.graph.clone(), bench.library.clone());
+        for input in bench.inputs_from(bench.axis.node) {
+            let (graph, library) = (&mut bench.graph, &mut bench.library);
+            unplug_signal(graph, library, bench.synapse, input).unwrap();
+        }
+        let by_hand = (bench.synapse().clone(), bench.graph.clone());
+        (bench.graph, bench.library) = (graph, library);
+
+        let (graph, library) = (&mut bench.graph, &mut bench.library);
+        let changed = unplug_source(graph, library, bench.axis.node);
+
+        assert_eq!((bench.synapse().clone(), bench.graph.clone()), by_hand);
+        assert_eq!(changed, [by_hand.0]);
+        for field in ["PositionX", "PositionY"] {
+            let row = bench.row(field);
+            assert_eq!(row.signals.len(), 1, "{field}: that of the other stays");
+            assert!(bench.synapse().slots.formula(field).is_some());
+        }
+        assert!(!bench.row("Rotation").in_use());
+        let (graph, library) = (&mut bench.graph, &mut bench.library);
+        assert_eq!(unplug_source(graph, library, bench.axis.node), []);
+    }
+
+    #[test]
+    fn a_source_taken_off_keeps_typed_formulas_also_two_that_read_one_signal() {
+        let mut bench = bench(&[("New Circle", "Circle")]);
+        let mut synapse = bench.plug("PositionX", bench.axis, "Axis1").unwrap();
+        let typed = [("PositionX", "Axis1 * 0.5"), ("PositionY", "Axis1 * 2")];
+        for (field, formula) in typed {
+            synapse.slots.set_formula(field, Some(formula));
+        }
+        bench.library.insert_synapse(synapse);
+
+        let (graph, library) = (&mut bench.graph, &mut bench.library);
+        unplug_source(graph, library, bench.axis.node);
+
+        let after = bench.synapse();
+        assert!(after.inputs().is_empty() && after.slots.rows.is_empty());
+        let engrams = engrams_reaching(&bench.graph, bench.synapse, &bench.library);
+        let kinesis = bench.kinesis();
+        let plugged = PluggedNodes::kinesis(&kinesis);
+        let errors = crate::synapse_check::formula_errors(after, &engrams, (plugged, &[]));
+        for (field, formula) in typed {
+            assert_eq!(after.slots.formula(field), Some(formula));
+            assert!(errors.fields.contains(field), "{field} is red");
+        }
+        assert!(bench.inputs_from(bench.axis.node).is_empty());
+    }
+
+    #[test]
+    fn a_plugin_taken_off_takes_its_triggers_along() {
+        let mut bench = bench(&[("New Circle", "Circle")]);
+        let mut plugin = starvizion_model::PluginNode::new("youtube", "YouTube");
+        plugin.add_trigger("superchat.showing");
+        let (trigger, _) = plugin.triggers().next().unwrap();
+        let (kind, at) = (NodeKind::Plugin(plugin), GraphPosition::default());
+        let node = bench.graph.add_node(kind, at, &bench.library).unwrap();
+        let port = Port::Trigger(trigger);
+        let from = Endpoint { node, port };
+        bench.plug("PositionX", from, "SuperChat").unwrap();
+        assert!(bench.row("PositionX").in_use());
+
+        let (graph, library) = (&mut bench.graph, &mut bench.library);
+        unplug_source(graph, library, node);
+
+        assert!(bench.synapse().inputs().is_empty() && !bench.row("PositionX").in_use());
     }
 
     #[test]

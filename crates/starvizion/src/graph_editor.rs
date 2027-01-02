@@ -1824,10 +1824,10 @@ impl Document {
             && ui
                 .input(|input| input.key_pressed(Key::Delete) || input.key_pressed(Key::Backspace));
         if delete {
-            edits.merge(self.delete_selected(library));
+            edits.merge_newest(self.delete_selected(library));
         }
         if let Some(source) = edits.remove.take() {
-            edits.merge(remove::from_graph(
+            edits.merge_newest(remove::from_graph(
                 &mut self.vizlet.graph,
                 library,
                 &[source],
@@ -1964,7 +1964,7 @@ impl Document {
     }
 
     /// Removes the selected nodes from this Vizlet, and those of a selected Cortex, as their Remove button does.
-    fn delete_selected(&mut self, library: &Library) -> Edits {
+    fn delete_selected(&mut self, library: &mut Library) -> Edits {
         let selected = self.selected.all();
         self.selected.pick(None);
         remove::from_graph(&mut self.vizlet.graph, library, &selected)
