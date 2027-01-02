@@ -43,7 +43,7 @@ pub struct TriggerPlace {
 }
 
 impl Viewer<'_> {
-    /// The output `pin` of a Plugin node: its own piece, drawn with all of the node, or a trigger's, where that put
+    /// The output `pin` of a Plugin node: its own piece, on the title bar, or a trigger's, where that put
     /// it.
     pub(super) fn plugin_piece(
         &mut self,
@@ -61,26 +61,20 @@ impl Viewer<'_> {
         }
     }
 
-    /// All of a Plugin node under its title. Returns its piece.
+    /// All of a Plugin node under its title. Returns its piece, which is on the title bar.
     fn plugin_body(&mut self, ui: &mut Ui, snarl: &Snarl<GraphNode>, pin: OutPinId) -> PieceLook {
+        let look = self.placed_pin(snarl, pin.node, Side::Out, pin.output);
         let width = self.inner_width(ui, &snarl[pin.node]);
         let Some((node, before)) = self.plugin_at(snarl[pin.node].source) else {
-            return self.output_piece(ui, snarl, pin, width);
+            return look;
         };
         let mut after = before.clone();
         let layout = Layout::top_down(Align::Min);
-        let (look, places) = ui
+        let places = ui
             .allocate_ui_with_layout(vec2(width, 0.0), layout, |ui| {
                 ui.set_width(width);
                 // WHY: the node's own pins are drawn without space between them.
                 ui.spacing_mut().item_spacing = ui.ctx().global_style().spacing.item_spacing;
-                let piece = Layout::right_to_left(Align::Center);
-                let size = vec2(width, ui.spacing().interact_size.y);
-                let look = ui
-                    .allocate_ui_with_layout(size, piece, |ui| {
-                        self.output_piece(ui, snarl, pin, width)
-                    })
-                    .inner;
                 let places = match self.plugins.get(&before.plugin) {
                     Some(plugin) => {
                         let place = rows_place(self.vizlet, node);
@@ -89,7 +83,7 @@ impl Viewer<'_> {
                     None => not_installed(ui, &before),
                 };
                 self.trigger_pieces(ui, snarl, (pin, &before), &places);
-                (look, places)
+                places
             })
             .inner;
         self.start_the_rest(snarl, (pin, &before), &places, look.anchor);

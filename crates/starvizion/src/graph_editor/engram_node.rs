@@ -47,17 +47,6 @@ impl Viewer<'_> {
         look
     }
 
-    /// Edit on the title bar of an Engram's node `shown`. A Synapse too narrow for its own leaves it out; this one
-    /// stays, as nothing else on the graph opens the Engram's editor.
-    pub(super) fn edit_engram_button(&mut self, ui: &mut Ui, shown: &GraphNode) {
-        let Some((_, engram)) = self.engram_at(shown.source) else {
-            return;
-        };
-        if ui.small_button("Edit").on_hover_text(EDIT_HINT).clicked() {
-            self.edits.open_engram = Some(engram.id());
-        }
-    }
-
     fn engram_at(&self, source: Source) -> Option<(NodeId, Engram)> {
         let Source::Node(node) = source else {
             return None;
@@ -125,7 +114,7 @@ impl Viewer<'_> {
 }
 
 /// What Edit says on hover.
-const EDIT_HINT: &str = "Open this Engram in a tab of its own, beside the Vizlet's";
+pub(super) const EDIT_HINT: &str = "Open this Engram in a tab of its own, beside the Vizlet's";
 
 /// `engram`, changed from `before`, put into the library, with the Synapses whose Canvas formula a
 /// change of shape took away (D68). Returns what changed, to be saved.
@@ -223,7 +212,7 @@ mod tests {
         OutlineStyle, PRESETS, Port, Preset, Shape, Synapse,
     };
 
-    use super::super::remove::tests::cross;
+    use super::super::remove::tests::remove_button;
     use super::super::tests::{Bench, bench_nodes, node_rect, out_pin, plug_engram};
     use super::super::{NameField, NewNode, edit_node};
     use super::*;
@@ -526,12 +515,12 @@ mod tests {
                 let [edit] = edit[..] else {
                     panic!("{width:?}: {edit:?}");
                 };
-                let cross = cross(&bench, Source::Node(node)).unwrap();
+                let remove = remove_button(&bench, Source::Node(node)).unwrap();
                 let pin = out_pin(&bench, Source::Node(node), 0);
                 let piece = bench.piece_rect(NameField::Piece(pin));
                 let kind = places_of(&mut bench, "ENGRAM")[0];
-                assert!(kind.right() < edit.left() && edit.right() < cross.left());
-                assert!(cross.right() <= piece.left(), "{width:?}");
+                assert!(kind.bottom() <= edit.top() && edit.right() < remove.left());
+                assert!(remove.right() <= piece.left(), "{width:?}");
                 assert!((edit.center().y - piece.center().y).abs() < 5.0);
                 let wire = bench.document.synapse_ui.header_piece(node);
                 pieces.push((piece, wire.expect("where its wires start")));
@@ -895,7 +884,7 @@ mod tests {
         graph.toggle_section(node, Section::Draws).unwrap();
         bench.set_width(node, Some(1.0));
         let folded = bench.inside(node);
-        // WHY: its name, its kind, Edit, the × and its piece need more than the smallest width.
+        // WHY: its name, its kind, Edit, Remove and its piece need more than the smallest width.
         assert!((180.0..275.0).contains(&folded), "{folded}");
     }
 

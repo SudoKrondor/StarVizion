@@ -81,7 +81,7 @@ editors have the same [StarCalc area](starcalc-expression-engine.md#starcalc-in-
 
 **The Engram editor** (*built 2026-12-26, Refactor slice 23a, [D59](DECISIONS.md#d59-one-window-with-library-and-editor-engrams-and-synapses-open-in-tabs); our picks, for Alan to change*)**.**
 
-- **Edit** sits on the Engram node's title bar, before the × (*since 2027-01-01, [D121](DECISIONS.md#d121-the-title-bar-of-an-engram-is-laid-out-as-a-synapses)*). It opens the Engram in a tab just
+- **Edit** sits on the second row of the Engram node's title bar, before Remove (*since 2027-01-01, [D123](DECISIONS.md#d123-the-title-bar-of-every-node-has-two-rows)*), and is first in the menu of a right-click on the node. It opens the Engram in a tab just
   after its Vizlet's, in the same pane, called by the Engram's name. Edit on an Engram already open goes to its tab. The tab
   closes with its Vizlet's tab, and when its Engram is taken off the graph or undone away. It is kept with the window's
   layout, so it is open again after a restart. Undo of a change made in it stays on it.
@@ -272,7 +272,7 @@ What a device's Signals do now is on its node, and nowhere else.
 
 *Built 2026-12-25 (Refactor slice 3a, [D64](DECISIONS.md#d64-a-device-is-one-node)).*
 
-- **Title:** the user's name for the device, or its model. A double-click names it, and a blank name takes the name away. × takes the node and its wires off this graph.
+- **Title:** the user's name for the device, or its model. A double-click names it, and a blank name takes the name away. **Remove** under it takes the node and its wires off this graph.
 - **Under the title:** whether it is connected, its model, and **In use only**, which shows only the Signals with a wire, and leaves out AXES or BUTTONS while nothing in it has one. Only the user switches it on (*since 2026-12-30, [D110](DECISIONS.md#d110-what-a-first-time-user-sees-has-to-work-as-it-looks)*).
 - **AXES:** each axis with a bar that fills from the middle, its value and its piece. Folded, the line shows every axis as a small bar.
 - **BUTTONS:** each button with a lamp and its piece, in groups of eight that fold. A folded group has a lamp that is lit while a button in it is pressed. A hat's four directions are the last buttons. A new node has the first group open. *Refactor slice 40a, [D100](DECISIONS.md#d100-one-look-for-many-buttons):* at the right of BUTTONS and of each group is a piece that
@@ -344,7 +344,7 @@ Nodes are wired left to right: **Device → Synapse → Vizlet**, with **Engrams
   dropped on a Synapse's "drop here to attach" arrives as a new Plugin node left of the Synapse). One piece feeds any number of slots. A refused piece
   changes nothing; the reason shows above the graph.
 - **The Plugin node** (*built 2026-12-26, Refactor slice 13a, [D83](DECISIONS.md#d83-the-plugins-description-and-its-names-in-formulas)*)**.** Orange, tagged PLUGIN,
-  its piece at the top right with a plug's two prongs. Under it are the plugin's groups, which fold; a folded one with items
+  its piece, with a plug's two prongs, at the right end of its title bar's second row, folded or open. Under it are the plugin's groups, which fold; a folded one with items
   switched on says so, "CHAT (2 in Synapse)". Each item has a row: its word (hovered, its hint and its name in formulas),
   its value live, a box for a Showing's seconds or a history's lines, and its In Synapse switch. The seconds are also how long each Super Chat and
   membership has its turn while others wait ([D94](DECISIONS.md#d94-super-chats-and-memberships-take-turns-and-super-chats-are-in-the-chat-history)). The piece goes only into a
@@ -405,14 +405,16 @@ The text below describes what slice 3 built; where it differs, the list above ho
   A selected node lies in front of those that are not selected (*Krondor, 2026-12-29*). No node is moved aside for it, and a node being dragged stays in front until it is let go.
 - **Cortexes** (*built 2026-12-29, Refactor slice 34a*)**.** Make Cortex, in the toolbar, puts the selected nodes under one name, which is open for typing. See [Cortexes](#cortexes).
 - **Duplicate** (*built 2026-12-28, Refactor slice 38, [D97](DECISIONS.md#d97-a-node-can-be-duplicated-and-a-signal-dropped-on-another-takes-its-place)*)**.** Ctrl+D copies the selected nodes. A right-click on a node has
-  Duplicate too, with Copy and Save to Library under it (*Refactor slices 42b and 42a*), and so has Selected Node, for one node. Not a device or the Vizlet node. The copy lies just beside the original, is wired
+  Duplicate too, with Copy and Save to Library under it (*Refactor slices 42b and 42a*), and so has Selected Node, for one node. Above it that menu has Edit, for an Engram and a Synapse, and last Remove (*2027-01-01, [D123](DECISIONS.md#d123-the-title-bar-of-every-node-has-two-rows)*). Not a device or the Vizlet node. The copy lies just beside the original, is wired
   in the same way, and the copies are selected. A copied Synapse draws at once, 20 pixels to the right and down of the original.
   A Cortex is duplicated with all that is in it (*Refactor slice 34c, 2026-12-29*).
 - **Copy and Paste** (*Refactor slices 34c, 2026-12-29, and 42b, 2026-12-30*) take a Cortex, or the selected nodes, to this Vizlet or another: Ctrl+C and Ctrl+V, Copy in the menu of a node or a Cortex, and Paste in the menu of the empty graph.
   For a Cortex see [Cortexes](#cortexes). Nodes keep their settings and the wires between them, and the device Signals that went into them come along, with the device's node if the Vizlet has none
   ([D97](DECISIONS.md#d97-a-node-can-be-duplicated-and-a-signal-dropped-on-another-takes-its-place)). What the first Vizlet showed goes in front in the other, in the order it had. An Engram, a Kinesis, a Glia or a plugin that was not selected stays
   behind, and a line above the graph names it. Not a device or the Vizlet node by itself.
-- **The ×** on a node's title bar, after its name, its kind and its button, removes that node from this Vizlet's graph, with its wires
+- **The title bar** of every node has two rows, folded or open (*2027-01-01, [D123](DECISIONS.md#d123-the-title-bar-of-every-node-has-two-rows)*): the arrow, the name and the kind, and under them the buttons, with the node's piece at the right end.
+  A node is as wide as its name needs until it is resized; made narrower, the name ends in "…" and the pointer on it shows it whole. The buttons are always there in full.
+- **Remove** on the second row, and last in the node's menu, removes that node from this Vizlet's graph, with its wires
   ([D118](DECISIONS.md#d118-every-node-that-can-be-removed-has-a-cross)). Every node has one, folded or open, and so has a closed Cortex, which goes with all that is in it. The Vizlet node has none.
 - **Delete** (or Backspace) does the same with the selected nodes. The Vizlet node cannot be deleted. Nothing in the User Library changes, but a node that was not
   saved there is gone once StarVizion closes. Until then [Undo](#undo-and-redo) brings it back, with its settings and wires. A line above the graph says so, except for a device, which has no settings to lose.
@@ -438,8 +440,8 @@ The text below describes what slice 3 built; where it differs, the list above ho
 
 *Built 2026-12-24 (Refactor slice 4, [D67](DECISIONS.md#d67-an-engram-is-only-a-shape-and-its-look), [D80](DECISIONS.md#d80-rules-for-the-whole-interface)).*
 
-- **Title bar** (*since 2027-01-01, [D121](DECISIONS.md#d121-the-title-bar-of-an-engram-is-laid-out-as-a-synapses)*)**:** its name, ENGRAM, Edit, which opens the Engram's editor (*since Refactor
-  slice 23a*), the ×, and its piece at the right end, folded or open. Edit is never left out, so the node stays wide enough for it.
+- **Title bar** (*two rows since 2027-01-01, [D123](DECISIONS.md#d123-the-title-bar-of-every-node-has-two-rows)*)**:** its name and ENGRAM, and under them Edit, which opens the Engram's editor (*since Refactor
+  slice 23a*), Remove, and its piece at the right end, folded or open. The node stays wide enough for these.
 - **WHAT IT DRAWS:** Visible, the shape, its settings, and what only that shape has: for text the style (B, I), Direction (five picture buttons, *Refactor slice 46, 2026-12-31*), Lines align, Lines grow, whose
   arrows follow the Direction, and font, with the words on a Text box and only the Canvas switch on a Text canvas; a Line's end caps; a Grid's Style and Size, above
   its settings, of which only those they use are shown (*Refactor slice 24, 2026-12-28*).
@@ -485,8 +487,8 @@ The text below describes what slice 3 built; where it differs, the list above ho
 *Built 2026-12-25 (Refactor slice 5, [D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box),
 [D72](DECISIONS.md#d72-one-kind-of-synapse-and-only-its-drawing-comes-out)).*
 
-- **Title bar:** its name, SYNAPSE, Edit, and its drawing's piece, the one thing that comes out. Edit opens the
-  [Synapse editor](#the-05-layout), and so does a double-click on an empty part of the node. A node too narrow for Edit leaves it out
+- **Title bar:** its name and SYNAPSE, and under them Edit, Remove, and its drawing's piece, the one thing that comes out. Edit opens the
+  [Synapse editor](#the-05-layout), and so does a double-click on an empty part of the node. Until 2027-01-01 a node too narrow for Edit left it out
   (*slice 25a; ours*).
 - **Synapse properties:** a row for each property the Synapse may change
   ([which, and what a Signal does there](signals-and-synapses.md#engrams-and-property-rows)). *Since slice 50b (2026-12-30, [D110](DECISIONS.md#d110-what-a-first-time-user-sees-has-to-work-as-it-looks))*
@@ -558,7 +560,8 @@ The text below describes what slice 3 built; where it differs, the list above ho
 
 *Built 2026-12-25 (Refactor slice 9, [D69](DECISIONS.md#d69-kinesis-placing-and-moving)).*
 
-- **Under the title:** its piece, a cross, which goes into a Synapse. Anywhere else it is refused, with a message that says where
+- **Title bar:** its name and KINESIS, and under them Remove and its piece, in purple.
+- **Its piece:** a cross, which goes into a Synapse. Anywhere else it is refused, with a message that says where
   it goes; so is an Engram dropped on a Kinesis.
 - **TRANSFORM:** Position X and Y, each with "%" or "px" and its Fit / Pixels button, Rotation, Scale X and Y.
 - **PIVOT:** nine dots, the pivot's lit, and X and Y to type, also outside the box. Then no dot is lit.
@@ -577,8 +580,8 @@ The text below describes what slice 3 built; where it differs, the list above ho
 *The names, percentages and order are Alan's of 2026-12-27 ([D89](DECISIONS.md#d89-outer-glow-and-inner-glow-one-side-each-0-to-100-and-the-order-of-the-glia)), built the same day (slice 18d).* The outer glow lights
 only the outside of a shape and the inner glow only the inside, and every Engram has its own two, words too ([D92](DECISIONS.md#d92-every-engram-has-its-own-glows-and-words-have-both); *built 2026-12-28, slice 18e*). A Line, and a shape that is only a stroke, has no inner glow. The tooltip of Fill alpha on the Engram says that at 0 the shape has no fill, so without an outline it has no glow. A Synapse's rows of the Glia have the order of the groups below.
 
-- **Title bar:** its name and GLIA, in teal (the mockup's `#14514a`).
-- **Under the title:** its piece, a diamond, which goes on a Synapse's "drop here to attach". Anywhere else it is refused, with a
+- **Title bar:** its name and GLIA, and under them Remove and its piece, in teal (the mockup's `#14514a`).
+- **Its piece:** a diamond, which goes on a Synapse's "drop here to attach". Anywhere else it is refused, with a
   message that says where it goes; so is an Engram dropped on a Glia.
 - **OPACITY AND BLENDING:** Opacity, as a percentage; 100% is solid. Under it Blend mode (*slice 19*), four buttons, two by two: Normal, Add, Screen and
   Multiply. On a Synapse the row is called Blend mode and has a list that opens.
@@ -682,11 +685,11 @@ The window itself (the same panel as in the Library):
 
 A HoloFrame has an editor of its own, similar to the Vizlet Editor: a tab in EDITOR with a graph. A double-click on the HoloFrame's card opens it, or **Edit** in the card's "···" menu. There are no devices, Synapses, Engrams or other nodes in it, so the toolbar's buttons for those are grey.
 
-- **The HoloFrame's node,** on the right, as the graph runs from left to right ([D117](DECISIONS.md#d117-the-holoframe-editor-runs-from-left-to-right)): on its title bar its name, which a double-click renames, and the badge **OFF** or **ON**, with **hidden** beside ON while it is hidden. Under that the same buttons as on the card: power, play, and **Hide** or **Show**, then how many Vizlets are in it, and, while a plugin is in it, **Show while** and **Hide while**. It cannot be removed.
-- **A node for each of its Vizlets,** left of the HoloFrame's and joined to it by a plain line: the Vizlet's picture and name, and a **×**. A double-click opens that Vizlet's own tab. What is on the graph is in the HoloFrame.
-- **A node for each plugin in it,** left of the HoloFrame's and joined to it by a plain line: the plugin's name, a tick box for each of its lasting states, and a **×**. The ticked states show or hide the HoloFrame's Vizlets ([Showing and Hiding by a State](#showing-and-hiding-by-a-state)). If it has only one state, that is ticked as it is put in.
+- **The HoloFrame's node,** on the right, as the graph runs from left to right ([D117](DECISIONS.md#d117-the-holoframe-editor-runs-from-left-to-right)): on its title bar its name, which a double-click renames, and the badge **OFF** or **ON**, with **hidden** beside ON while it is hidden. On the bar's second row are the same buttons as on the card: power, play, and **Hide** or **Show** ([D123](DECISIONS.md#d123-the-title-bar-of-every-node-has-two-rows)). Below the bar is how many Vizlets are in it, and, while a plugin is in it, **Show while** and **Hide while**. It cannot be removed.
+- **A node for each of its Vizlets,** left of the HoloFrame's and joined to it by a plain line: the Vizlet's picture and name, and **Remove**. A double-click opens that Vizlet's own tab. What is on the graph is in the HoloFrame.
+- **A node for each plugin in it,** left of the HoloFrame's and joined to it by a plain line: the plugin's name, a tick box for each of its lasting states, and **Remove**. The ticked states show or hide the HoloFrame's Vizlets ([Showing and Hiding by a State](#showing-and-hiding-by-a-state)). If it has only one state, that is ticked as it is put in.
 - **The left pane, Plugins and Vizlets,** lists the plugins that have a lasting state, and below them all the user's Vizlets by name. Drag one onto the graph, and its node is where it was dropped, or click its **+**, and it goes below the others. One that is in the HoloFrame already has a ✔. There is no right pane.
-- **Taking one out:** the **×** on its node, the same as in a Vizlet's graph, or a click on the node and then Delete. The Vizlet is not deleted. A plugin's ticked states go with it, and a line above the graph says that Undo brings them back.
+- **Taking one out:** **Remove** on its node, the same as in a Vizlet's graph, or a click on the node and then Delete. The Vizlet is not deleted. A plugin's ticked states go with it, and a line above the graph says that Undo brings them back.
 - **Nodes stay where they are dragged.** Putting in, taking out, renaming and each drag are one Undo each.
 - **The tab** has the HoloFrame's name, which a double-click on it renames too. It closes when the HoloFrame is deleted, and is open again after a restart.
 
@@ -844,11 +847,11 @@ The user can turn any Vizlet on or off at any time, whatever the state is.
 A Cortex is a part of a graph under one name. It draws nothing itself and has no settings, so making one or taking it away changes nothing in the Vizlet.
 
 - **Making one** (*built, Refactor slice 34a*)**.** Select two nodes or more and press **Make Cortex**, which says how many it would take. The Vizlet node stays outside. A node is in one Cortex at most, and a Cortex is not in another.
-- **Its frame** (*built, 34a*) lies behind its nodes and goes around them as they move and grow. Its title bar has the name, which a double-click renames, **Collapse** (*34b*), and **Ungroup**, which takes the frame away and leaves the nodes and their wires. A drag on the bar moves all its nodes.
+- **Its frame** (*built, 34a*) lies behind its nodes and goes around them as they move and grow. Its title bar has the name, which a double-click renames, and under it **Collapse** (*34b*) and **Ungroup**, which takes the frame away and leaves the nodes and their wires. A drag on the bar moves all its nodes.
 - **Delete** on a selected Cortex deletes its nodes too.
 - **Closed** (*built 2026-12-29, Refactor slice 34b*)**,** by Collapse or a double-click on the frame's bar, it is one box in place of its nodes: its name, a small live picture of what goes out of it, and how many of each kind of node are in it. **Expand**, or a double-click on its bar, shows the nodes again, laid out as they were. It has no settings, and is moved and resized as any node; moving it moves its nodes along. If a device in it is missing or unplugged, or Signals wait for a match, the title says so, such as "1 missing".
 - **Its pieces:** each wire that passes its edge has one, in on the left and out on the right. One at the left is named after the node it goes to, and the property row if that node takes several: "Move Marker: Position X". A Signal dropped on it takes the old one's place; pulled off, the wire and the piece go. One at the right plugs in wherever the piece on its own node could go. A drawing that is plugged in nowhere has a piece too.
 - **Something let go on the box beside its pieces** opens it, and a line says to drop it where it goes.
 - **An empty place** (*built 2026-12-29, Refactor slice 34c*) in a closed one has a dashed piece at the left, with the same name as before: an input of a Synapse that nothing feeds, which counts as 0 or off and keeps its formula, or a notch without an Engram. A Signal or an Engram dropped on it fills it.
-- **Copying one** (*34c*)**.** A right-click on its title bar, open or closed, has **Duplicate** and **Copy**. Duplicate, or Ctrl+D, puts a copy beside it with the same wires from outside. Copy, or Ctrl+C, takes only what is in it. **Paste**, by a right-click on the empty graph, or Ctrl+V, puts it into this Vizlet or another, closed and plugged in nowhere, with an empty place for each Signal that came from outside. Anything else that was plugged in from outside stays behind, and a line above the graph names it.
+- **Copying one** (*34c*)**.** A right-click on its title bar, open or closed, has **Duplicate**, **Copy** and **Save to Library**. That of a closed one also has **Remove**, last. Duplicate, or Ctrl+D, puts a copy beside it with the same wires from outside. Copy, or Ctrl+C, takes only what is in it. **Paste**, by a right-click on the empty graph, or Ctrl+V, puts it into this Vizlet or another, closed and plugged in nowhere, with an empty place for each Signal that came from outside. Anything else that was plugged in from outside stays behind, and a line above the graph names it.
 - **Saving one** (*built 2026-12-29, Refactor slice 35*)**.** **Save to Library**, in the same menu and in Selected Node, puts a separate copy of what is in it into the [Library](#library-right), to be used in any Vizlet. As with Copy, a line above the graph names what stays behind.

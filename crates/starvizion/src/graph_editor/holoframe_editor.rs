@@ -24,7 +24,7 @@ use super::graph_place::{self, GraphView, Place};
 use super::holoframe_pane::DraggedPlugin;
 use super::remove;
 use super::selection::Click;
-use super::synapse_node::remove_width;
+use super::title_bar::{self, BUTTON_ROW, NAME_ROW};
 use crate::card::{self, CARD, INSET, Renaming};
 use crate::card_pictures::{PictureOf, Shown};
 use crate::graph_view::Tint;
@@ -37,8 +37,6 @@ use crate::vizlet_windows::{HoloFrameState, VizletWindows};
 /// The title bar of the HoloFrame's node (`docs/mockups/StarVizion_Mockup_v2_Graph.html`), dark in every theme as
 /// those of the other nodes are.
 const TITLE_BAR: Color32 = Color32::from_rgb(0x1C, 0x5E, 0x6B);
-/// How high the name on a title bar is.
-const TITLE: f32 = 20.0;
 /// Between the two badges on it.
 const BADGE_GAP: f32 = 4.0;
 /// How wide a line is, and the farthest its ends run straight on.
@@ -298,7 +296,7 @@ impl Viewer<'_, '_> {
     /// The HoloFrame's name, which a double-click has typed anew, and the badges that say what it is.
     fn own_title(&mut self, ui: &mut Ui) {
         let (id, name) = (self.holoframe.id(), &self.holoframe.name);
-        let size = vec2(CARD + INSET + badges_width(ui), TITLE);
+        let size = vec2(CARD + INSET + badges_width(ui), NAME_ROW);
         let (bar, _) = ui.allocate_exact_size(size, Sense::hover());
         let (rect, badges) = bar.split_left_right_at_x(bar.left() + CARD);
         paint_badges(ui, badges.with_min_x(badges.left() + INSET), self.state);
@@ -320,28 +318,25 @@ impl Viewer<'_, '_> {
         }
     }
 
-    /// The name of a Vizlet or a plugin, and the × with the id `cross_id` that asks for `take_out`.
-    fn title_with_cross(
+    /// The name of a Vizlet or a plugin, and under it Remove with the id `remove_id`, which asks for `take_out`.
+    fn title_with_remove(
         &mut self,
         ui: &mut Ui,
         (name, hint): (&str, &str),
-        (cross_id, take_out): (Id, HoloFrameAction),
+        (remove_id, take_out): (Id, HoloFrameAction),
     ) {
-        let (rect, _) = ui.allocate_exact_size(vec2(CARD, TITLE), Sense::hover());
-        let (words, end) = rect.split_left_right_at_x(rect.right() - remove_width(ui));
-        title(ui, words, name, hint);
-        let layout = Layout::right_to_left(Align::Center);
-        let mut ui = ui.new_child(UiBuilder::new().max_rect(end).layout(layout));
-        if remove::button(&mut ui, cross_id).clicked() {
-            self.done.actions.push(take_out);
-        }
+        title_bar::rows(ui, |ui| {
+            let (rect, _) = ui.allocate_exact_size(vec2(CARD, NAME_ROW), Sense::hover());
+            title(ui, rect, name, hint);
+            let button = |ui: &mut Ui| remove::button(ui, remove_id);
+            if title_bar::row(ui, BUTTON_ROW, button).clicked() {
+                self.done.actions.push(take_out);
+            }
+        });
     }
 
-    /// The power button, the button that starts it with StarVizion, Hide or Show, how many Vizlets are in it, and how
-    /// its plugins' states show or hide them.
+    /// How many Vizlets are in it, and how its plugins' states show or hide them.
     fn own_body(&mut self, ui: &mut Ui) {
-        let asked = holoframe_cards::switches(ui, self.holoframe, self.state);
-        self.done.actions.extend(asked);
         ui.weak(match self.holoframe.vizlets().len() {
             0 => "Drag Vizlets here".to_owned(),
             1 => "1 Vizlet".to_owned(),
@@ -461,20 +456,24 @@ impl SnarlViewer<HoloFrameNode> for Viewer<'_, '_> {
     ) {
         let id = self.holoframe.id();
         match &snarl[node] {
-            HoloFrameNode::HoloFrame => self.own_title(ui),
+            HoloFrameNode::HoloFrame => title_bar::rows(ui, |ui| {
+                self.own_title(ui);
+                let asked = holoframe_cards::switches(ui, self.holoframe, self.state);
+                self.done.actions.extend(asked);
+            }),
             HoloFrameNode::Plugin(plugin) => {
                 let known = self.plugins.get(plugin);
                 let name = known.map_or(plugin, |known| &known.description().name);
-                let cross = Id::unique(("holoframe_take_plugin_out", id, plugin));
+                let remove = Id::unique(("holoframe_take_plugin_out", id, plugin));
                 let take_out = HoloFrameAction::TakePluginOut(id, plugin.clone());
                 let hint = "Its states show and hide this HoloFrame's Vizlets";
-                self.title_with_cross(ui, (name, hint), (cross, take_out));
+                self.title_with_remove(ui, (name, hint), (remove, take_out));
             }
             HoloFrameNode::Vizlet(vizlet) => {
                 let name = self.library.vizlet_name(*vizlet).unwrap_or("Unnamed");
-                let cross = Id::unique(("holoframe_take_out", id, *vizlet));
+                let remove = Id::unique(("holoframe_take_out", id, *vizlet));
                 let take_out = HoloFrameAction::TakeOut(id, *vizlet);
-                self.title_with_cross(ui, (name, OPENS), (cross, take_out));
+                self.title_with_remove(ui, (name, OPENS), (remove, take_out));
             }
         }
     }
@@ -582,14 +581,25 @@ mod tests {
     use crate::fonts::SystemFonts;
     use crate::own_window::OwnWindowsLink;
 
+    /// The two ends of a line.
+    type Ends = (Pos2, Pos2);
+
     /// Draws the graph of `holoframe`. Returns the ends of its lines, in graph space.
-    fn draw(
+    fn draw(editor: &mut HoloFrameEditor, holoframe: &HoloFrame, library: &Library) -> Vec<Ends> {
+        draw_at(editor, holoframe, library, 1.0).0
+    }
+
+    /// The same at `text_size`, with the words drawn too and where they are in graph space.
+    fn draw_at(
         editor: &mut HoloFrameEditor,
         holoframe: &HoloFrame,
         library: &Library,
-    ) -> Vec<(Pos2, Pos2)> {
+        text_size: f32,
+    ) -> (Vec<Ends>, Vec<(String, Rect)>) {
         let windows = VizletWindows::new(OwnWindowsLink::default(), SystemFonts::none());
         let context = theme::main_window_context();
+        context.set_zoom_factor(text_size);
+        let mut words = Vec::new();
         let mut lines = Vec::new();
         for _ in 0..3 {
             let input = egui::RawInput {
@@ -602,6 +612,17 @@ mod tests {
             });
             output.textures_delta.clear();
             let to_graph = editor.view.to_screen().inverse();
+            let texts = output
+                .shapes
+                .iter()
+                .filter_map(|clipped| match &clipped.shape {
+                    Shape::Text(text) => {
+                        let at = text.galley.rect.translate(text.pos.to_vec2());
+                        Some((text.galley.text().to_owned(), to_graph * at))
+                    }
+                    _ => None,
+                });
+            words = texts.collect();
             let shapes = output.shapes.into_iter().flat_map(|clipped| {
                 let Shape::Vec(shapes) = clipped.shape else {
                     return Vec::new();
@@ -616,7 +637,35 @@ mod tests {
                 .map(|points| (to_graph * points[0], to_graph * points[3]))
                 .collect();
         }
-        lines
+        (lines, words)
+    }
+
+    #[test]
+    fn the_words_on_every_title_bar_stay_on_it_and_apart_at_every_text_size() {
+        let mut library = Library::default();
+        let mut holoframe = HoloFrame::new("A name that is much too long for the title bar");
+        let mut vizlet = super::super::new_vizlet(&library, WindowPosition::default());
+        vizlet.name = "Another that is much too long".to_owned();
+        holoframe.put_in(vizlet.id());
+        library.insert_vizlet(vizlet);
+        holoframe.put_plugin_in("game", None);
+        for text_size in [0.9, 1.2, 1.5] {
+            let mut editor = HoloFrameEditor::new(None);
+            let (_, words) = draw_at(&mut editor, &holoframe, &library, text_size);
+            assert_eq!(words.iter().filter(|(text, _)| text == "Remove").count(), 2);
+            for frame in editor.frames.values() {
+                let on_it = words.iter().filter(|(_, at)| frame.contains(at.center()));
+                let on_it: Vec<_> = on_it.collect();
+                assert!(on_it.len() >= 2, "{on_it:?}");
+                for (index, (text, at)) in on_it.iter().enumerate() {
+                    assert!(frame.contains_rect(*at), "{text}: {at:?} in {frame:?}");
+                    for (other, over) in &on_it[index + 1..] {
+                        let apart = !at.shrink(1.5).intersects(over.shrink(1.5));
+                        assert!(apart, "{text} and {other}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]

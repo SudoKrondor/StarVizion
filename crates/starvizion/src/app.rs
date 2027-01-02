@@ -2479,8 +2479,8 @@ mod tests {
     }
 
     #[test]
-    fn a_node_taken_off_with_its_cross_comes_back_whole_with_one_undo() {
-        let mut bench = Bench::new("remove-cross");
+    fn a_node_taken_off_with_remove_comes_back_whole_with_one_undo() {
+        let mut bench = Bench::new("remove-button");
         an_engram_through_two_synapses(&mut bench);
         bench.click("Fit all");
         for _ in 0..4 {
@@ -2494,12 +2494,12 @@ mod tests {
         for node in nodes.map(|node| node.id) {
             let source = crate::graph_view::Source::Node(node);
             let of = egui::Id::unique(("remove", id, source));
-            let cross = bench.context.data(|data| data.get_temp::<egui::Id>(of));
-            let cross = bench.context.read_response(cross.expect("it has a ×"));
-            let cross = cross.expect("it is in view");
-            let to_screen = bench.context.layer_transform_to_global(cross.layer_id);
+            let button = bench.context.data(|data| data.get_temp::<egui::Id>(of));
+            let button = bench.context.read_response(button.expect("it has Remove"));
+            let button = button.expect("it is in view");
+            let to_screen = bench.context.layer_transform_to_global(button.layer_id);
 
-            bench.click_at(to_screen.unwrap_or_default() * cross.rect.center());
+            bench.click_at(to_screen.unwrap_or_default() * button.rect.center());
 
             let after = whole(&bench);
             assert!(after.vizlet.graph.node(node).is_none());
@@ -2971,6 +2971,9 @@ mod tests {
         bench.press(Modifiers::NONE, Key::Escape);
         let graph = |bench: &Bench| bench.app.library.vizlet(id).unwrap().graph.clone();
         let engram = Source::Node(graph(&bench).nodes()[0].id);
+        // WHY: with those open, the corner of the node is at the bottom of the graph.
+        bench.click("WHAT IT DRAWS");
+        bench.click("LOOK");
         for source in [engram, Source::Vizlet] {
             for by in [vec2(40.0, 5.0), vec2(-600.0, -600.0)] {
                 let before = graph(&bench);

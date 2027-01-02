@@ -586,13 +586,6 @@ const MARK_HELP: &str = "Unplugged: your own device, not there now. The drawing 
 const MARK_HELP_CLOSED: &str = "Devices in this Cortex that are unplugged or missing, and Signals still to match. \
      Expand it to see which.";
 
-/// The room `mark` needs beside the title.
-pub(super) fn mark_width(ui: &Ui, mark: &str) -> f32 {
-    pieces::elided(ui, &format!("? {mark}"), f32::INFINITY)
-        .size()
-        .x
-}
-
 /// "Made with Warthog. Choose what does each job on Gladiator."
 fn made_with(lines: &[(FormerDevice, OldSignal)], now: &str) -> String {
     let mut before: Vec<&str> = Vec::new();

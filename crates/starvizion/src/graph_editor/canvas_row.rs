@@ -346,7 +346,7 @@ mod tests {
                 let graph = &mut bench.document.vizlet.graph;
                 add_node(graph, new, GraphPosition { x, y }, &mut bench.library).1
             };
-            let synapse = add(NewNode::Synapse, -100.0, -350.0).unwrap();
+            let synapse = add(NewNode::Synapse, -100.0, -385.0).unwrap();
             let engram = add(NewNode::Engram, 2000.0, 2000.0).unwrap();
             let NodeKind::Engram(id) = bench.document.vizlet.graph.node(engram).unwrap().kind
             else {

@@ -24,7 +24,7 @@ use super::graph_place::GraphView;
 use super::room;
 use super::stack::{Front, Stack};
 use super::synapse_at;
-use super::synapse_node::{SMALLEST_PIECE, SynapseUi, button_width, remove_width};
+use super::synapse_node::SynapseUi;
 use super::synapse_preview::Preview;
 use super::synapse_text::SynapseText;
 use super::try_it::TryIt;
@@ -64,7 +64,7 @@ const NODE_WIDTH: f32 = 400.0;
 /// How wide what a row gives now is.
 const LIVE_WIDTH: f32 = 60.0;
 /// What Edit says on hover, on the node's title bar and under the tiles.
-const EDIT_HINT: &str = "Open this Synapse in a tab of its own, beside the Vizlet's";
+pub(super) const EDIT_HINT: &str = "Open this Synapse in a tab of its own, beside the Vizlet's";
 const EDIT_ENGRAM_HINT: &str = "Open this Engram in a tab of its own, beside the Vizlet's";
 
 impl SynapseEditor {
@@ -331,29 +331,6 @@ pub fn editor_id(vizlet: starvizion_model::VizletId, node: NodeId) -> Id {
 
 /// On the graph: the ways into the editor.
 impl Viewer<'_> {
-    /// Edit on the title bar of a Synapse's node `shown`, before its piece (plan 1.4). The bar starts at
-    /// `left`. Returns how much of it Edit takes: nothing on a node too narrow for it, where a
-    /// double-click still opens the editor (ours).
-    pub(super) fn edit_synapse_button(&mut self, ui: &mut Ui, shown: &GraphNode, left: f32) -> f32 {
-        let Some(synapse) = self.synapse_id(shown.source) else {
-            return 0.0;
-        };
-        let start = ui.cursor().min.x;
-        let width = self.node_width(shown).unwrap_or(f32::INFINITY);
-        let cross = if self.has_remove(shown) {
-            remove_width(ui)
-        } else {
-            0.0
-        };
-        if start - left + button_width(ui, "Edit") + cross + SMALLEST_PIECE > width {
-            return 0.0;
-        }
-        if ui.small_button("Edit").on_hover_text(EDIT_HINT).clicked() {
-            self.edits.open_synapse = Some(synapse);
-        }
-        ui.cursor().min.x - start
-    }
-
     /// A double-click on an empty part of a Synapse's node, drawn at `rect` in graph space, under its
     /// title bar, which collapses the node instead (D85).
     pub(super) fn double_click_on_body(
@@ -749,13 +726,13 @@ mod tests {
         let [synapse, engram, _, _] = bench_nodes(&bench);
         let rect = node_rect(&bench.context, &bench.document, Source::Node(synapse));
         // WHY: right of the words "Synapse properties", just under the title bar.
-        let empty = rect.center_top() + vec2(60.0, 44.0);
+        let empty = rect.center_top() + vec2(60.0, 72.0);
         let expected = id_of(&bench, synapse);
         assert_eq!(asked_for(&mut bench, empty), Some(expected));
         assert!(!is_collapsed(&bench, synapse));
 
         let rect = node_rect(&bench.context, &bench.document, Source::Node(engram));
-        let on_engram = rect.center_top() + vec2(20.0, 44.0);
+        let on_engram = rect.center_top() + vec2(20.0, 72.0);
         assert_eq!(asked_for(&mut bench, on_engram), None);
     }
 
@@ -770,7 +747,7 @@ mod tests {
     }
 
     #[test]
-    fn a_synapse_too_narrow_for_edit_leaves_it_out() {
+    fn a_narrow_synapse_keeps_edit() {
         let mut bench = Bench::new();
         let [first, _, _, _] = bench_nodes(&bench);
         plug_engram(&mut bench, first);
@@ -784,7 +761,7 @@ mod tests {
         };
         let wide = edits(&mut bench);
         bench.set_width(first, Some(180.0));
-        assert_eq!(edits(&mut bench), wide - 1);
+        assert_eq!(edits(&mut bench), wide);
     }
 
     /// How wide the pane with the node is after `frames` of the editor of the Synapse at `node`.

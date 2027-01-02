@@ -64,7 +64,7 @@ fn a_plugin_put_in_the_holoframe_editor_hides_its_vizlets_and_the_user_cannot_sh
 }
 
 #[test]
-fn a_plugin_is_dropped_where_it_is_let_go_and_taken_out_with_its_cross_or_delete() {
+fn a_plugin_is_dropped_where_it_is_let_go_and_taken_out_with_remove_or_delete() {
     let (mut bench, [_]) = Bench::with_vizlets("trigger-plugin-node", ["Stick"]);
     let racing = bench.holoframe_of(&["Stick"]);
     bench.open("New HoloFrame");
@@ -75,8 +75,8 @@ fn a_plugin_is_dropped_where_it_is_let_go_and_taken_out_with_its_cross_or_delete
     let title = bench.on_graph("YouTube");
     assert!(title.distance(target) < 100.0, "{title:?}");
 
-    let cross = Id::unique(("holoframe_take_plugin_out", racing, "youtube".to_owned()));
-    bench.click_on_graph(cross);
+    let remove = Id::unique(("holoframe_take_plugin_out", racing, "youtube".to_owned()));
+    bench.click_on_graph(remove);
     assert_eq!(bench.plugins_in(racing), [""; 0]);
     assert!(bench.when(racing).states().is_empty());
     let said = "YouTube is removed from this graph";
