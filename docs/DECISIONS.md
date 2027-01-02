@@ -2409,7 +2409,7 @@ In more detail:
 
 In more detail:
 
-- An empty place is a Synapse's input, or its notch for an Engram, that has no wire. A Signal's counts as 0 or off and keeps its formula, as it always did when a device was taken off the graph. Nothing new is saved, so the database is not upgraded. The wire without a start in the plan's 1.6 is not used.
+- An empty place is a Synapse's input, or its notch for an Engram, that has no wire. A Signal's counts as 0 or off and keeps its formula, as it always did when a device was taken off the graph. *Since 2027-01-01 a device that is removed takes its Signals along ([D124](#d124-the-signals-of-a-device-go-with-its-node)), so such a place comes from a copy, or from a device removed before that.* Nothing new is saved, so the database is not upgraded. The wire without a start in the plan's 1.6 is not used.
 - Its piece on the box is dashed and has the name it would have with a wire. On the Synapse's own node, the grey name takes a Signal too.
 - A device in the Cortex comes along, with what it took the place of, so Match Signals still works in the copy.
 - The copied Cortex is kept in StarVizion, as it was when it was copied (`WholeCortex` in `crates/model/src/cortex.rs`). The system's clipboard gets only the text `StarVizion Cortex: ` and its name.
@@ -4440,3 +4440,17 @@ There were two gaps, both closed in 31d: names that differ only in capitals coun
 **Chosen while building:** a width the user set is kept also where a long name made the node wider before. A Synapse stops at 200 points, where its rows still fit; its title held it wider. Vizlets put in a HoloFrame without a place are 230 points apart, where they were 200. Some nodes of one template stand lower, so the template set is number 15.
 
 **How it is built:** `graph_editor/title_bar.rs` draws both rows of every node of a Vizlet's graph, and gives `holoframe_editor.rs` the heights and Remove.
+
+## D124. The Signals of a device go with its node
+
+*Alan, 2027-01-01.*
+
+- **Removing a device's node takes its Signals off every Synapse they are on,** as × on each would. They used to stay on the rows, without a wire.
+- **It is the same for every way of removing it:** Remove, the menu, Delete and Backspace, several nodes at once, and a closed Cortex with the device in it.
+- **A plugin's triggers go in the same way.**
+- **Signals of other devices stay,** and so do the row and its settings. The formula StarVizion wrote goes with the Signal, or is made again for the next one on the row. WHEN PRESSED loses its effects with its last button, as it does with ×.
+- **A formula the user wrote is never deleted.** One that still reads the Signal turns its ƒ red and is in Problems while the Vizlet is on. Before, it counted the Signal as 0 and nothing said so.
+- **A device that is unplugged, switched off or missing keeps its node, its Signals and its wires** ([D65](#d65-another-device-a-missing-device-an-unplugged-device)).
+- **What an earlier removal left on a graph stays.** It looks the same as the empty places a copied Cortex has on purpose ([D75](#d75-cortexes-folding-part-of-a-graph-away)). × takes it off, and a Signal dropped on its name takes its place.
+
+**Chosen while building:** × on one Signal moves it to another row whose formula reads it. Here it goes from that row too, as its device is gone. A Synapse removed together with the device keeps its rows as they are.

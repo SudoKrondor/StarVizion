@@ -992,6 +992,29 @@ mod tests {
     }
 
     #[test]
+    fn a_device_taken_off_takes_its_buttons_and_the_effects_go_with_the_last_one() {
+        let mut bench = Bench::with_button(&["Circle"]);
+        bench.on(Effect::LightUp).unwrap();
+        bench.edit(|synapse| synapse.slots.set_formula("PositionX", Some("Fire ? 1 : 0")));
+        let first = bench.stick;
+        let device = DeviceIdentity::new(0x231d, 0x0201, None, "b");
+        let other = NodeKind::Device(DeviceNode::new(device, "Pad", 0, 2));
+        bench.stick = add(&mut bench.graph, &bench.library, other);
+        bench.plug(SignalKind::Button, 2, "Pad2").unwrap();
+        assert_eq!(bench.names(), ["Fire", "Pad2"]);
+
+        synapse_rows::unplug_source(&mut bench.graph, &mut bench.library, first);
+        assert_eq!(bench.names(), ["Pad2"]);
+        assert_eq!(bench.wires_from_the_stick(), 1);
+
+        synapse_rows::unplug_source(&mut bench.graph, &mut bench.library, bench.stick);
+        assert!(bench.names().is_empty() && bench.synapse().inputs().is_empty());
+        assert_eq!(bench.formula("OuterGlow"), None);
+        let typed = bench.formula("PositionX");
+        assert_eq!(typed.as_deref(), Some("Fire ? 1 : 0"), "it was typed");
+    }
+
+    #[test]
     fn the_values_of_an_effect_can_be_changed_and_it_stays_on() {
         let mut bench = Bench::with_button(&["Circle"]);
         bench.on(Effect::Brighten).unwrap();

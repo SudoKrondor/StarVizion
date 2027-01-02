@@ -4,7 +4,7 @@
 //! Whether StarVizion looks for new versions (D114) and whether it is counted (D119) are set here too.
 //! It also shows the backups there are, makes one, and shows what is in one to put it back (D78, `backup_page.rs`).
 
-use eframe::egui::{self, Color32, Id, Ui, vec2};
+use eframe::egui::{self, Align, Color32, Id, Layout, Ui, vec2};
 use serde::{Deserialize, Serialize};
 use starvizion_model::{Backup, BackupKind, Rgba};
 
@@ -18,7 +18,8 @@ use crate::updates::Look;
 
 const FILE: &str = "settings.json";
 const WIDTH: f32 = 300.0;
-/// What is left free above and below the dialog in a low window, with its frame and the Close button.
+/// What is left free above and below the dialog in a low window, with its frame and the Close button, but without the
+/// line at the top.
 const AROUND: f32 = 64.0;
 const SIZE_KEYS: &str = "How large everything in StarVizion is. Ctrl and + or - changes it too, and Ctrl and 0 puts it back";
 /// How tall the list of backups is before it scrolls.
@@ -192,7 +193,9 @@ impl SettingsDialog {
                 // WHY: beside the scroll bar, so it covers nothing.
                 let bar = ui.spacing().scroll.floating_allocated_width;
                 ui.set_width(WIDTH + bar);
-                let room = context.content_rect().height() - AROUND;
+                let crossed = title_line(ui, !is_busy);
+                let title = ui.min_rect().height();
+                let room = context.content_rect().height() - AROUND - title;
                 let action = egui::ScrollArea::vertical()
                     .max_height(room)
                     // WHY: the dialog would otherwise grow to this height over several frames.
@@ -215,7 +218,7 @@ impl SettingsDialog {
                     .inner;
                 ui.add_space(8.0);
                 let close = ui.add_enabled(!is_busy, egui::Button::new("Close"));
-                (close.clicked(), action)
+                (crossed || close.clicked(), action)
             });
         let (is_closed, action) = dialog.inner;
         // WHY: while everything is put back a change made meanwhile would be lost, so the window waits.
@@ -263,9 +266,21 @@ impl SettingsDialog {
     }
 }
 
-fn contents(ui: &mut Ui, settings: &mut AppSettings) {
-    ui.heading("Settings");
+/// "Settings" and the × at the end of its line, which does what Close does. Returns whether it was clicked.
+fn title_line(ui: &mut Ui, can_close: bool) -> bool {
+    let line = ui.horizontal(|ui| {
+        ui.heading("Settings");
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let close = ui.add_enabled(can_close, egui::Button::new("×").small());
+            close.on_hover_text("Close").clicked()
+        })
+        .inner
+    });
     ui.add_space(6.0);
+    line.inner
+}
+
+fn contents(ui: &mut Ui, settings: &mut AppSettings) {
     ui.strong("Theme");
     for theme in Theme::ALL {
         let button = egui::Button::new(theme.label())
@@ -483,5 +498,44 @@ mod tests {
         backup.made = None;
         backup.size = 12 * 1024 * 1024 + 512 * 1024;
         assert_eq!(line_of(&backup), "Before the race · yours · 12.5 MB");
+    }
+
+    #[test]
+    fn the_cross_is_grey_while_the_dialog_cannot_be_closed() {
+        for can_close in [true, false] {
+            let context = egui::Context::default();
+            let frame = |events| {
+                let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(300.0, 200.0));
+                let input = egui::RawInput {
+                    screen_rect: Some(screen),
+                    events,
+                    ..egui::RawInput::default()
+                };
+                let (mut crossed, mut at) = (false, None);
+                let mut output = context.run_ui(input, |ui| crossed = title_line(ui, can_close));
+                for clipped in &output.shapes {
+                    if let egui::Shape::Text(text) = &clipped.shape
+                        && text.galley.text() == "×"
+                    {
+                        at = Some(text.visual_bounding_rect().center());
+                    }
+                }
+                output.textures_delta.clear();
+                (crossed, at.expect("it is drawn"))
+            };
+            frame(Vec::new());
+            let (_, at) = frame(Vec::new());
+            frame(vec![egui::Event::PointerMoved(at)]);
+            let clicked = [true, false].map(|pressed| {
+                let button = egui::Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                };
+                frame(vec![button]).0
+            });
+            assert_eq!(clicked, [false, can_close]);
+        }
     }
 }

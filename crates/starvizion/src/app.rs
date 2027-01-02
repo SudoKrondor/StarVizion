@@ -4167,6 +4167,96 @@ mod tests {
         identity
     }
 
+    /// A Vizlet with a Synapse that has axis 1 of the stick just plugged in on a row, under a typed formula and under
+    /// one StarVizion made. Returns the Vizlet and the stick's node.
+    fn a_stick_on_two_rows(bench: &mut Bench) -> (VizletId, NodeId) {
+        use starvizion_model::DeviceNode;
+        let (id, engram) = an_engram_through_two_synapses(bench);
+        let identity = plug_in_a_stick(bench);
+        let library = &mut bench.app.library;
+        let mut drawn = library.engram(engram).unwrap().clone();
+        for field in ["FillAlpha", "Width"] {
+            drawn.set_in_synapse(field, true);
+        }
+        library.insert_engram(drawn.clone());
+        let mut vizlet = library.vizlet(id).unwrap().clone();
+        let graph = &mut vizlet.graph;
+        let is_synapse = |node: &&starvizion_model::Node| matches!(node.kind, NodeKind::Synapse(_));
+        let synapse = graph.nodes().iter().find(is_synapse).unwrap().id;
+        let stick = NodeKind::Device(DeviceNode::new(identity, "Gladiator", 2, 2));
+        let at = GraphPosition { x: 0.0, y: 600.0 };
+        let stick = graph.add_node(stick, at, library).unwrap();
+        let mut plug = |field| {
+            let from = axis_1(stick);
+            synapse_rows::plug_row(graph, library, (synapse, field), from, "Axis1").unwrap()
+        };
+        plug("FillAlpha");
+        let mut changed = plug("Width");
+        let typed = (changed.slots.rows.last().unwrap().input, "40 + 2 * Axis1");
+        let inputs = changed.inputs().iter();
+        let name = inputs.clone().find(|input| input.id() == typed.0).unwrap();
+        let formula = typed.1.replace("Axis1", &name.name);
+        changed.slots.set_formula("Width", Some(&formula));
+        library.insert_synapse(changed.clone());
+        let items = vec![Item::Engram(drawn), Item::Synapse(changed)];
+        bench.app.library_changed(items, By::User);
+        bench.app.vizlet_changed(vizlet, By::User);
+        for _ in 0..4 {
+            bench.frame(Vec::new());
+        }
+        (id, stick)
+    }
+
+    #[test]
+    fn a_device_removed_with_its_signals_comes_back_with_them_in_one_undo() {
+        let mut bench = Bench::new("remove-device");
+        let (id, stick) = a_stick_on_two_rows(&mut bench);
+        let before = bench.app.library.whole_vizlet(id).unwrap();
+        bench.click("Fit all");
+        for _ in 0..4 {
+            bench.frame(Vec::new());
+        }
+        let of = Id::unique(("remove", id, Source::Node(stick)));
+        let button = bench.context.data(|data| data.get_temp::<Id>(of)).unwrap();
+        let button = bench.context.read_response(button).unwrap();
+        let to_screen = bench.context.layer_transform_to_global(button.layer_id);
+        bench.click_at(to_screen.unwrap_or_default() * button.rect.center());
+
+        let after = bench.app.library.whole_vizlet(id).unwrap();
+        assert!(after.vizlet.graph.node(stick).is_none());
+        let synapses = bench.app.library.vizlet(id).unwrap().graph.nodes().iter();
+        for node in synapses {
+            let NodeKind::Synapse(synapse) = node.kind else {
+                continue;
+            };
+            let synapse = bench.app.library.synapse(synapse).unwrap();
+            assert!(synapse.inputs().is_empty() && synapse.slots.rows.is_empty());
+            assert_eq!(synapse.slots.formula("FillAlpha"), None);
+        }
+        bench.undo();
+        assert_eq!(bench.app.library.whole_vizlet(id).unwrap(), before);
+    }
+
+    #[test]
+    fn an_unplugged_controller_keeps_its_node_its_signals_and_its_wires() {
+        use starvizion_input::{DeviceKey, InputEvent};
+        let mut bench = Bench::new("unplugged-keeps");
+        let (id, stick) = a_stick_on_two_rows(&mut bench);
+        let before = bench.app.library.whole_vizlet(id).unwrap();
+        let wires = before.vizlet.graph.wires().iter();
+        assert_eq!(wires.filter(|wire| wire.from.node == stick).count(), 2);
+
+        let unplugged = InputEvent::DeviceRemoved(DeviceKey::new(1));
+        bench.app.signals.apply(unplugged);
+        for _ in 0..4 {
+            bench.frame(Vec::new());
+        }
+        assert_eq!(bench.app.library.whole_vizlet(id).unwrap(), before);
+        bench.restart();
+        bench.until(|app| app.library.vizlet(id).is_some());
+        assert_eq!(bench.app.library.whole_vizlet(id).unwrap(), before);
+    }
+
     /// Drags from `from` to `to`, on screen.
     fn drag_from(bench: &mut Bench, from: Pos2, to: Pos2) {
         bench.frame(vec![Event::PointerMoved(from)]);

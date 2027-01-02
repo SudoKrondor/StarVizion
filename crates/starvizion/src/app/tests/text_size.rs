@@ -167,3 +167,35 @@ fn at_the_largest_size_every_button_of_the_editor_can_be_reached() {
     bench.scroll(plugins, 2000.0);
     assert!(bench.is_in_view("Go live"), "the end of the left pane");
 }
+
+/// The × on the line of "Settings".
+fn cross_of_settings(bench: &Bench) -> Pos2 {
+    let title = bench.place_of("Settings");
+    let on_its_line = |at: Pos2| (at.y - title.y).abs() < 12.0 && at.x > title.x;
+    let mut crosses = bench.texts.iter().filter(|(text, _)| text == "×");
+    let found = crosses.find(|(_, at)| on_its_line(*at) && at.x < title.x + 400.0);
+    found.expect("it is beside the title").1
+}
+
+#[test]
+fn the_cross_of_settings_stays_in_view_when_it_scrolls_and_closes_it() {
+    let mut bench = Bench::new("text-size-cross");
+    bench.window = Some(Rect::from_min_size(pos2(300.0, 100.0), vec2(1400.0, 500.0)));
+    for _ in 0..TextSize::ALL.len() {
+        bench.press(Modifiers::COMMAND, Key::Plus);
+    }
+    assert_eq!(bench.sizes().1, LARGEST);
+    bench.click("⚙");
+    bench.frame(Vec::new());
+    let before = cross_of_settings(&bench);
+    let theme = bench.place_of("Theme");
+    bench.scroll(theme, 2000.0);
+    let now = bench.texts.iter().find(|(text, _)| text == "Theme");
+    assert!(now.is_none_or(|(_, at)| at.y < theme.y - 10.0), "scrolled");
+    assert_eq!(cross_of_settings(&bench), before);
+    assert!(bench.is_in_view("Settings") && bench.is_in_view("Close"));
+    assert!(bench.context.content_rect().contains(before));
+
+    bench.click_at(before);
+    assert!(!bench.has_text("Settings") && !bench.has_text("Back up now"));
+}
