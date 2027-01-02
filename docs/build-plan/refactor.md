@@ -359,10 +359,10 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/effects.rs` | `past_last_line`: what is new in a text whose beginning changed | 50a |
 | `crates/starvizion/src/graph_editor/canvas_row.rs`, `plugins.rs`, `synapse_rows.rs` | Items added by a click, `button_label`, the space before an item | 50a |
 | `crates/starvizion/src/graph_editor.rs` | `name_of_new_shape`: the name of a new Engram follows its shape | 50a |
-| `crates/model/src/holoframe.rs`, `switched_on.rs` | `HoloFrame`: a name and its Vizlets in order; `SwitchedOn`: which Vizlets and HoloFrames are on, who turned each Vizlet on (`TurnedOnBy`), and what goes off with a HoloFrame. `Library` has all HoloFrames | 31a |
+| `crates/model/src/holoframe.rs`, `switched_on.rs` | `HoloFrame`: a name and its Vizlets in order; `SwitchedOn`: which Vizlets and HoloFrames are on, who turned each Vizlet on (`TurnedOnBy`, until D125), and what goes off with a HoloFrame. `Library` has all HoloFrames | 31a |
 | `crates/starvizion/src/holoframe_cards.rs`, `app/holoframes.rs` | `HoloFrameCards`: the HoloFrames column, its cards and chips, and where a `DraggedVizlet` can be dropped; `HoloFrameAction` and what each does, with Undo. Its tests are in `app/tests/holoframes.rs` | 31a |
 | `crates/starvizion/src/graph_editor/holoframe_editor.rs`, `editor_tab.rs` | `HoloFrameEditor`: the tab, its nodes and lines; its left pane is in `holoframe_pane.rs` since 31e; `EditorTab::HoloFrame`, `LeftPane::HoloFrame` | 31b |
-| `crates/model/src/holoframe.rs`, `switched_on.rs` | `HoloFrameNode` and the place of each node; `SwitchedOn::put_into` and `taken_out_of`: a Vizlet taken out stays on | 31b |
+| `crates/model/src/holoframe.rs`, `switched_on.rs` | `HoloFrameNode` and the place of each node; `SwitchedOn::put_into` and `taken_out_of` (until D125): a Vizlet taken out stays on | 31b |
 | `crates/starvizion/src/window_panel.rs` | `member_of`: the list of HoloFrames in the Vizlet Window tab | 31b |
 | `crates/model/src/holoframe.rs`, `library.rs`, `user_library.rs` | `WholeHoloFrame`: a HoloFrame with all its Vizlets, and `copy`; `Library::whole_holoframe`, `add_vizlets_of`; `Saved::HoloFrame`, `SavedSummary::pictured`: whose pictures a card shows | 31c |
 | `crates/model/src/database/upgrades/0042__inside_a_holoframe.sql` | `items.inside` and `name_inside`: the Vizlets that belong to a saved HoloFrame, which go with it | 31c |

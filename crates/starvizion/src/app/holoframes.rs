@@ -1,8 +1,6 @@
 //! The user's HoloFrames: making, changing and deleting them, and turning them on and off (D113). What is on
 //! because of one is worked out by [`starvizion_model::SwitchedOn`].
 
-use std::collections::HashSet;
-
 use starvizion_model::{
     GraphPosition, HoloFrame, HoloFrameId, Library, PluginState, SwitchedOn, VizletId,
 };
@@ -25,18 +23,22 @@ impl StarVizionApp {
             HoloFrameAction::Rename(id, name) => self.edit_holoframe(id, |it| it.name = name),
             HoloFrameAction::Delete(id) => {
                 let before = self.library.holoframe(id).cloned();
-                self.set_holoframe(id, None, &HashSet::new());
+                self.remove_holoframe(id);
                 let gesture = self.gestures.now();
                 self.history.holoframe_changed(before, None, gesture);
             }
             HoloFrameAction::PutIn(id, vizlet, None) => {
-                self.edit_holoframe(id, |holoframe| holoframe.put_in(vizlet));
+                self.put_in_holoframe(id, vizlet, |holoframe| holoframe.put_in(vizlet));
             }
             HoloFrameAction::PutIn(id, vizlet, Some(at)) => {
-                self.edit_holoframe(id, |holoframe| holoframe.put_in_at(vizlet, at));
+                self.put_in_holoframe(id, vizlet, |it| it.put_in_at(vizlet, at));
             }
             HoloFrameAction::TakeOut(id, vizlet) => {
                 self.edit_holoframe(id, |holoframe| holoframe.take_out(vizlet));
+            }
+            HoloFrameAction::Follow(vizlet, follows) => {
+                self.let_follow(vizlet, follows);
+                self.follow_holoframes();
             }
             HoloFrameAction::PutPluginIn(id, plugin, state, at) => {
                 self.put_plugin_in(id, &plugin, state.as_ref(), at);
@@ -86,19 +88,53 @@ impl StarVizionApp {
         self.add_holoframe(holoframe);
     }
 
-    /// Adds a new HoloFrame, off, for the user, and brings its card into view.
+    /// Adds a new HoloFrame, off, for the user, and brings its card into view. The Vizlets in it that follow it
+    /// follow every other they are in too.
     pub(super) fn add_holoframe(&mut self, holoframe: HoloFrame) {
         let id = holoframe.id();
         tracing::info!(name = %holoframe.name, "HoloFrame made");
         self.library_view.holoframes.made(id);
-        self.set_holoframe(id, Some(holoframe.clone()), &HashSet::new());
+        for vizlet in holoframe.followers() {
+            self.let_follow(vizlet, true);
+        }
+        self.set_holoframe(holoframe.clone());
         let gesture = self.gestures.now();
         self.history
             .holoframe_changed(None, Some(holoframe), gesture);
+        self.follow_holoframes();
     }
 
-    /// Changes a HoloFrame for the user.
+    /// Puts a Vizlet into a HoloFrame with `put`. It follows every HoloFrame it is in from then on. One that is in it
+    /// already stays as it is.
+    fn put_in_holoframe(
+        &mut self,
+        id: HoloFrameId,
+        vizlet: VizletId,
+        put: impl FnOnce(&mut HoloFrame),
+    ) {
+        if self.library.holoframe(id).is_some_and(|it| !it.has(vizlet)) {
+            self.change_holoframe(id, put);
+            self.let_follow(vizlet, true);
+            self.follow_holoframes();
+        }
+    }
+
+    /// Lets a Vizlet follow every HoloFrame it is in, or none of them (D125).
+    fn let_follow(&mut self, vizlet: VizletId, follows: bool) {
+        let with_it = self.library.holoframes_with(vizlet);
+        for id in with_it.iter().map(|it| it.id()).collect::<Vec<_>>() {
+            self.change_holoframe(id, |holoframe| holoframe.set_follows(vizlet, follows));
+        }
+    }
+
+    /// Changes a HoloFrame for the user, and has the Vizlets that follow it be as it is.
     fn edit_holoframe(&mut self, id: HoloFrameId, edit: impl FnOnce(&mut HoloFrame)) {
+        self.change_holoframe(id, edit);
+        self.follow_holoframes();
+    }
+
+    /// Changes a HoloFrame for the user. [`Self::follow_holoframes`] is to come after it.
+    fn change_holoframe(&mut self, id: HoloFrameId, edit: impl FnOnce(&mut HoloFrame)) {
         let Some(before) = self.library.holoframe(id).cloned() else {
             return;
         };
@@ -107,7 +143,7 @@ impl StarVizionApp {
         if after == before {
             return;
         }
-        self.set_holoframe(id, Some(after.clone()), &HashSet::new());
+        self.set_holoframe(after.clone());
         let gesture = self.gestures.now();
         self.history
             .holoframe_changed(Some(before), Some(after), gesture);
@@ -116,11 +152,11 @@ impl StarVizionApp {
     /// Takes a Vizlet that is being deleted out of every HoloFrame. `can_undo` is false for one that Undo cannot
     /// bring back.
     pub(super) fn leave_holoframes(&mut self, vizlet: VizletId, can_undo: bool) {
-        let with_it = self.library.holoframes().filter(|it| it.has(vizlet));
-        for before in with_it.cloned().collect::<Vec<_>>() {
+        let with_it = self.library.holoframes_with(vizlet);
+        for before in with_it.into_iter().cloned().collect::<Vec<_>>() {
             let mut after = before.clone();
             after.take_out(vizlet);
-            self.set_holoframe(before.id(), Some(after.clone()), &HashSet::new());
+            self.set_holoframe(after.clone());
             if can_undo {
                 let gesture = self.gestures.now();
                 self.history
@@ -130,76 +166,57 @@ impl StarVizionApp {
     }
 
     /// Puts a HoloFrame as Undo or Redo makes it, `None` for one that is to go. One that was deleted comes back
-    /// off. `brought_back` are the Vizlets that just came back, on or off as they were.
-    pub(super) fn put_back_holoframe(
-        &mut self,
-        id: HoloFrameId,
-        holoframe: Option<HoloFrame>,
-        brought_back: &HashSet<VizletId>,
-    ) {
-        let holoframe = holoframe.map(|mut holoframe| {
-            // WHY: a Vizlet that could not be read is deleted for good, and is still in the older steps.
-            holoframe.keep_only(|vizlet| self.library.has_vizlet(vizlet));
-            holoframe
-        });
-        self.set_holoframe(id, holoframe, brought_back);
-    }
-
-    /// Puts `now` in place of the HoloFrame as it was, and saves it. While it is on, a Vizlet new in it goes on,
-    /// but for those in `as_they_are`, and one no longer in it stays on.
-    fn set_holoframe(
-        &mut self,
-        id: HoloFrameId,
-        now: Option<HoloFrame>,
-        as_they_are: &HashSet<VizletId>,
-    ) {
-        let before = self.library.holoframe(id).cloned();
-        let was_in = |vizlet| before.as_ref().is_some_and(|before| before.has(vizlet));
-        let Some(now) = now else {
-            self.library.remove_holoframe(id);
-            self.graph_editor.close_holoframe(id);
-            self.switch_holoframe(id, false);
-            if let Ok(autosave) = &self.autosave {
-                autosave.delete(id);
-            }
+    /// off. [`Self::follow_holoframes`] is to come after it.
+    pub(super) fn put_back_holoframe(&mut self, id: HoloFrameId, holoframe: Option<HoloFrame>) {
+        let Some(mut holoframe) = holoframe else {
+            self.remove_holoframe(id);
             return;
         };
+        // WHY: a Vizlet that could not be read is deleted for good, and is still in the older steps.
+        holoframe.keep_only(|vizlet| self.library.has_vizlet(vizlet));
+        self.set_holoframe(holoframe);
+    }
+
+    /// Puts `now` in place of the HoloFrame as it was, and saves it.
+    fn set_holoframe(&mut self, now: HoloFrame) {
         self.library.insert_holoframe(now.clone());
-        if self.windows.on().has_holoframe(id) {
-            let is_new = |vizlet: &VizletId| !was_in(*vizlet) && !as_they_are.contains(vizlet);
-            let gone = before.iter().flat_map(HoloFrame::vizlets);
-            let gone = gone.filter(|&vizlet| !now.has(vizlet));
-            let library = &self.library;
-            self.windows.change_on(|on| {
-                now.vizlets()
-                    .filter(is_new)
-                    .for_each(|vizlet| on.put_into(vizlet, id));
-                gone.for_each(|vizlet| on.taken_out_of(vizlet, id, library));
-            });
-        }
         if let Ok(autosave) = &self.autosave {
             autosave.holoframe_changed(now);
         }
     }
 
-    /// Turns a HoloFrame on with all its Vizlets, or off with those that nothing else keeps on.
+    /// Takes a HoloFrame away. One that is on goes off first, with the Vizlets that follow it and no other that is on.
+    fn remove_holoframe(&mut self, id: HoloFrameId) {
+        // WHY: before it is gone, when it is no longer known which Vizlets followed it.
+        if self.windows.on().has_holoframe(id) {
+            self.switch_holoframe(id, false);
+        }
+        self.library.remove_holoframe(id);
+        self.graph_editor.close_holoframe(id);
+        if let Ok(autosave) = &self.autosave {
+            autosave.delete(id);
+        }
+    }
+
+    /// Turns a HoloFrame on or off, with the Vizlets that follow it. One of them that follows another that is on
+    /// stays on.
     pub(super) fn switch_holoframe(&mut self, id: HoloFrameId, on: bool) {
         match self.library.holoframe(id) {
             Some(holoframe) if on => self
                 .windows
                 .change_on(|now_on| now_on.turn_holoframe_on(holoframe)),
-            _ => {
-                self.turn_off(|now_on, library| now_on.turn_holoframe_off(id, library));
-            }
+            _ => self.change_what_is_on(|now_on, library| now_on.turn_holoframe_off(id, library)),
         }
     }
 
-    pub(super) fn turn_off_what_nothing_keeps_on(&mut self) {
-        self.turn_off(SwitchedOn::turn_off_what_nothing_keeps_on);
+    /// Turns every Vizlet that follows its HoloFrames on or off, as they are (D125).
+    pub(super) fn follow_holoframes(&mut self) {
+        self.change_what_is_on(SwitchedOn::follow);
     }
 
-    /// Lets `change` turn Vizlets off. What they drew last stays on their cards, as when the user turns one off.
-    fn turn_off(&mut self, change: impl FnOnce(&mut SwitchedOn, &Library)) {
+    /// Lets `change` turn Vizlets on and off. What one that goes off drew last stays on its card, as when the user
+    /// turns it off.
+    fn change_what_is_on(&mut self, change: impl FnOnce(&mut SwitchedOn, &Library)) {
         let before = self.windows.switched_on().to_vec();
         let library = &self.library;
         self.windows.change_on(|on| change(on, library));

@@ -162,9 +162,16 @@ impl StarVizionApp {
         holoframe
     }
 
-    /// Adds one of the user's HoloFrames out of a backup, off. The Vizlets the user still has go into it as they are
-    /// now, and only the others come back. Returns what is said of it.
+    /// Adds one of the user's HoloFrames out of a backup, off. The Vizlets the user still has go into it as when they
+    /// are put in by hand, so they follow it, and only the others come back. Returns what is said of it.
     pub(super) fn holoframe_from_backup(&mut self, taken: TakenHoloFrame) -> String {
+        let mut holoframe = self.library.holoframe_as_new(taken.holoframe);
+        let vizlets: Vec<_> = holoframe.vizlets().collect();
+        for vizlet in vizlets {
+            if self.library.has_vizlet(vizlet) {
+                holoframe.set_follows(vizlet, true);
+            }
+        }
         let (mut back, mut problems) = (0, Vec::new());
         for item in taken.vizlets {
             // WHY: Undo may have brought it back since it was asked for.
@@ -176,7 +183,6 @@ impl StarVizionApp {
                 back += 1;
             }
         }
-        let mut holoframe = self.library.holoframe_as_new(taken.holoframe);
         // WHY: one that was there when it was asked for may be deleted by now.
         holoframe.keep_only(|vizlet| self.library.has_vizlet(vizlet));
         let name = holoframe.name.clone();

@@ -16,7 +16,7 @@ pub struct HoloFrame {
     pub name: String,
     /// Its show/hide trigger. Its states are those of the plugins in it.
     pub show_when: ShowWhen,
-    /// StarVizion turns it on whenever it starts (D120). The Vizlets in it have a setting of their own for that.
+    /// StarVizion turns it on whenever it starts (D120). The setting of a Vizlet that follows it does not count then.
     pub open_at_start: bool,
     /// Where its own node is in the HoloFrame Editor.
     place: GraphPosition,
@@ -30,6 +30,8 @@ pub struct HoloFrame {
 #[derive(Debug, Clone, PartialEq)]
 struct Member {
     vizlet: VizletId,
+    /// It is on while this HoloFrame is, and not by its own buttons (D125). The same in every HoloFrame it is in.
+    follows: bool,
     /// Where its node is in the HoloFrame Editor.
     place: GraphPosition,
 }
@@ -92,8 +94,22 @@ impl HoloFrame {
         self.vizlets().any(|other| other == vizlet)
     }
 
-    /// Puts a Vizlet in, after the others, with its node in the next free place. One that is in it already stays
-    /// where it is.
+    /// The Vizlets in it that follow it, in the order they were put in: what it turns on and off, and hides (D125).
+    pub fn followers(&self) -> impl Iterator<Item = VizletId> + '_ {
+        let followers = self.members.iter().filter(|member| member.follows);
+        followers.map(|member| member.vizlet)
+    }
+
+    /// Lets a Vizlet in it follow it, or not.
+    pub fn set_follows(&mut self, vizlet: VizletId, follows: bool) {
+        let mut members = self.members.iter_mut();
+        if let Some(member) = members.find(|member| member.vizlet == vizlet) {
+            member.follows = follows;
+        }
+    }
+
+    /// Puts a Vizlet in, after the others, following it and with its node in the next free place. One that is in it
+    /// already stays as it is.
     pub fn put_in(&mut self, vizlet: VizletId) {
         self.put_in_at(vizlet, self.next_place());
     }
@@ -111,10 +127,15 @@ impl HoloFrame {
         }
     }
 
-    /// Puts a Vizlet in, after the others, with its node at `place`. One that is in it already stays where it is.
+    /// Puts a Vizlet in, after the others, following it and with its node at `place`. One that is in it already stays
+    /// as it is.
     pub fn put_in_at(&mut self, vizlet: VizletId, place: GraphPosition) {
         if !self.has(vizlet) {
-            self.members.push(Member { vizlet, place });
+            self.members.push(Member {
+                vizlet,
+                follows: true,
+                place,
+            });
         }
     }
 
@@ -183,8 +204,8 @@ impl HoloFrame {
 
 impl WholeHoloFrame {
     /// A separate one called `name` that is otherwise the same: it, its Vizlets and all their parts have ids of their
-    /// own. The Vizlets keep their names. It does not start with StarVizion, whatever this one does: the user says so
-    /// for each.
+    /// own. The Vizlets keep their names, and follow it if they follow this one. It does not start with StarVizion,
+    /// whatever this one does: the user says so for each.
     pub fn copy(&self, name: &str) -> WholeHoloFrame {
         let mut copy = self.clone();
         copy.holoframe.id = HoloFrameId::generate();

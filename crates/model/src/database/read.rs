@@ -24,8 +24,8 @@ use crate::{
     PluginNode, PluginState, Point, Port, Rgba, RowInput, Saved, SavedCortex, SavedKind,
     SavedPlugin, SavedSummary, Setting, SettingValue, Shape, ShowKind, ShowWhen, SignalKind,
     SignalNaming, Size, SizeLock, Slots, SoundFile, SwitchedOn, Synapse, SynapseId,
-    TemplateSummary, Text, Transition, TurnedOnBy, ValueInput, Vizlet, VizletId, VizletSummary,
-    WholeCortex, WholeHoloFrame, WholeVizlet, WindowPosition, WindowSettings, WindowSize, Wire,
+    TemplateSummary, Text, Transition, ValueInput, Vizlet, VizletId, VizletSummary, WholeCortex,
+    WholeHoloFrame, WholeVizlet, WindowPosition, WindowSettings, WindowSize, Wire,
 };
 
 pub(super) fn summaries(connection: &Connection) -> Result<Vec<VizletSummary>, RowError> {
@@ -71,29 +71,23 @@ pub(super) fn holoframe(connection: &Connection, id: HoloFrameId) -> Result<Holo
     for (plugin, place) in plugins {
         holoframe.put_plugin_in(&plugin, Some(place));
     }
-    let query = "SELECT vizlet, x, y FROM holoframe_vizlets WHERE item_id = ?1 ORDER BY position";
+    let query =
+        "SELECT vizlet, follows, x, y FROM holoframe_vizlets WHERE item_id = ?1 ORDER BY position";
     let vizlets = list(connection, query, [item], |row| {
-        Ok((VizletId(uuid(row, 0)?), position(row, 1)?))
+        Ok((VizletId(uuid(row, 0)?), row.get(1)?, position(row, 2)?))
     })?;
-    for (vizlet, place) in vizlets {
+    for (vizlet, follows, place) in vizlets {
         holoframe.put_in_at(vizlet, place);
+        holoframe.set_follows(vizlet, follows);
     }
     Ok(holoframe)
 }
 
 pub(super) fn switched_on(connection: &Connection) -> Result<SwitchedOn, RowError> {
     let mut on = SwitchedOn::default();
-    let query = "SELECT item_id, by_user FROM shown_vizlets ORDER BY position";
-    let vizlets = list(connection, query, [], |row| {
-        let by = if row.get(1)? {
-            TurnedOnBy::User
-        } else {
-            TurnedOnBy::HoloFrame
-        };
-        Ok((VizletId(uuid(row, 0)?), by))
-    })?;
-    for (vizlet, by) in vizlets {
-        on.turn_on(vizlet, by);
+    let query = "SELECT item_id FROM shown_vizlets ORDER BY position";
+    for id in list(connection, query, [], |row| uuid(row, 0))? {
+        on.turn_on(VizletId(id));
     }
     let query = "SELECT item_id FROM holoframes WHERE is_on = 1";
     for id in list(connection, query, [], |row| uuid(row, 0))? {

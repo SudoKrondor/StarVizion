@@ -1615,6 +1615,30 @@ pub fn paint_round_switch(
     }
 }
 
+/// As [`paint_round_switch`], for one that cannot be used (D125): flat, a dimmed green disc with a dark sign while it
+/// is on, and an empty ring with a light sign while it is off.
+///
+/// WHY: the two dimmed colours alone are too close for those who cannot tell green from white.
+pub fn paint_round_grayed(
+    painter: &Painter,
+    rect: Rect,
+    is_on: bool,
+    paint: impl FnOnce(&Painter, Rect, Color32),
+) {
+    const DIMMED: f32 = 0.6;
+    let (centre, radius) = (rect.center(), ROUND / 2.0 - 1.5);
+    let ink = if is_on {
+        painter.circle_filled(centre, radius, POSTER.on.gamma_multiply(DIMMED));
+        INK
+    } else {
+        let light = FACE.gamma_multiply(DIMMED);
+        painter.circle_stroke(centre, radius - 0.75, Stroke::new(1.5, light));
+        light
+    };
+    let icon = Rect::from_center_size(centre, vec2(radius * 1.3, radius * 1.3));
+    paint(painter, icon, ink);
+}
+
 fn paint_round_in(
     ui: &Ui,
     rect: Rect,

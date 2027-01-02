@@ -119,7 +119,7 @@ pub use signal::{Signal, SignalKind};
 pub use size_lock::{Size, SizeLock};
 pub use sound_file::{NotAFileName, SoundFile};
 pub use sound_folder::{add_sound, remove_unused_sounds};
-pub use switched_on::{SwitchedOn, TurnedOnBy};
+pub use switched_on::SwitchedOn;
 pub use synapse::{
     Copies, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_DIRECTION, FIELD_END_CAPS,
     FIELD_FILL, FIELD_FILL_ALPHA, FIELD_GRID_SIZE, FIELD_GRID_STYLE, FIELD_LINES_ALIGN,

@@ -14,11 +14,11 @@ A **HoloFrame** is a named group of Vizlets that are turned on and off, and show
 
 **What it holds:** which Vizlets and plugins are in it, where their nodes are in its editor, and its show/hide trigger. The Vizlets stay on their own: a HoloFrame does not control their position, size, kind of window or anything else in them. Each remembers its own position.
 
-**On and off:** the user starts a HoloFrame much as a Vizlet. That turns on every Vizlet in it, whatever each one's own settings say. Turning the HoloFrame off turns the Vizlets it started OFF, not hidden. One that was on before stays on, and one that is in another HoloFrame that is on stays on until the last of them is off.
+**On and off:** the user starts a HoloFrame much as a Vizlet. That turns on every Vizlet that follows it, whatever each one's own settings say. Turning the HoloFrame off turns all of them OFF, not hidden, however they were turned on. One that is in another HoloFrame that is on stays on until the last of them is off.
 
-- A Vizlet can be turned off by hand while its HoloFrame is on. Turned on by hand again, it is the user's, and stays on when the HoloFrame goes off.
-- A Vizlet put into a HoloFrame that is on goes on at once. One taken out stays on, as if the user had turned it on, so that OBS does not lose its window.
-- HoloFrames that were on when StarVizion closed are on at the next start. One set to start with StarVizion is on at every start, also if it was off ([D120](DECISIONS.md#d120-a-power-button-turns-on-and-off-and-play-means-start-with-starvizion)).
+- **Follow HoloFrame** is a switch of each Vizlet in a HoloFrame ([D125](DECISIONS.md#d125-a-vizlet-follows-its-holoframes-or-its-own-buttons)), on from when it is put in. While it is on, the Vizlet's own power and play cannot be used. Turned off, those work, and the HoloFrame neither turns the Vizlet on or off nor hides it, though it stays in the HoloFrame. A Vizlet in several HoloFrames follows all of them or none.
+- A Vizlet put into a HoloFrame that is on goes on at once. Put into one that is off, it goes off, unless another that is on has it. One taken out of its last HoloFrame stays as it is, so that OBS does not lose its window.
+- HoloFrames that were on when StarVizion closed are on at the next start. One set to start with StarVizion is on at every start, also if it was off ([D120](DECISIONS.md#d120-a-power-button-turns-on-and-off-and-play-means-start-with-starvizion)). The own start setting of a Vizlet counts only while it does not follow a HoloFrame.
 
 **Shown and hidden:** while a HoloFrame is on, its **Hide** button hides its Vizlets, and **Show** shows them again. That is not saved: turned on, also after a restart, it is shown. A state from a plugin can hide its Vizlets and show them again too, for example hide them while the user is on the star map. One the user hid stays hidden until they click Show, whatever the state is. While a state hides it, Show is grey. How a Vizlet does that is its own affair: see [Showing and hiding](ui-layout.md#showing-and-hiding-never-closes-a-window). The HoloFrame only sets the state. Without a signal its Vizlets are shown **(ours)**.
 
@@ -26,7 +26,7 @@ A **HoloFrame** is a named group of Vizlets that are turned on and off, and show
 
 **Event triggers are something else.** A raid or a Super Chat plays an animation once, set on the Synapses inside a Vizlet. A HoloFrame never touches those. What comes while the Vizlet is hidden plays unseen and unheard, and is not played again.
 
-**A Vizlet in several HoloFrames** stays shown until all of them signal it to hide. While one says "show", it is shown. A HoloFrame without a trigger says "show" unless the user hides it, and one that is off has no say. If the Vizlet has a show/hide trigger of its own, that has to say "show" too.
+**A Vizlet in several HoloFrames** that it follows stays shown until all of them signal it to hide. While one says "show", it is shown. A HoloFrame without a trigger says "show" unless the user hides it, and one that is off has no say. If the Vizlet has a show/hide trigger of its own, that has to say "show" too.
 
 **The HoloFrame Editor:** a HoloFrame has an editor of its own, similar to the Vizlet Editor. The only things in it are its Vizlets and the plugins that have a lasting state. That is where its trigger is set ([UI Layout](ui-layout.md#the-holoframe-editor)).
 
@@ -34,7 +34,7 @@ A **HoloFrame** is a named group of Vizlets that are turned on and off, and show
 
 **Deleting a Vizlet** that is in a HoloFrame gives a warning. If the user agrees, it is deleted from its HoloFrames and from StarVizion. One Undo brings back both.
 
-**Deleting a HoloFrame** asks first and deletes only the group. Its Vizlets stay. One that is on is turned off first, and Undo brings it back off.
+**Deleting a HoloFrame** asks first and deletes only the group. Its Vizlets stay. One that is on is turned off first, which closes the windows of the Vizlets that follow it and no other that is on. Undo brings it back off, and each Vizlet follows it or not as before.
 
 **Storage:** in [the database](#the-database-05), not in files.
 

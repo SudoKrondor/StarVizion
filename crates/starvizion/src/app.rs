@@ -29,8 +29,8 @@ use egui_winit::winit::window::Window;
 use starvizion_input::InputThread;
 use starvizion_model::{
     Autosave, Database, DatabaseError, DeviceIdentity, HoloFrame, HoloFrameId, Item, ItemId,
-    Library, Loaded, SaveStatus, TurnedOnBy, UserLibrary, Vizlet, VizletId, WholeVizlet,
-    WindowPosition, WindowSettings,
+    Library, Loaded, SaveStatus, UserLibrary, Vizlet, VizletId, WholeVizlet, WindowPosition,
+    WindowSettings,
 };
 use tracing::Level;
 
@@ -119,8 +119,8 @@ pub struct StarVizionApp {
     gestures: Gestures,
     /// The revision of the names the history has.
     names_in_history: u64,
-    /// The deleted Vizlets that were on, and who had turned them on: one brought back is on again.
-    on_when_deleted: HashMap<VizletId, TurnedOnBy>,
+    /// The deleted Vizlets that were on: one brought back is on again, unless it follows HoloFrames that are off.
+    on_when_deleted: HashSet<VizletId>,
     /// What could not be read of the Vizlets in use.
     load_problems: HashMap<VizletId, Vec<Problem>>,
     name_problems: Vec<Problem>,
@@ -288,7 +288,7 @@ impl StarVizionApp {
             history: History::default(),
             gestures: Gestures::default(),
             names_in_history: 0,
-            on_when_deleted: HashMap::new(),
+            on_when_deleted: HashSet::new(),
             load_problems: HashMap::new(),
             name_problems: Vec::new(),
             graph_editor: GraphEditor::default(),
@@ -667,10 +667,10 @@ impl StarVizionApp {
     /// Takes a Vizlet away: its window closes, its tab closes, and it goes from the database with
     /// everything in it.
     fn remove_vizlet(&mut self, id: VizletId) {
-        if let Some(by) = self.windows.on().turned_on_by(id) {
-            self.on_when_deleted.insert(id, by);
+        if self.windows.is_on(id) {
+            self.on_when_deleted.insert(id);
         }
-        self.switch(id, false);
+        self.switch_window(id, false);
         let autosave = self.autosave.as_ref().ok();
         self.card_pictures.deleted(id, autosave);
         self.graph_editor.close(id);
@@ -699,11 +699,7 @@ impl StarVizionApp {
         for (id, saved) in restored.saved {
             self.put_back_saved(id, saved);
         }
-        let mut brought_back = HashSet::new();
         for (id, vizlet) in restored.vizlets {
-            if !self.library.has_vizlet(id) {
-                brought_back.insert(id);
-            }
             match vizlet {
                 Some(vizlet) => self.put_back(vizlet),
                 None => self.remove_vizlet(id),
@@ -711,10 +707,9 @@ impl StarVizionApp {
         }
         // WHY: after the Vizlets, so one brought back is there to be in them.
         for (id, holoframe) in restored.holoframes {
-            self.put_back_holoframe(id, holoframe, &brought_back);
+            self.put_back_holoframe(id, holoframe);
         }
-        // WHY: the HoloFrame that had turned on a Vizlet now brought back may be off by now.
-        self.turn_off_what_nothing_keeps_on();
+        self.follow_holoframes();
     }
 
     /// Puts a Vizlet back as it was, or brings back a deleted one: on, if it was on. Its tab comes
@@ -734,8 +729,8 @@ impl StarVizionApp {
         if was_deleted {
             self.card_pictures.restored(id, self.autosave.as_ref().ok());
             self.library_view.select(id);
-            if let Some(by) = self.on_when_deleted.remove(&id) {
-                self.windows.change_on(|on| on.turn_on(id, by));
+            if self.on_when_deleted.remove(&id) {
+                self.windows.switch(id, true);
             }
         }
     }
@@ -818,8 +813,16 @@ impl StarVizionApp {
         }
     }
 
-    /// Switches a Vizlet's window on or off. What it drew last stays on its card.
+    /// Switches a Vizlet's window on or off for the user. One that follows its HoloFrames stays as they are (D125).
     fn switch(&mut self, id: VizletId, on: bool) {
+        // WHY: here and not only on the buttons, as Alt+F4 in its window comes here too.
+        if !self.library.follows_holoframes(id) {
+            self.switch_window(id, on);
+        }
+    }
+
+    /// Switches a Vizlet's window on or off. What it drew last stays on its card.
+    fn switch_window(&mut self, id: VizletId, on: bool) {
         if !on {
             // WHY: before it is off, when the runtime drops what it draws.
             self.take_picture(id);
@@ -1537,6 +1540,7 @@ impl eframe::App for StarVizionApp {
         } else {
             let now = Now {
                 library: &self.library,
+                on: self.windows.on(),
                 user_library: &self.user_library,
                 can_save: self.autosave.is_ok(),
                 has_something: self.has_something_of_the_users(),

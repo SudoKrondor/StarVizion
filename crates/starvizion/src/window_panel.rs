@@ -11,6 +11,7 @@ use starvizion_model::{
 };
 
 use crate::colour_picker::{self, Alpha};
+use crate::follow::Follow;
 use crate::graph_editor::committed_text;
 use crate::holoframe_cards::HoloFrameAction;
 use crate::number_box::{self, Numbers};
@@ -37,7 +38,7 @@ pub struct WindowEdits {
     pub tags: Option<Vec<String>>,
     pub window: Option<WindowSettings>,
     pub show_when: Option<ShowWhen>,
-    /// It was put into a HoloFrame, or taken out of one.
+    /// It was put into a HoloFrame, or taken out of one, or is to follow those it is in or not.
     pub holoframe: Option<HoloFrameAction>,
     /// Hide the Vizlet and show it again.
     pub try_transition: bool,
@@ -59,7 +60,10 @@ pub fn show(
             ui.separator();
             size_and_position(ui, vizlet.id(), &mut window);
             ui.separator();
-            behaviour(ui, &mut window);
+            let follow = Follow::of(library, vizlet.id());
+            if let Some(follows) = behaviour(ui, &mut window, &follow) {
+                edits.holoframe = Some(HoloFrameAction::Follow(vizlet.id(), follows));
+            }
             ui.separator();
             let mut when = vizlet.show_when.clone();
             when_to_show(ui, &mut when, plugins);
@@ -207,7 +211,25 @@ fn size_and_position(ui: &mut Ui, id: VizletId, window: &mut WindowSettings) {
         });
 }
 
-fn behaviour(ui: &mut Ui, window: &mut WindowSettings) {
+/// Whether the window follows the Vizlet's HoloFrames and opens by itself, and under a line how it behaves. Returns
+/// whether it is to follow them, if that was clicked.
+fn behaviour(ui: &mut Ui, window: &mut WindowSettings, follow: &Follow) -> Option<bool> {
+    let mut follows = follow.is_on();
+    let checkbox = egui::Checkbox::new(&mut follows, "Follow HoloFrame");
+    let is_clicked = ui
+        .add_enabled(follow.can_change(), checkbox)
+        .on_hover_text(follow.meaning())
+        .on_disabled_hover_text(follow.meaning())
+        .clicked();
+    let open_at_start = "Open when StarVizion starts";
+    if follow.is_on() {
+        let mut opens = follow.opens_at_start();
+        ui.add_enabled(false, egui::Checkbox::new(&mut opens, open_at_start))
+            .on_disabled_hover_text(follow.start_hint());
+    } else {
+        ui.checkbox(&mut window.open_at_start, open_at_start);
+    }
+    ui.separator();
     ui.checkbox(&mut window.always_on_top, "Always on top");
     ui.checkbox(&mut window.click_through, "Click-through")
         .on_hover_text(
@@ -216,16 +238,16 @@ fn behaviour(ui: &mut Ui, window: &mut WindowSettings) {
         );
     ui.checkbox(&mut window.locked, "Locked")
         .on_hover_text("The window cannot be dragged.");
-    ui.checkbox(&mut window.open_at_start, "Open when StarVizion starts");
     ui.checkbox(&mut window.outline, "Show outline")
         .on_hover_text(OUTLINE_HELP);
+    is_clicked.then_some(follows)
 }
 
 /// The Vizlet's own show/hide trigger.
 fn when_to_show(ui: &mut Ui, when: &mut ShowWhen, plugins: Plugins<'_>) {
     ui.label("When to show").on_hover_text(
         "A state from a plugin can hide this Vizlet while it is on, and show it again. Hidden, its window stays, so \
-         OBS and Desktop+ keep it. If it is in HoloFrames that are on, one of them has to show it too.",
+         OBS and Desktop+ keep it. If it follows HoloFrames that are on, one of them has to show it too.",
     );
     let kinds = [ShowKind::Always, ShowKind::ShowWhile, ShowKind::HideWhile];
     show_when_rows::kinds(ui, &mut when.kind, &kinds);

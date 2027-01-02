@@ -71,7 +71,7 @@ fn a_vizlet_in_two_running_holoframes_is_hidden_when_both_hide_it() {
     bench.take_out(racing, stick);
     bench.frame(Vec::new());
     assert_eq!(bench.members(racing), [chat]);
-    assert_eq!(bench.on(), [chat, stick]);
+    assert_eq!(bench.on(), [chat], "Stick follows Flight, which is off");
     assert!(!bench.is_hidden(stick));
 }
 

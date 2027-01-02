@@ -19,8 +19,8 @@ use starvizion_model::{
     OutlineAlign, OutlineStyle, PRESETS, Part, PartCounts, PinId, PluginNode, PluginState, Port,
     Preset, Rgba, RowInput, Saved, SavedCortex, SavedKind, SavedPlugin, Section, ShowKind,
     ShowWhen, SignalKind, SignalNaming, Size, Slots, SoundFile, StopAt, SwitchedOn, Synapse,
-    Template, Transition, TransitionKind, TurnedOnBy, Units, ValueType, VizletId, WholeHoloFrame,
-    WholeVizlet, list_options,
+    Template, Transition, TransitionKind, Units, ValueType, VizletId, WholeHoloFrame, WholeVizlet,
+    list_options,
 };
 
 /// Saved only when the Autosave stops.
@@ -50,9 +50,9 @@ fn read(path: &Path, vizlet: &WholeVizlet) -> WholeVizlet {
     read.vizlet
 }
 
-fn on_by_the_user(vizlet: VizletId) -> SwitchedOn {
+fn with_on(vizlet: VizletId) -> SwitchedOn {
     let mut on = SwitchedOn::default();
-    on.turn_on(vizlet, TurnedOnBy::User);
+    on.turn_on(vizlet);
     on
 }
 
@@ -449,7 +449,7 @@ fn a_deleted_vizlet_stays_deleted_and_leaves_no_part_behind() {
     change(&folder.database(), |autosave| {
         autosave.vizlet_changed(whole.clone());
         autosave.holoframe_changed(racing.clone());
-        autosave.switched_on_changed(on_by_the_user(id));
+        autosave.switched_on_changed(with_on(id));
         autosave.picture_changed(id, vec![1]);
     });
     let filled = rows_of_vizlets(&folder.database());
@@ -493,7 +493,7 @@ fn holoframes_read_back_with_their_vizlets_in_order_and_what_is_on() {
         racing.show_when.set(&state, true);
     }
     let flight = HoloFrame::new("Flight");
-    let mut on = on_by_the_user(second);
+    let mut on = with_on(second);
     on.turn_holoframe_on(&racing);
     change(path, |autosave| {
         autosave.holoframe_changed(racing.clone());
@@ -543,14 +543,14 @@ fn a_vizlet_that_was_on_before_there_were_holoframes_is_the_users() {
     let id = stick.vizlet.id();
     change(path, |autosave| {
         autosave.vizlet_changed(stick.whole());
-        autosave.switched_on_changed(on_by_the_user(id));
+        autosave.switched_on_changed(with_on(id));
     });
     let connection = Connection::open(path).unwrap();
     connection.execute_batch(BEFORE_NO_NEURONODES).unwrap();
     drop(connection);
 
     let database = Database::open(path).unwrap();
-    assert_eq!(database.switched_on().unwrap(), on_by_the_user(id));
+    assert_eq!(database.switched_on().unwrap(), with_on(id));
     assert_eq!(database.holoframes().unwrap(), []);
 }
 
@@ -665,7 +665,7 @@ const BEFORE_NO_NEURONODES: &str = "
     DELETE FROM upgrades WHERE name = '0041__holoframe_places';
     DROP TABLE holoframe_vizlets;
     DROP TABLE holoframes;
-    ALTER TABLE shown_vizlets DROP COLUMN by_user;
+    DELETE FROM upgrades WHERE name = '0047__follow_holoframe';
     DELETE FROM upgrades WHERE name = '0040__holoframes';
     ALTER TABLE engrams DROP COLUMN direction;
     DELETE FROM upgrades WHERE name = '0039__text_direction';
@@ -1287,6 +1287,53 @@ fn a_window_of_layout_28_has_no_outline_and_one_switched_on_is_saved() {
 
     whole.vizlet.window.outline = false;
     assert_eq!(read(&path, &whole), whole);
+}
+
+/// Layout 46: a HoloFrame turned off only the Vizlets it had turned on.
+#[test]
+fn every_vizlet_in_a_holoframe_of_layout_46_follows_it_and_keeps_its_start_setting() {
+    let folder = TempFolder::new();
+    let path = folder.database();
+    let mut whole = everything();
+    whole.vizlet.window.open_at_start = true;
+    let other = whole.copy("Another");
+    let [first, second] = [&whole, &other].map(|whole| whole.vizlet.id());
+    let mut racing = HoloFrame::new("Racing");
+    racing.put_in(first);
+    racing.put_in(second);
+    let on = with_on(second);
+    save(&path, &[&whole, &other]);
+    change(&path, |autosave| {
+        autosave.holoframe_changed(racing.clone());
+        autosave.switched_on_changed(on.clone());
+    });
+    let connection = Connection::open(&path).unwrap();
+    connection
+        .execute_batch(
+            "ALTER TABLE holoframe_vizlets DROP COLUMN follows;
+             ALTER TABLE shown_vizlets ADD COLUMN by_user INTEGER NOT NULL DEFAULT 1 CHECK (by_user IN (0, 1));
+             DELETE FROM upgrades WHERE name = '0047__follow_holoframe';",
+        )
+        .unwrap();
+    drop(connection);
+
+    let database = Database::open(&path).unwrap();
+    assert_eq!(database.holoframes().unwrap(), [racing.clone()]);
+    assert!(racing.followers().eq([first, second]));
+    assert_eq!(database.switched_on().unwrap(), on);
+    assert!(
+        database
+            .summaries()
+            .unwrap()
+            .iter()
+            .all(|it| it.open_at_start)
+    );
+    drop(database);
+
+    racing.set_follows(first, false);
+    change(&path, |autosave| autosave.holoframe_changed(racing.clone()));
+    let database = Database::open(&path).unwrap();
+    assert_eq!(database.holoframes().unwrap(), [racing]);
 }
 
 /// Layout 45: no HoloFrame started with StarVizion.
@@ -2594,7 +2641,7 @@ fn replacing_the_templates_changes_nothing_of_the_users() {
         for saved in &library {
             autosave.saved_changed(saved.clone());
         }
-        autosave.switched_on_changed(on_by_the_user(id));
+        autosave.switched_on_changed(with_on(id));
         autosave.picture_changed(id, vec![1, 2, 3]);
     });
     // WHY: with the name of the user's own, which a template may also have.
@@ -2634,7 +2681,7 @@ fn replacing_the_templates_changes_nothing_of_the_users() {
     assert!(database.read_saved(first[1].saved.id()).is_err());
     assert_eq!(database.summaries().unwrap().len(), 1);
     assert_eq!(database.saved().unwrap().len(), library.len());
-    assert_eq!(database.switched_on().unwrap(), on_by_the_user(id));
+    assert_eq!(database.switched_on().unwrap(), with_on(id));
     assert_eq!(database.picture(id).unwrap(), Some(vec![1, 2, 3]));
     drop(database);
     assert_eq!(read(path, &vizlet), vizlet);

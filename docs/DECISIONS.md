@@ -4145,7 +4145,7 @@ In code: `crates/starvizion/src/axis_receptor.rs` and `crates/starvizion/src/gra
 
 - **A HoloFrame is a group of Vizlets that are turned ON and OFF, and shown and hidden, together.** That is all it controls. It does not control where they are: each Vizlet remembers its own position.
 - **Starting a HoloFrame turns its Vizlets on,** whatever each one's own settings say.
-- **Turning it off turns the Vizlets it started OFF,** not hidden.
+- **Turning it off turns the Vizlets it started OFF,** not hidden. *Since 2027-01-02 all that follow it, however they were turned on ([D125](#d125-a-vizlet-follows-its-holoframes-or-its-own-buttons)).*
 - **The user turns it ON,** in StarVizion, much as a Vizlet. **A state sent by a plugin shows and hides it** while it is ON. With a plugin for Elite Dangerous, a HoloFrame can hide its Vizlets while the user is on the star map.
 - **Any number of HoloFrames run at the same time,** and none depends on another. Each follows its own trigger.
 - **A Vizlet in several HoloFrames stays shown until all of them signal it to hide.**
@@ -4182,18 +4182,18 @@ In code: `crates/starvizion/src/axis_receptor.rs` and `crates/starvizion/src/gra
 
 **Answered by Krondor, 2026-12-31**
 
-- **A Vizlet that was on before its HoloFrame was started stays on** when that HoloFrame is turned off.
+- **A Vizlet that was on before its HoloFrame was started stays on** when that HoloFrame is turned off. *Since 2027-01-02 only if it does not follow it ([D125](#d125-a-vizlet-follows-its-holoframes-or-its-own-buttons)).*
 - **A Vizlet in two HoloFrames that are on stays on until the last one is off.** Hiding goes the same way: all of them have to signal "hide", and it remains shown while one says "show".
 - **A HoloFrame has an editor of its own, the HoloFrame Editor.** It is similar to the Vizlet Editor, but the only things in it are the Vizlets and the plugins that have game state triggers. So that is where its trigger is set.
 
 **How the first part is built** (slice 31a; Krondor approved the picks, 2026-12-31)
 
-- **StarVizion remembers who turned each Vizlet on,** the user or a HoloFrame. A HoloFrame turned off turns off the Vizlets that the user did not turn on and that are in no other HoloFrame that is on.
-- **A Vizlet can be turned off by hand while its HoloFrame is on,** and the HoloFrame stays ON. If the user then turns that Vizlet on again, it is theirs and stays on when the HoloFrame goes off.
-- **A Vizlet put into a HoloFrame that is on goes on at once.** One taken out stays on, as if the user had turned it on, so that OBS does not lose its window. *Changed in 31b (Krondor, 2026-12-31): in 31a it went off.*
+- **StarVizion remembers who turned each Vizlet on,** the user or a HoloFrame. A HoloFrame turned off turns off the Vizlets that the user did not turn on and that are in no other HoloFrame that is on. *Changed 2027-01-02 ([D125](#d125-a-vizlet-follows-its-holoframes-or-its-own-buttons)): who turned a Vizlet on is no longer kept or asked.*
+- **A Vizlet can be turned off by hand while its HoloFrame is on,** and the HoloFrame stays ON. If the user then turns that Vizlet on again, it is theirs and stays on when the HoloFrame goes off. *Since 2027-01-02 only with Follow HoloFrame off ([D125](#d125-a-vizlet-follows-its-holoframes-or-its-own-buttons)).*
+- **A Vizlet put into a HoloFrame that is on goes on at once.** One taken out stays on, as if the user had turned it on, so that OBS does not lose its window. *Changed in 31b (Krondor, 2026-12-31): in 31a it went off.* *Since 2027-01-02 one put into a HoloFrame that is off goes off, unless another keeps it on, and one taken out of one of several follows the others ([D125](#d125-a-vizlet-follows-its-holoframes-or-its-own-buttons)).*
 - **Deleting a HoloFrame that is on turns it off first.**
-- **After a restart, HoloFrames that were on come back on,** as Vizlets do. A Vizlet set to open when StarVizion starts counts as turned on by the user.
-- **Undo takes back** making, renaming and deleting a HoloFrame, and putting a Vizlet in or taking it out, but not turning on or off. A deleted HoloFrame comes back off. A deleted Vizlet comes back into its HoloFrames in the same Undo, on or off as it was.
+- **After a restart, HoloFrames that were on come back on,** as Vizlets do. A Vizlet set to open when StarVizion starts counts as turned on by the user. *Since 2027-01-02 that setting does not count for a Vizlet that follows a HoloFrame ([D125](#d125-a-vizlet-follows-its-holoframes-or-its-own-buttons)).*
+- **Undo takes back** making, renaming and deleting a HoloFrame, and putting a Vizlet in or taking it out, but not turning on or off. A deleted HoloFrame comes back off. A deleted Vizlet comes back into its HoloFrames in the same Undo, on or off as it was. *Since 2027-01-02 every Vizlet that follows its HoloFrames is as they are after an Undo ([D125](#d125-a-vizlet-follows-its-holoframes-or-its-own-buttons)).*
 - **Only the user's own Vizlets go into a HoloFrame.** A Vizlet's card from the Library dropped on the HoloFrames is refused, and the message says where it goes.
 - **Names** are unique among HoloFrames. A Vizlet may have the same name.
 
@@ -4215,7 +4215,7 @@ In code: `crates/starvizion/src/axis_receptor.rs` and `crates/starvizion/src/gra
 - **Where the windows open:** from a template or a file, they keep their arrangement and go as one to the top right, where new Vizlets open ([D90](#d90-a-new-vizlet-opens-at-the-top-right-with-an-outline)). If they do not fit on the screen together, each opens as a new Vizlet does. One the user saved keeps its places.
 - **Two templates:** **Streaming** (Streaming Chat, Stick Radar and Button Lights) and **Flight Deck** (Stick Radar, Throttle Bar and Button Lights). The mockup's Fuel Gauge needs game data.
 - **Export and import:** one `.svholoframe` file with the HoloFrame, all its Vizlets and their sounds ([D78](#d78-after-05-export-import-and-backups)). An imported one arrives OFF among the HoloFrames, and its Vizlets among the Vizlets.
-- **One out of a backup** takes the Vizlets the user still has, as they are now, and only the missing ones come back from the backup. If the HoloFrame itself is still there, the user gets a second one with a number, with the same Vizlets in it.
+- **One out of a backup** takes the Vizlets the user still has, as they are now, and only the missing ones come back from the backup. *Since 2027-01-02 those follow it, and StarVizion asks first if that closes windows ([D125](#d125-a-vizlet-follows-its-holoframes-or-its-own-buttons)).* If the HoloFrame itself is still there, the user gets a second one with a number, with the same Vizlets in it.
 - **If one of its Vizlets cannot be read at all,** saving or exporting is refused, and the message names that Vizlet.
 
 **How showing and hiding is built** (slice 31d; Krondor decided the sounds and approved the other picks, 2026-12-31)
@@ -4226,7 +4226,7 @@ In code: `crates/starvizion/src/axis_receptor.rs` and `crates/starvizion/src/gra
 - **How it goes:** None, Fade, or Slide to the left, right, top or bottom, with one time for both ways, 0.1 to 5 seconds. A new Vizlet fades in 0.3 seconds, and so do those there were before.
 - **Everything in the window goes together,** the solid background and the outline too. A fade is even: a drawing does not show through one that lies over it. Turned round halfway, it goes on from where it is.
 - **A HoloFrame that is ON has a Hide button,** or Show, apart from ON and OFF: on its card and on its node in the HoloFrame Editor. It is not saved: a HoloFrame that is turned ON is shown, also after a restart. Undo does not cover it.
-- **A Vizlet is hidden when every HoloFrame that is ON and has it is hidden,** also one the user turned on. One in no HoloFrame that is ON is shown.
+- **A Vizlet is hidden when every HoloFrame that is ON and has it is hidden,** also one the user turned on. One in no HoloFrame that is ON is shown. *Since 2027-01-02 only a HoloFrame it follows hides it ([D125](#d125-a-vizlet-follows-its-holoframes-or-its-own-buttons)).*
 - **The cards say "ON, hidden",** a Vizlet's and a HoloFrame's.
 - **The settings are in the Vizlet Window tab,** with **Try**, which hides the Vizlet and shows it again. For a hidden one it is the other way round **(ours)**. It is grey while the Vizlet is OFF.
 - **Turning ON and OFF is not animated:** the window opens or closes at once. One that is turned on while its HoloFrame is hidden is hidden from the start.
@@ -4342,7 +4342,7 @@ There were two gaps, both closed in 31d: names that differ only in capitals coun
 
 *Alan, 2027-01-01.*
 
-- **The first round button on the Vizlet node opens and closes the Vizlet's window.** On, the window is there, and OBS, SteamVR and Desktop+ can find it. Off, there is no window.
+- **The first round button on the Vizlet node opens and closes the Vizlet's window.** *Since 2027-01-02 the second, after Follow HoloFrame, and grayed out while that is on ([D125](#d125-a-vizlet-follows-its-holoframes-or-its-own-buttons)).* On, the window is there, and OBS, SteamVR and Desktop+ can find it. Off, there is no window.
 - **On and Off are not visible and invisible** ([D113](#d113-a-holoframe-turns-its-vizlets-on-and-off-and-shows-and-hides-them)). A Vizlet that is on and invisible still has its window, so the button says it is on.
 - **It is the same on and off as in the Library** and in the window's own menu, not a setting of the Vizlet: Undo does not cover it, and "Open when StarVizion starts" is apart from it.
 - **The tooltip says what a click will do:** "Turn on (opens the Vizlet's window)" or "Turn off (closes the Vizlet's window)".
@@ -4396,7 +4396,7 @@ There were two gaps, both closed in 31d: names that differ only in capitals coun
 - **On and Off have one sign, the power button** of the Vizlet node ([D116](#d116-the-vizlet-node-has-an-onoff-button)): also on a HoloFrame's node, on its card, and on the Vizlets' cards in LIBRARY. Play and stop are gone. What a click does is as it was.
 - **Play means "open when StarVizion starts".** A HoloFrame has that button too, beside the power button on its node and its card. While it is on, StarVizion turns the whole HoloFrame on at every start, as a click on its power button does, and shown unless its show/hide trigger says to hide. A click opens or closes nothing now.
 - **It is a setting of the HoloFrame,** off at first, and for those there were before (script `0046__holoframe_start`). Undo covers it. A copy out of the Library or a file has it off, and one put back from a backup keeps it.
-- **A Vizlet's own setting is never changed.** It opens if its own or its HoloFrame's is on, once. If its own is on, it stays on when the HoloFrame is turned off. *Decided by Alan, 2027-01-01:* a Vizlet turned off by hand while its HoloFrame is set to start with StarVizion comes back on with the rest of the HoloFrame at the next start.
+- **A Vizlet's own setting is never changed.** It opens if its own or its HoloFrame's is on, once. If its own is on, it stays on when the HoloFrame is turned off. *Decided by Alan, 2027-01-01:* a Vizlet turned off by hand while its HoloFrame is set to start with StarVizion comes back on with the rest of the HoloFrame at the next start. *Replaced 2027-01-02 by [D125](#d125-a-vizlet-follows-its-holoframes-or-its-own-buttons):* a Vizlet that follows its HoloFrame is always as the HoloFrame is, and the HoloFrame leaves any other alone.
 - **What was on when StarVizion closed still comes back on,** whatever this setting is.
 - **Green is on and white is off,** with a dark sign, for these buttons and all the round ones on the Vizlet node. The green is that of the label ON, the same in every theme. The round buttons on other nodes stay as they were.
 
@@ -4430,7 +4430,7 @@ There were two gaps, both closed in 31d: names that differ only in capitals coun
 
 - **The first row has the collapse arrow, the name and the kind.** The name gets all the room that is left. On one row, a name such as "Left Stick Buttons" pushed Edit off the node.
 - **The second has the buttons, and the piece at its right end:** Edit, for an Engram and a Synapse, then Remove, which is the × of [D118](#d118-every-node-that-can-be-removed-has-a-cross) as a word. Both are always there in full.
-- **It is the same for every node,** on a Vizlet's graph and on a HoloFrame's, folded or open. A closed Cortex has Expand there, an open one Collapse and Ungroup, the Vizlet its six round buttons, and the HoloFrame power, play, and Hide or Show. The piece of a Kinesis, a Glia and a plugin is there too, where an open one had it on a line of its own. Unplugged, missing and to match are said after Remove.
+- **It is the same for every node,** on a Vizlet's graph and on a HoloFrame's, folded or open. A closed Cortex has Expand there, an open one Collapse and Ungroup, the Vizlet its six round buttons, (*seven since 2027-01-02, [D125](#d125-a-vizlet-follows-its-holoframes-or-its-own-buttons)*) and the HoloFrame power, play, and Hide or Show. The piece of a Kinesis, a Glia and a plugin is there too, where an open one had it on a line of its own. Unplugged, missing and to match are said after Remove.
 - **The HoloFrame's ON and OFF stay on the first row,** after the name, where other nodes have their kind.
 - **A node is as wide as its name needs until the user resizes it,** as before. Made narrower, a name ends in "…", on the bar and on the piece, and the pointer on it shows it whole. A device's name is always cut to its node.
 - **Both rows drag the node,** but not from a button, the arrow or the piece: a press on a button that is dragged away does nothing.
@@ -4454,3 +4454,23 @@ There were two gaps, both closed in 31d: names that differ only in capitals coun
 - **What an earlier removal left on a graph stays.** It looks the same as the empty places a copied Cortex has on purpose ([D75](#d75-cortexes-folding-part-of-a-graph-away)). × takes it off, and a Signal dropped on its name takes its place.
 
 **Chosen while building:** × on one Signal moves it to another row whose formula reads it. Here it goes from that row too, as its device is gone. A Synapse removed together with the device keeps its rows as they are.
+
+## D125. A Vizlet follows its HoloFrames, or its own buttons
+
+*Alan, 2027-01-02.* A HoloFrame turned off left some of its Vizlets on: those with "Open when StarVizion starts" of their own counted as turned on by the user at every start. So a Vizlet now has one switch that says who turns it on and off.
+
+- **Follow HoloFrame is a round button before power and play,** on the Vizlet node. A thin gray line is between these three and the other round buttons. It is also on the Vizlet's card in LIBRARY, beside power, and a tick box in the Vizlet Window tab, above "Open when StarVizion starts".
+- **While it is on, the Vizlet is on exactly when one of its HoloFrames is,** whoever or whatever turned it on before, also after a restart and after a backup is put back. Its own power and play are grayed out, and so is Close in its window's menu. Alt+F4 does nothing. They show what is true, and the tooltip names the HoloFrames that control it. At start only the HoloFrames count. The Vizlet's own start setting is kept, and ignored.
+- **While it is off, a HoloFrame leaves the Vizlet alone:** it neither turns it on or off nor hides it, by its button or by its trigger. The Vizlet stays in the HoloFrame, and its own "When to show" works.
+- **Putting a Vizlet into a HoloFrame turns it on.** So a Vizlet that is on goes off in a HoloFrame that is off, unless another that is on has it. Turning it on makes the Vizlet as its HoloFrames are at once. Turning it off closes and opens nothing, but shows a Vizlet that only a HoloFrame hid.
+- **In several HoloFrames it follows all of them, or none.** It is on while one of them is, and opens at start if one of them does.
+- **In none, the button is grayed out.** Taken out of its last HoloFrame, a Vizlet stays as it is, and its own buttons work again.
+- **Deleting a HoloFrame that is on, or undoing that it was made, closes the Vizlets that follow it,** unless another keeps them on. The question before deleting says so.
+- **Undo covers the switch.** A deleted HoloFrame comes back off, with what each Vizlet had. A deleted Vizlet comes back with it too, and without Follow HoloFrame on or off as it was. After an Undo or Redo, each Vizlet that follows is as its HoloFrames are, which can open or close its window, and the others stay as they are.
+- **One HoloFrame out of a backup** comes back off. The Vizlets the user still has go into it as if put in by hand. If that closes windows, StarVizion names them and asks first.
+- **A HoloFrame that was on when StarVizion closed is on at the next start,** as before.
+- **Grayed out, on and off differ in shape:** a flat, dimmed green disc with a dark sign, or an empty ring with a light sign. Pale green and pale white alone were too close, most of all for the color-blind (1.4 to 1).
+
+**For what there was before:** every Vizlet in a HoloFrame follows it (script `0047__follow_holoframe`), and the start settings stay. Who turned a Vizlet on is no longer kept.
+
+**How it is built:** the switch is saved with the HoloFrame, for each Vizlet in it, and is the same in all HoloFrames a Vizlet is in. `SwitchedOn::follow` makes the Vizlets as their HoloFrames are, after every change and at start. The templates have it too, so their set is number 16.
